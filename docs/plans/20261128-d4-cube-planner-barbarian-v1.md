@@ -357,14 +357,14 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 **Files:**
 - Create: `src/ui/strings.ru.ts`, `src/ui/session.ts`, `src/ui/reducer.ts`, `src/ui/components/ItemEditor.tsx`, `src/ui/components/TargetEditor.tsx`, `src/ui/components/AffixPicker.tsx`, `src/ui/*.test.ts`
 - Modify: `src/ui/App.tsx`
-- [ ] Put all Russian interface text in `strings.ru.ts`, including Russian item-type labels keyed by item-type id. Affix, prism and recipe names come from the data file in English.
-- [ ] Write a reducer for the current item, target, assumptions and prism inventory. Changing the item type filters the affix lists to what is legal for it and drops affixes that are no longer legal.
-- [ ] Add localStorage persistence under a key versioned with the data version. An unknown or corrupt saved session is discarded safely.
-- [ ] Build the two columns:
+- [x] Put all Russian interface text in `strings.ru.ts`, including Russian item-type labels keyed by item-type id. Affix, prism and recipe names come from the data file in English.
+- [x] Write a reducer for the current item, target, assumptions and prism inventory. Changing the item type filters the affix lists to what is legal for it and drops affixes that are no longer legal.
+- [x] Add localStorage persistence under a key versioned with the data version. An unknown or corrupt saved session is discarded safely.
+- [x] Build the two columns:
   - Left: item type and rarity, then rows with an affix picker with search, plus GA, "enchanted" and "protect" toggles.
   - Right: target rows with a "must be GA" toggle.
-- [ ] Test the reducer, search filtering, legality filtering and the persistence round trip, plus smoke-render the components.
-- [ ] Run the project test suite; it must pass before task 10.
+- [x] Test the reducer, search filtering, legality filtering and the persistence round trip, plus smoke-render the components.
+- [x] Run the project test suite; it must pass before task 10.
 
 ### Task 10: UI for verdict, next action, outcome reporting and settings
 
