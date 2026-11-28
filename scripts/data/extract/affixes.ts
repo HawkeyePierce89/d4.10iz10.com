@@ -33,6 +33,8 @@ export const GEAR_AFFIX_TYPES: readonly number[] = [0, 2];
 export interface AffixAttribute {
   eAttribute: number;
   nParam: number;
+  /** `__eAttribute_name__`, the extractor's annotation, when present; used as a cross-check only. */
+  name?: string;
 }
 
 /** The fields of an affix file the pipeline reads. */
@@ -61,10 +63,13 @@ export function parseAffix(id: string, json: unknown): RawAffix {
   const attributes = arrayField(d, 'ptItemAffixAttributes', ctx).map((raw, i) => {
     const actx = `${ctx} ptItemAffixAttributes[${i}]`;
     const attr = asRecord(asRecord(raw, actx)['tAttribute'], `${actx}.tAttribute`);
-    return {
+    const parsed: AffixAttribute = {
       eAttribute: numberField(attr, 'eAttribute', `${actx}.tAttribute`),
       nParam: numberField(attr, 'nParam', `${actx}.tAttribute`),
     };
+    const name = attr['__eAttribute_name__'];
+    if (typeof name === 'string') parsed.name = name;
+    return parsed;
   });
   return {
     id,

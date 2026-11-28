@@ -28,5 +28,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["scripts/**/*.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["scripts/**/*.ts", "src/data/schema.ts", "vite.config.ts", "vitest.config.ts"]
 }

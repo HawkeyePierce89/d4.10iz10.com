@@ -199,7 +199,7 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `scripts/data/extract/names.ts`, `scripts/data/validate.ts`, `scripts/data/generate.ts`, `scripts/data/*.test.ts`, `src/data/schema.ts`, `src/data/generated/barbarian.json`, `src/data/gameData.ts`, `src/data/gameData.test.ts`
-- [ ] Resolve display names, with no hand-written name table:
+- [x] Resolve display names, with no hand-written name table:
   - **Attribute lookup.** Affix → `ptItemAffixAttributes[].tAttribute` (`eAttribute`, `nParam`) → attribute record.
     - A non-negative `eAttribute` is a core attribute. Its name and `eParameterType` come from the root `attributes.json`.
     - A negative `eAttribute` is a data attribute. Its value equals `0x80000000` plus its key in `DataAttributes.gam.json`, and its parameter type comes from that entry's `eAttribParamType`.
@@ -214,44 +214,44 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
   - **Skill-rank parameters.** These resolve either through the power SNO in `CoreTOC_flat.json` and the `Power_<name>` string, or through the GBID group 56 entry and the `SkillTags` string.
   - **Formatting tokens.** The format, value and colour tokens to strip are derived from the data, using `ui.glo.json` where relevant.
   - **Inferred name.** `X2_Evade_MovementSpeed` has two attributes and no label of its own. It resolves through the `Evade_Movement_Speed_Combined` label. This is an inference, and the variant's `nameSource` field in the data file says so (`"inferred"` versus `"label"`).
-- [ ] Group variants by display name into one entry per name, each carrying its variants (internal id, item types, weight, prisms, family, category, name source).
-- [ ] Define `schema.ts`. The file holds:
+- [x] Group variants by display name into one entry per name, each carrying its variants (internal id, item types, weight, prisms, family, category, name source).
+- [x] Define `schema.ts`. The file holds:
   - `schemaVersion` and a d4data block: repo, commit, build
   - the prisms, with id, English name and source recipes
   - the recipes
   - the item types
   - the affix entries, with a per-variant `nameSource`
-- [ ] Write `generate.ts` as the single command behind `npm run data:generate`: fetch → extract → validate → write the formatted JSON. The file holds only what the site needs.
-- [ ] Write `validate.ts` so the run fails when:
+- [x] Write `generate.ts` as the single command behind `npm run data:generate`: fetch → extract → validate → write the formatted JSON. The file holds only what the site needs.
+- [x] Write `validate.ts` so the run fails when:
   - an affix has no display name, no prism or no item type
   - any name on the ticket's regression list is missing or not exact
   - the number of active affixes before item-type matching is not exactly 108, or not all 108 resolve to a display name
   - Life On Hit does not have exactly three variants
   - Weapon Damage does not have exactly nineteen variants before item-type matching
-- [ ] Run the pipeline and commit `barbarian.json`.
-- [ ] **Optional cross-check against the research reference outputs** (listed in Context):
+- [x] Run the pipeline and commit `barbarian.json`.
+- [x] **Optional cross-check against the research reference outputs** (listed in Context):
   - If `barb_affix_names.json` and `barb_pools.json` are present when this task runs, compare against them:
     - the generated display names per internal affix id
     - the per-item-type prism pools, including members and weights
   - Investigate every difference and fix the extraction where it is wrong.
   - Use a throwaway comparison run that is not committed. No committed file, script or test references these paths or depends on them.
   - If the files are gone, skip this step silently.
-- [ ] In `gameData.ts`, build indexes from the data file: the legal affixes per item type, the pool per (item type, prism) and the variant lookup per item type.
-- [ ] Write the data acceptance tests against the committed file:
+- [x] In `gameData.ts`, build indexes from the data file: the legal affixes per item type, the pool per (item type, prism) and the variant lookup per item type.
+- [x] Write the data acceptance tests against the committed file:
   - Boots: the Adept's pool totals 425, Strength is 300 and "to War Cry" is 25; the Resourceful pool is only Fury Regeneration.
   - Ring has Resource Generation in its Resourceful pool; Amulet has it in no pool.
   - No weapon has Critical Strike Chance, and each weapon type has exactly one Weapon Damage affix.
   - Legs have Armor, Resistance to All Elements, Fury Regeneration and Strength.
   - "to All Skills" exists only on Amulet.
   - The evade movement-speed variant is marked `nameSource: "inferred"`, and all other variants are `"label"`.
-- [ ] Add name-resolution unit tests on fixtures:
+- [x] Add name-resolution unit tests on fixtures:
   - a negative data-attribute `eAttribute`
   - case-insensitive label matching
   - damage-type and resource parameter text via `UIToolTips`
   - enum decoding from an `Attr#Name` formula
   - the inferred combined label
-- [ ] Add a test that the validator rejects broken fixtures.
-- [ ] Run the project test suite; it must pass before task 5.
+- [x] Add a test that the validator rejects broken fixtures.
+- [x] Run the project test suite; it must pass before task 5.
 
 ### Task 5: Rules layer
 

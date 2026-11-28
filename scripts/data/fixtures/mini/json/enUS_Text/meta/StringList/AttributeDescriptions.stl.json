@@ -1,0 +1,24 @@
+{
+  "arStrings": [
+    {
+      "szLabel": "Movement_Bonus_Run_Speed",
+      "szText": "+[{VALUE}*100|1%|] Movement Speed"
+    },
+    {
+      "szLabel": "Weapon_Damage_Min",
+      "szText": "+[{VALUE}] Weapon Damage"
+    },
+    {
+      "szLabel": "Resistance",
+      "szText": "+[{VALUE2}] {VALUE1} Resistance"
+    },
+    {
+      "szLabel": "Resource_gain_Percent",
+      "szText": "+[{VALUE}*100|1%|] Resource Generation"
+    },
+    {
+      "szLabel": "Thorns_Flat",
+      "szText": "+[{VALUE}] {c_important}Thorns{/c}"
+    }
+  ]
+}

@@ -26,7 +26,8 @@
     {
       "tAttribute": {
         "eAttribute": 374,
-        "nParam": -1
+        "nParam": -1,
+        "__eAttribute_name__": "Thorns_Flat"
       }
     }
   ],

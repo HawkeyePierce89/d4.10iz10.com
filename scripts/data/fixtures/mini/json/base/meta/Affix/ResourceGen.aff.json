@@ -22,7 +22,7 @@
   "ptItemAffixAttributes": [
     {
       "tAttribute": {
-        "eAttribute": 1,
+        "eAttribute": -2147483647,
         "nParam": -1
       }
     }

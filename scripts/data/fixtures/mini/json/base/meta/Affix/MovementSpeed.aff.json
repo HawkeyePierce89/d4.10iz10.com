@@ -23,7 +23,8 @@
     {
       "tAttribute": {
         "eAttribute": 1,
-        "nParam": -1
+        "nParam": -1,
+        "__eAttribute_name__": "Movement_Bonus_Run_Speed"
       }
     }
   ],

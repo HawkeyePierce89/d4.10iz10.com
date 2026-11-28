@@ -97,7 +97,8 @@ describe('parseAffix', () => {
       family: 'Resistance_Single',
       skillTags: [],
       affixTags: ['Cube_Resistances'],
-      attributes: [{ eAttribute: 20, nParam: 1 }],
+      // `__eAttribute_name__` is kept as a cross-check for name resolution.
+      attributes: [{ eAttribute: 20, nParam: 1, name: 'Resistance' }],
     });
   });
 

@@ -1,0 +1,18 @@
+{
+  "ptData": [
+    {
+      "tEntries": [
+        {
+          "szName": "Unused_Data_Attribute",
+          "nDataAttribKey": 2147483648,
+          "eAttribParamType": -1
+        },
+        {
+          "szName": "Resource_Gain_Percent",
+          "nDataAttribKey": 2147483649,
+          "eAttribParamType": -1
+        }
+      ]
+    }
+  ]
+}

@@ -65,6 +65,8 @@ export interface Extraction extends VariantCollection {
   itemTypes: RawItemType[];
   /** Number of active affixes before item-type matching. */
   activeAffixCount: number;
+  /** Every active affix, before item-type matching (names are resolved for all of them). */
+  activeAffixes: RawAffix[];
 }
 
 export interface ExtractOptions {
@@ -81,5 +83,11 @@ export function extractAll(d4dataRoot: string, options: ExtractOptions = {}): Ex
   const cube = extractCube(d4dataRoot, options.expectedPrisms ?? EXPECTED_PRISM_FILTERS);
   const itemTypes = loadItemTypes(d4dataRoot, itemTypeIds, classIndex);
   const affixes = loadActiveAffixes(d4dataRoot, classIndex);
-  return { cube, itemTypes, activeAffixCount: affixes.length, ...collectVariants(affixes, itemTypes, cube.prisms) };
+  return {
+    cube,
+    itemTypes,
+    activeAffixCount: affixes.length,
+    activeAffixes: affixes,
+    ...collectVariants(affixes, itemTypes, cube.prisms),
+  };
 }
