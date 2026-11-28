@@ -1,0 +1,290 @@
+import { describe, expect, it } from 'vitest';
+import { gameIndex } from '../data/gameData.ts';
+import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
+import { checkItemState } from '../rules/state.ts';
+import { item, prismId, target } from '../rules/testUtil.ts';
+import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
+import { ESTIMATE_ASSUMPTIONS, prismShortfalls, smallestSets, solve, type SolveOptions } from './solve.ts';
+import { recipe, syntheticIndex, THING } from './testData.ts';
+import type { SolveResult } from './types.ts';
+
+const NO_PRISMS: PrismInventory = Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 0]));
+const PROTECTOR = prismId("Protector's Tuning Prism");
+
+function run(state: ItemState, t: Target, inventory: PrismInventory = {}, overrides: Partial<Assumptions> = {}, options: SolveOptions = {}): SolveResult {
+  return solve(state, t, { ...DEFAULT_ASSUMPTIONS, ...overrides }, inventory, options);
+}
+
+/** What the route is: verdict, next action, route steps, materials and routes. Warnings are left out. */
+function routeOf(r: SolveResult): unknown {
+  return {
+    verdict: r.verdict,
+    next: r.next,
+    steps: r.steps,
+    materials: r.materials,
+    successChance: r.successChance,
+    routes: r.routes,
+    prismsToFarm: r.prismsToFarm,
+    farmOptions: r.farmOptions,
+    readyRowWarnings: r.readyRowWarnings,
+  };
+}
+
+// A Legendary Axe with the Occultist slot on a ready row: the only safe
+// route rerolls Life on Kill with Protector's prisms.
+const SLOT_TAKEN = item('Axe', ['Strength+ga', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill']);
+const SLOT_TAKEN_TARGET = target('Strength+ga', 'Life On Hit', 'Weapon Damage');
+
+// Two GA target rows and two rows to change on a Legendary Axe: no safe route.
+const TWO_GA = item('Axe', ['Strength+ga', 'Life On Hit+ga', 'Fire Damage Multiplier', 'Life on Kill']);
+const TWO_GA_TARGET = target('Strength+ga', 'Life On Hit+ga', 'Weapon Damage', 'Maximum Life');
+
+describe('verdict: done', () => {
+  it('is reported when the target is met, with nothing to do', () => {
+    const r = run(item('Axe', ['Strength+ga', 'Weapon Damage']), target('Strength+ga', 'Weapon Damage'));
+    expect(r.verdict).toBe('done');
+    expect(r.next).toBeNull();
+    expect(r.materials).toBeNull();
+    expect(r.successChance).toBe(1);
+    expect(r.estimates).toBe(false);
+    expect(r.dependsOn).toEqual([]);
+  });
+});
+
+describe('verdict: impossible', () => {
+  it('gives the target check reasons', () => {
+    const r = run(item('Axe', ['Strength', 'Life On Hit']), target('Strength+ga'));
+    expect(r.verdict).toBe('impossible');
+    expect(r.reasons).toEqual([{ kind: 'gaMissing', affix: 'Strength' }]);
+    expect(r.next).toBeNull();
+    expect(r.estimates).toBe(false);
+  });
+
+  it('rejects an inconsistent item', () => {
+    const state = item('Axe', ['Strength', 'Strength']);
+    const r = run(state, target('Weapon Damage'));
+    expect(r.verdict).toBe('impossible');
+    expect(r.reasons).toEqual([{ kind: 'invalidItem', problems: checkItemState(gameIndex, state) }]);
+  });
+
+  it('is reported when no legal action sequence reaches the goal', () => {
+    // No Cube recipe applies to a Legendary item, and the Occultist slot is on the protected row.
+    const index = syntheticIndex(['P1'], [{ name: 'X', prisms: ['P1'] }, { name: 'J' }, { name: 'T' }], [recipe('addAffix', null, 4)]);
+    const state: ItemState = { itemType: THING, rarity: 'legendary', rows: item(THING, ['X+ga+ench', 'J']).rows };
+    const r = run(state, target('X+ga', 'T'), {}, {}, { index });
+    expect(r.verdict).toBe('impossible');
+    expect(r.reasons).toEqual([{ kind: 'unreachable' }]);
+  });
+
+  it('marks a family conflict as depending on the families assumption', () => {
+    const t = target('Life On Hit', 'Life on Kill');
+    const r = run(item('Axe', ['Strength']), t);
+    expect(r.verdict).toBe('impossible');
+    expect(r.reasons).toEqual([expect.objectContaining({ kind: 'familyConflict', assumption: 'families' })]);
+    expect(r.dependsOn).toContain('families');
+    expect(run(item('Axe', ['Strength']), t, {}, { families: false }).verdict).not.toBe('impossible');
+  });
+});
+
+describe('verdict: safe', () => {
+  it('recommends a safe next step with materials and estimates', () => {
+    const r = run(item('Axe', ['Strength+ga', 'Life On Hit']), target('Strength+ga', 'Weapon Damage', 'Maximum Life'));
+    expect(r.verdict).toBe('safe');
+    expect(r.successChance).toBe(1);
+    expect(r.next?.analysis.safe).toBe(true);
+    expect(r.steps.length).toBeGreaterThan(0);
+    expect(r.steps[0]?.protectedHits).toEqual([]);
+    expect(r.materials?.operations).toBeGreaterThan(0);
+    expect((r.materials?.cube ?? 0) + (r.materials?.occultist ?? 0)).toBeCloseTo(r.materials?.operations ?? NaN, 6);
+    const prismSum = Object.values(r.materials?.byPrism ?? {}).reduce((n, v) => n + v, 0);
+    expect(prismSum).toBeCloseTo(r.materials?.prisms ?? NaN, 6);
+    expect(r.estimates).toBe(true);
+    expect(r.estimateAssumptions).toEqual(ESTIMATE_ASSUMPTIONS);
+    expect(r.routes).toEqual([]);
+    expect(r.prismsToFarm).toEqual([]);
+  });
+
+  it('describes the next step with concrete rows and Cube steps by recipe and prism only', () => {
+    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
+    expect(r.verdict).toBe('safe');
+    const first = r.steps[0];
+    if (first?.action.kind === 'occultist') expect(first.action.row.index).toBe(r.next?.action.kind === 'occultist' ? r.next.action.row : -1);
+    for (const step of r.steps) {
+      if (step.action.kind === 'cube') expect(Object.keys(step.action).sort()).toEqual(['kind', 'operation', 'prism', 'recipe']);
+    }
+  });
+
+  it('warns about every step of the route that can hit a ready row', () => {
+    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
+    expect(r.readyRowWarnings.length).toBeGreaterThan(0);
+    for (const w of r.readyRowWarnings) {
+      expect(w.step.readyHits.length).toBeGreaterThan(0);
+      expect(w.step.protectedHits).toEqual([]);
+    }
+    // The next step replaces the ready Life On Hit row, so its warning comes first and names the row.
+    expect(r.readyRowWarnings[0]?.next).toBe(true);
+    expect(r.readyRowWarnings[0]?.step.readyHits[0]?.row).toMatchObject({ index: 1, affix: 'Life On Hit', ready: true });
+  });
+});
+
+describe('verdict: safe if you farm a prism', () => {
+  it('names the prism to farm and lists the risky alternatives separately', () => {
+    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET, NO_PRISMS);
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(r.prismsToFarm).toEqual([PROTECTOR]);
+    expect(r.farmOptions).toEqual([[PROTECTOR]]);
+    expect(r.next?.analysis.safe).toBe(true);
+    expect(r.materials?.byPrism[PROTECTOR]).toBeGreaterThan(0);
+    expect(r.routes.length).toBeGreaterThan(0);
+    for (const route of r.routes) expect(route.next.action.kind === 'cube' ? route.next.action.prism : null).toBeNull();
+  });
+
+  // Remove Affix with P2 is the only safe way to strip J, and with P3 the only one to strip K.
+  const index = syntheticIndex(
+    ['P1', 'P2', 'P3'],
+    [{ name: 'X', prisms: ['P1'] }, { name: 'J', prisms: ['P1', 'P2'] }, { name: 'K', prisms: ['P1', 'P3'] }, { name: 'T' }, { name: 'Y', category: 1 }],
+    [recipe('removeAffix', null, 4), recipe('removeAffix', 'P1', 4), recipe('removeAffix', 'P2', 4), recipe('removeAffix', 'P3', 4), recipe('addAffix', null)],
+  );
+  const state = item(THING, ['X+ga', 'J', 'Y+ench+prot']);
+  const t = target('X+ga', 'T');
+
+  it('picks the smallest set of missing prisms: a pair when no single prism works', () => {
+    const r = run(state, t, { P2: 0, P3: 0 }, {}, { index });
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(r.prismsToFarm).toEqual(['P2', 'P3']);
+    expect(r.farmOptions).toEqual([['P2', 'P3']]);
+  });
+
+  it('picks a single prism when one is enough', () => {
+    // P2 is at hand; of the missing P1 and P3, only P3 completes the safe route.
+    const r = run(state, t, { P1: 0, P3: 0 }, {}, { index });
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(r.prismsToFarm).toEqual(['P3']);
+    expect(r.farmOptions).toEqual([['P3']]);
+  });
+
+  it('is safe when the prisms are at hand', () => {
+    expect(run(state, t, { P1: 0 }, {}, { index }).verdict).toBe('safe');
+  });
+});
+
+describe('verdict: risky', () => {
+  it('ranks the routes by chance of loss and expands each with the rows it can hit', () => {
+    const r = run(TWO_GA, TWO_GA_TARGET);
+    expect(r.verdict).toBe('risky');
+    expect(r.routes.length).toBeGreaterThan(1);
+    expect(r.next).toEqual(r.routes[0]?.next);
+    expect(r.successChance).toBeCloseTo(r.routes[0]?.successChance ?? NaN, 12);
+    expect(r.successChance).toBeGreaterThan(0);
+    expect(r.successChance).toBeLessThan(1);
+    for (let i = 0; i < r.routes.length; i++) {
+      const route = r.routes[i];
+      if (route === undefined) continue;
+      expect(route.successChance + route.lossChance).toBeCloseTo(1, 12);
+      if (i > 0) expect(route.lossChance).toBeGreaterThanOrEqual((r.routes[i - 1]?.lossChance ?? 0) - 1e-9);
+      expect(route.steps.length).toBeGreaterThan(0);
+      const first = route.steps[0];
+      if (route.next.action.kind === 'cube' && first?.action.kind === 'cube') expect(first.action.recipe).toBe(route.next.action.recipe);
+      // The next step's hits are the rules layer's, with row indexes.
+      expect(first?.protectedHits.map((h) => [h.row.index, h.chance])).toEqual(route.next.analysis.protectedHits.map((h) => [h.row, h.chance]));
+    }
+    // Some route can hit a GA row, and reports which and how likely.
+    const hit = r.routes.flatMap((route) => route.steps.flatMap((s) => s.protectedHits));
+    expect(hit.length).toBeGreaterThan(0);
+    for (const h of hit) {
+      expect(h.row.protected).toBe(true);
+      expect(h.chance).toBeGreaterThan(0);
+    }
+    expect(r.routes.some((route) => route.steps.some((s) => s.failChance > 0))).toBe(true);
+  });
+
+  it('names the prism a risky route needs when nothing works without it', () => {
+    // Remove Affix with P1 can hit the GA row; nothing else changes the item.
+    const index = syntheticIndex(
+      ['P1'],
+      [{ name: 'X', prisms: ['P1'] }, { name: 'J', prisms: ['P1'] }, { name: 'K' }, { name: 'T' }, { name: 'Y', category: 1 }],
+      [recipe('removeAffix', 'P1'), recipe('addAffix', null)],
+    );
+    const state = item(THING, ['X+ga', 'J', 'Y+ench+prot', 'K']);
+    const t = target('X+ga', 'T');
+    const atHand = run(state, t, {}, {}, { index });
+    expect(atHand.verdict).toBe('risky');
+    expect(atHand.prismsToFarm).toEqual([]);
+    const r = run(state, t, { P1: 0 }, {}, { index });
+    expect(r.verdict).toBe('risky');
+    expect(r.prismsToFarm).toEqual(['P1']);
+    expect(r.next).toEqual(atHand.next);
+  });
+});
+
+describe('prism inventory', () => {
+  it('treats a count of 1 exactly like a blank count', () => {
+    for (const [state, t] of [
+      [SLOT_TAKEN, SLOT_TAKEN_TARGET],
+      [TWO_GA, TWO_GA_TARGET],
+    ] as const) {
+      const one = run(state, t, { ...NO_PRISMS, [PROTECTOR]: 1 });
+      const blank = run(state, t, { ...NO_PRISMS, [PROTECTOR]: null });
+      expect(routeOf(one)).toEqual(routeOf(blank));
+      expect(one.dependsOn).toEqual(blank.dependsOn);
+    }
+  });
+
+  it('warns, without changing the verdict, when a count is below the expected consumption', () => {
+    const one = run(SLOT_TAKEN, SLOT_TAKEN_TARGET, { ...NO_PRISMS, [PROTECTOR]: 1 });
+    const expected = one.materials?.byPrism[PROTECTOR] ?? 0;
+    expect(expected).toBeGreaterThan(1);
+    expect(one.verdict).toBe('safe');
+    expect(one.prismShortfalls).toEqual([{ prism: PROTECTOR, expected, count: 1 }]);
+    expect(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, { ...NO_PRISMS, [PROTECTOR]: null }).prismShortfalls).toEqual([]);
+    expect(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, { ...NO_PRISMS, [PROTECTOR]: 99 }).prismShortfalls).toEqual([]);
+  });
+
+  it('computes shortfalls only for entered counts', () => {
+    const materials = { operations: 3, prisms: 3, cube: 3, occultist: 0, byPrism: { a: 2, b: 1, c: 0.5 } };
+    expect(prismShortfalls({ a: 1, b: null, c: 1 }, materials)).toEqual([{ prism: 'a', expected: 2, count: 1 }]);
+  });
+});
+
+describe('dependence on assumptions', () => {
+  const cases: [string, ItemState, Target, PrismInventory][] = [
+    ['safe Axe', item('Axe', ['Strength+ga', 'Life On Hit']), target('Strength+ga', 'Weapon Damage', 'Maximum Life'), {}],
+    ['Axe without prisms', item('Axe', ['Strength+ga', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target('Strength+ga', 'Weapon Damage', 'Maximum Life'), NO_PRISMS],
+    ['risky Axe', TWO_GA, TWO_GA_TARGET, {}],
+  ];
+  for (const [name, state, t, inventory] of cases) {
+    it(`lists exactly the assumptions whose alternative changes the verdict or next step (${name})`, () => {
+      const r = run(state, t, inventory);
+      const expected = POSSIBILITY_ASSUMPTIONS.filter((id) => {
+        const alt = run(state, t, inventory, { [id]: alternativeValue(id, DEFAULT_ASSUMPTIONS[id]) }, { checkDependence: false });
+        return alt.verdict !== r.verdict || JSON.stringify(alt.next?.action) !== JSON.stringify(r.next?.action);
+      });
+      expect(r.dependsOn).toEqual(expected);
+    });
+  }
+
+  it('detects a chaoticDestination dependence', () => {
+    const r = run(cases[1]?.[1] as ItemState, cases[1]?.[2] as Target, NO_PRISMS);
+    expect(r.dependsOn).toContain('chaoticDestination');
+  });
+
+  it('skips the check on request', () => {
+    expect(run(TWO_GA, TWO_GA_TARGET, {}, {}, { checkDependence: false }).dependsOn).toEqual([]);
+  });
+});
+
+describe('smallest sets', () => {
+  it('tries singles, then pairs, and returns every passing set of the smallest size', () => {
+    const tried: string[] = [];
+    const found = smallestSets(['a', 'b', 'c'], (set) => {
+      tried.push(set.join(''));
+      return set.includes('c') && set.length >= 2 ? set.length : null;
+    });
+    expect(found.map((f) => f.set)).toEqual([
+      ['a', 'c'],
+      ['b', 'c'],
+    ]);
+    expect(tried).toEqual(['a', 'b', 'c', 'ab', 'ac', 'bc']);
+    expect(smallestSets(['a'], () => null)).toEqual([]);
+  });
+});

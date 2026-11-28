@@ -102,3 +102,48 @@ export function explore(actx: AbstractContext, start: AbstractState, options: Ex
 
   return { context: actx, start: 0, states, keys, analyses, goal, actions };
 }
+
+/**
+ * The part of a graph reachable from its start through the kept actions,
+ * renumbered from 0. Used to solve with fewer prisms without exploring
+ * again: every state and outcome of the smaller action set is already in a
+ * graph explored with more prisms.
+ */
+export function restrictGraph(g: ExploredGraph, keep: (a: AbstractActionAnalysis) => boolean): ExploredGraph {
+  const ids = new Map<number, number>();
+  const order: number[] = [];
+  const visit = (s: number): number => {
+    let id = ids.get(s);
+    if (id === undefined) {
+      id = order.length;
+      ids.set(s, id);
+      order.push(s);
+    }
+    return id;
+  };
+  visit(g.start);
+  const actions: MdpAction[][] = [];
+  const analyses: AbstractActionAnalysis[][] = [];
+  for (let i = 0; i < order.length; i++) {
+    const s = order[i] as number;
+    const stateActions: MdpAction[] = [];
+    const stateAnalyses: AbstractActionAnalysis[] = [];
+    (g.analyses[s] ?? []).forEach((a, k) => {
+      const m = g.actions[s]?.[k];
+      if (m === undefined || !keep(a)) return;
+      stateActions.push({ ...m, outcomes: m.outcomes.map((o) => ({ to: o.to === FAIL ? FAIL : visit(o.to), probability: o.probability })) });
+      stateAnalyses.push(a);
+    });
+    actions.push(stateActions);
+    analyses.push(stateAnalyses);
+  }
+  return {
+    context: g.context,
+    start: 0,
+    states: order.map((s) => g.states[s] as AbstractState),
+    keys: order.map((s) => g.keys[s] as string),
+    analyses,
+    goal: order.map((s) => g.goal[s] === true),
+    actions,
+  };
+}

@@ -309,8 +309,8 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `src/solver/risky.ts`, `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/*.test.ts`
-- [ ] Write risky mode: maximise the probability of reaching the goal with protected-row changes as failure, then minimise cost. Expand each route along its policy into steps that list the rows that can be hit and the estimated chances.
-- [ ] Write `solve(state, target, assumptions, inventory)`. It returns a verdict:
+- [x] Write risky mode: maximise the probability of reaching the goal with protected-row changes as failure, then minimise cost. Expand each route along its policy into steps that list the rows that can be hit and the estimated chances.
+- [x] Write `solve(state, target, assumptions, inventory)`. It returns a verdict:
   - `done`
   - `safe`
   - `safeNeedsPrisms`, which names the prisms to farm
@@ -322,13 +322,13 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
   - the ready-row warnings
   - which assumptions the verdict depends on
   - whether its numbers are estimates
-- [ ] The solver uses inventory counts only as available or not. A positive count that is lower than the expected consumption never changes the verdict or the route.
-- [ ] Re-solve with the alternative values of `families` and `chaoticDestination` to detect dependence on them.
-- [ ] Unit-test:
+- [x] The solver uses inventory counts only as available or not. A positive count that is lower than the expected consumption never changes the verdict or the route.
+- [x] Re-solve with the alternative values of `families` and `chaoticDestination` to detect dependence on them.
+- [x] Unit-test:
   - each verdict path
   - the minimal choice of prisms to farm
   - that the verdict and route are identical for an inventory count of 1 and a blank count of the same prism
-- [ ] Run the project test suite; it must pass before task 8.
+- [x] Run the project test suite; it must pass before task 8.
 
 ### Task 8: Solver regression tests, property test and performance measurement
 

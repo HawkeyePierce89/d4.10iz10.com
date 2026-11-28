@@ -1,0 +1,141 @@
+// Public result types of the solver. Pure data: the UI reads them through
+// its view model, the solver never imports anything from the UI.
+
+import type { OperationId } from '../data/schema.ts';
+import type { Action, ActionAnalysis } from '../rules/actions.ts';
+import type { StateProblem } from '../rules/state.ts';
+import type { ImpossibilityReason } from '../rules/target.ts';
+import type { AssumptionId } from '../rules/types.ts';
+
+export type VerdictKind = 'done' | 'safe' | 'safeNeedsPrisms' | 'risky' | 'impossible';
+
+/** Estimated expected material use of a route, until it ends. */
+export interface ExpectedMaterials {
+  /** Crafting operations: each Cube craft or Occultist enchant counts as one. */
+  operations: number;
+  /** Prisms of every kind together. */
+  prisms: number;
+  /** Cube crafts. */
+  cube: number;
+  /** Occultist enchants. */
+  occultist: number;
+  /** Prisms consumed, per prism id; prisms the route never uses are left out. */
+  byPrism: Readonly<Record<string, number>>;
+}
+
+/**
+ * A row as a route step sees it. For the next step every field is known;
+ * for later steps a non-target row is known only up to its class.
+ */
+export interface StepRow {
+  /** Index into the current item; known for the next step only. */
+  index: number | null;
+  /** The row's affix, or null when only its class is known. */
+  affix: string | null;
+  /** Affixes the row may hold: the affix itself when known, else every member of its class. */
+  candidates: readonly string[];
+  /** Greater Affix, or null when unknown. */
+  ga: boolean | null;
+  protected: boolean;
+  ready: boolean;
+  enchanted: boolean;
+}
+
+export interface StepRowHit {
+  row: StepRow;
+  /** Estimated chance the step changes the row. */
+  chance: number;
+}
+
+/** What an Occultist step turns its row into. */
+export interface StepAffix {
+  /** The affix, or null when the step aims at any member of a class. */
+  affix: string | null;
+  candidates: readonly string[];
+}
+
+/** A Cube step names only its recipe and prism: the player never picks a row in the Cube. */
+export type StepAction =
+  | { kind: 'cube'; recipe: string; operation: OperationId; prism: string | null }
+  | { kind: 'occultist'; row: StepRow; into: 'keep' | StepAffix };
+
+export interface RouteStep {
+  action: StepAction;
+  /** Protected rows the step can change; non-empty only on a risky route. */
+  protectedHits: readonly StepRowHit[];
+  readyHits: readonly StepRowHit[];
+  /** Estimated chance the step changes a protected row. */
+  failChance: number;
+  /** Estimated chance the step leaves the item as it was, so it is repeated. */
+  repeatChance: number;
+  /** Estimated crafting operations per use (the expected number of enchants for the Occultist). */
+  expectedOperations: number;
+}
+
+/** The recommended next action on the concrete item, with every outcome the rules layer enumerates. */
+export interface NextStep {
+  action: Action;
+  analysis: ActionAnalysis;
+}
+
+/** A step of the recommended route whose source set holds a ready row. */
+export interface ReadyRowWarning {
+  step: RouteStep;
+  /** The warning concerns the next step itself. */
+  next: boolean;
+}
+
+/** A prism whose entered count is below the estimated expected consumption on the recommended route. */
+export interface PrismShortfall {
+  prism: string;
+  /** Estimated expected consumption. */
+  expected: number;
+  /** The count the player entered. */
+  count: number;
+}
+
+export interface RiskyRoute {
+  next: NextStep;
+  /** Estimated chance the route reaches the goal without changing a protected row. */
+  successChance: number;
+  lossChance: number;
+  materials: ExpectedMaterials;
+  /** The route along its most likely path. */
+  steps: readonly RouteStep[];
+}
+
+export type SolveReason =
+  | ImpossibilityReason
+  | { kind: 'invalidItem'; problems: readonly StateProblem[] }
+  /** No sequence of legal actions reaches the goal, even with every prism. */
+  | { kind: 'unreachable' };
+
+export interface SolveResult {
+  verdict: VerdictKind;
+  /** The recommended next action; null for done and impossible. */
+  next: NextStep | null;
+  /** The recommended route along its most likely path, next step first. */
+  steps: readonly RouteStep[];
+  /** Estimated expected material use of the recommended route; null for done and impossible. */
+  materials: ExpectedMaterials | null;
+  /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */
+  successChance: number;
+  /** Steps of the recommended route, over every state it can reach, that can hit a ready row. */
+  readyRowWarnings: readonly ReadyRowWarning[];
+  /** Non-blocking: prisms whose entered count is below the route's estimated consumption. */
+  prismShortfalls: readonly PrismShortfall[];
+  /** Missing prisms the recommended route needs (safeNeedsPrisms, or a risky route that needs a prism). */
+  prismsToFarm: readonly string[];
+  /** Every smallest set of missing prisms that works, the recommended one first. */
+  farmOptions: readonly (readonly string[])[];
+  /** Risky: the routes, best first. Safe if you farm: the risky alternatives with the prisms at hand. */
+  routes: readonly RiskyRoute[];
+  /** Impossible: why. */
+  reasons: readonly SolveReason[];
+  /** Possibility assumptions whose alternative value changes the verdict or the next step. */
+  dependsOn: readonly AssumptionId[];
+  /** The numbers (chances and expected materials) are estimates. */
+  estimates: boolean;
+  /** The assumptions the estimates rest on. */
+  estimateAssumptions: readonly AssumptionId[];
+}

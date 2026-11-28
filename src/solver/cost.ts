@@ -213,6 +213,16 @@ export function evaluatePolicy(mdp: Mdp, policy: readonly number[], start: numbe
   return { operations: value((a) => a.operations, 'operations'), prisms: value((a) => a.prisms, 'prisms'), materials };
 }
 
+/**
+ * Expected cost to the goal from every state under a stationary policy
+ * (`-1` where it has no action); Infinity where the policy does not reach
+ * the goal with certainty.
+ */
+export function policyValues(mdp: Mdp, policy: readonly number[], cost: (a: MdpAction) => number, what = 'policy'): Float64Array {
+  const single = policy.map((a, s) => (a >= 0 && mdp.goal[s] !== true ? [a] : []));
+  return valueIteration(compile(mdp, single, cost), mdp.goal, what);
+}
+
 export interface SafePlan {
   /** W: states with a safe route that reaches the goal with certainty. */
   win: WinningSet;

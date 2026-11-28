@@ -550,7 +550,8 @@ export function enumerateAbstractActions(actx: AbstractContext, s: AbstractState
 
 // --- Mapping between concrete and abstract actions --------------------------
 
-function concreteRowIndex(actx: AbstractContext, state: ItemState, ref: RowRef): number {
+/** Index of the concrete row an abstract row stands for; the first match for interchangeable live rows, -1 when none. */
+export function concreteRowIndex(actx: AbstractContext, state: ItemState, ref: RowRef): number {
   const classes = classifyRows(state, actx.target);
   if (ref.kind === 'protected') {
     const p = actx.protectedRows[ref.index];
