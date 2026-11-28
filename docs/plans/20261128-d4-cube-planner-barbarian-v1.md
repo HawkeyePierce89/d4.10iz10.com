@@ -418,7 +418,7 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 ### Task 13: Update documentation
 
-- [ ] Rewrite `README.md` to cover:
+- [x] Rewrite `README.md` to cover:
   - what the site does
   - how to run, test and build it
   - how to regenerate the data: the pinned SHA, the cache directory and the size warning
@@ -429,7 +429,7 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
   - how prism counts are used: available or not, plus the non-blocking over-consumption warning
   - the Web Worker measurement
   - credit for DiabloTools/d4data as third-party extracted game data, alongside the MIT licence note
-- [ ] Create `CLAUDE.md` with:
+- [x] Create `CLAUDE.md` with:
   - the layering rule (no UI imports in rules or solver; no game names in the logic)
   - the data regeneration command
   - the rule that the d4data checkout must stay outside the repo
