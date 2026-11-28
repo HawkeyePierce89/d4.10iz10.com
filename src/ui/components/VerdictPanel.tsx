@@ -1,0 +1,83 @@
+import type { BadgeView, ResultView } from '../viewModel.ts';
+import { STRINGS } from '../strings.ru.ts';
+
+/** A verdict badge: a glyph and a text label, so states differ without colour. */
+export function Badge({ badge }: { badge: BadgeView }) {
+  return (
+    <span className={`badge badge-${badge.kind}`} data-verdict={badge.kind}>
+      <span className="badge-glyph" aria-hidden="true">
+        {badge.glyph}
+      </span>{' '}
+      <span className="badge-label">{badge.label}</span>
+    </span>
+  );
+}
+
+function List({ items, className }: { items: readonly string[]; className?: string }) {
+  return (
+    <ul className={className}>
+      {items.map((text, i) => (
+        <li key={i}>{text}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** The verdict: badges, a summary, and what the player must know about it. */
+export function VerdictPanel({ view }: { view: ResultView }) {
+  return (
+    <section className="verdict" aria-labelledby="verdict-heading">
+      <h2 id="verdict-heading">{STRINGS.verdict.heading}</h2>
+      <p className="badges">
+        {view.badges.map((b) => (
+          <Badge key={b.kind} badge={b} />
+        ))}
+      </p>
+      <p>{view.summary}</p>
+      {view.successChance !== null && <p>{view.successChance}</p>}
+
+      {view.reasons.length > 0 && (
+        <>
+          <h3>{STRINGS.verdict.reasonsHeading}</h3>
+          <List items={view.reasons} />
+        </>
+      )}
+
+      {view.farm.length > 0 && (
+        <div className="farm">
+          <p>{view.verdict === 'safeNeedsPrisms' ? STRINGS.verdict.farmHeading : STRINGS.verdict.riskyFarm}</p>
+          <List items={view.farm} />
+          {view.farmAlternatives.length > 0 && (
+            <>
+              <p className="hint">{STRINGS.verdict.farmAlternatives}</p>
+              <List items={view.farmAlternatives} className="hint" />
+            </>
+          )}
+        </div>
+      )}
+
+      {view.shortfalls.length > 0 && (
+        <div className="warning shortfall" role="status">
+          <p>
+            <span aria-hidden="true">⚠ </span>
+            {STRINGS.verdict.shortfallHeading}
+          </p>
+          <List items={view.shortfalls.map((s) => s.text)} />
+        </div>
+      )}
+
+      {view.dependsOn.length > 0 && (
+        <div className="depends">
+          <p>{STRINGS.verdict.dependsHeading}</p>
+          <List items={view.dependsOn} />
+        </div>
+      )}
+
+      {view.estimateAssumptions.length > 0 && (
+        <p className="hint">
+          {STRINGS.verdict.estimatesNote} {view.estimateAssumptions.join(', ')}.
+        </p>
+      )}
+    </section>
+  );
+}

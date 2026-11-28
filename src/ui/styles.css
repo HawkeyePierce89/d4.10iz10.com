@@ -93,3 +93,109 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.plan,
+.settings,
+.plan-status {
+  margin-top: 1.5rem;
+}
+
+.plan > section {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Glyph and label carry the meaning; the border style differs too, colour is only a hint. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.75rem;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.badge-glyph {
+  font-size: 1.2em;
+}
+
+.badge-safe,
+.badge-done {
+  color: #2e7d32;
+}
+
+.badge-safeNeedsPrisms {
+  color: #1565c0;
+  border-style: dashed;
+}
+
+.badge-risky {
+  color: #b26a00;
+  border-style: double;
+  border-width: 3px;
+}
+
+.badge-impossible {
+  color: #c62828;
+  border-style: dotted;
+}
+
+.badge-dependsOn {
+  border-style: dashed;
+}
+
+.warning,
+.safety.unsafe {
+  border-left: 3px solid currentColor;
+  padding-left: 0.75rem;
+}
+
+.materials {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.materials div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.materials dd {
+  margin: 0;
+}
+
+.assumption {
+  margin-bottom: 0.75rem;
+}
+
+.assumption .toggle {
+  display: flex;
+  margin: 0.25rem 0;
+}
+
+.prism-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0 1rem;
+}
+
+.outcome-picker select {
+  max-width: 100%;
+}
+
+.app-footer {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+  opacity: 0.8;
+}

@@ -371,20 +371,20 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 **Files:**
 - Create: `src/ui/viewModel.ts`, `src/ui/components/VerdictPanel.tsx`, `src/ui/components/NextAction.tsx`, `src/ui/components/OutcomePicker.tsx`, `src/ui/components/Settings.tsx`, `src/ui/*.test.ts`
 - Modify: `src/ui/App.tsx`
-- [ ] Show a verdict badge with a glyph and a text label for each state: safe, risky, impossible, needs prism, and depends on an unverified rule. The states must be distinguishable without colour.
-- [ ] Build the next-action panel. It shows:
+- [x] Show a verdict badge with a glyph and a text label for each state: safe, risky, impossible, needs prism, and depends on an unverified rule. The states must be distinguishable without colour.
+- [x] Build the next-action panel. It shows:
   - the recipe and prism, or the Occultist row and target affix
   - the rows the action can touch
   - the possible outcomes with chances marked "≈ … (оценка)"
   - why the action is or is not safe
   - the ready-row warning
   - the estimated total materials for the route
-- [ ] Show the prism over-consumption warning on the verdict, without blocking anything. It appears for each prism whose entered count is lower than the estimated expected consumption on the recommended route, and shows both numbers, with the consumption labelled as an estimate. The verdict badge stays safe.
-- [ ] Build the risky-routes list.
-- [ ] Build the outcome picker. The player selects what happened from the concrete outcomes the rules layer enumerates, or edits the item by hand. The state then updates and the solver plans again.
-- [ ] Build the settings panel: assumption toggles, each with its description and default, and optional prism counts.
-- [ ] Show the game build and the d4data commit in the footer.
-- [ ] Write view-model tests:
+- [x] Show the prism over-consumption warning on the verdict, without blocking anything. It appears for each prism whose entered count is lower than the estimated expected consumption on the recommended route, and shows both numbers, with the consumption labelled as an estimate. The verdict badge stays safe.
+- [x] Build the risky-routes list.
+- [x] Build the outcome picker. The player selects what happened from the concrete outcomes the rules layer enumerates, or edits the item by hand. The state then updates and the solver plans again.
+- [x] Build the settings panel: assumption toggles, each with its description and default, and optional prism counts.
+- [x] Show the game build and the d4data commit in the footer.
+- [x] Write view-model tests:
   - every percentage string carries the estimate label
   - each verdict has a glyph and a text label
   - dependence on an assumption is shown
@@ -393,7 +393,7 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
     - It appears with both numbers when the entered count is below the expected consumption.
     - It is absent when the count is blank or sufficient.
     - The verdict stays safe either way.
-- [ ] Run the project test suite; it must pass before task 11.
+- [x] Run the project test suite; it must pass before task 11.
 
 ### Task 11: Offline static build check
 
