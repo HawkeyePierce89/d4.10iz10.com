@@ -1,6 +1,7 @@
 // The ticket's solver regression cases, built from the project owner's real
-// items. Shared by the regression, property and performance tests. Not
-// imported by app code.
+// items, and the acceptance probes of the fast-replanning plan. Shared by
+// the regression, property, exactness and performance tests. Not imported by
+// app code.
 
 import { gameIndex } from '../data/gameData.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
@@ -94,3 +95,23 @@ export const CASES = {
 } satisfies Record<string, RegressionCase>;
 
 export const ALL_CASES: readonly RegressionCase[] = Object.values(CASES);
+
+/**
+ * Acceptance probes of the fast-replanning plan: slow v1 solves the solver
+ * speed-up is measured on, and that the exactness corpus pins.
+ */
+export const PROBES = {
+  /** Case 5 with every prism at zero. */
+  ringNoPrisms: { ...CASES.ring, name: 'probe: 5 rare ring, no prisms', inventory: NO_PRISMS },
+  /** Case 4 with every prism at zero. */
+  pantsNoPrisms: { ...CASES.pants, name: 'probe: 4 legendary pants, no prisms', inventory: NO_PRISMS },
+  /** An empty amulet with four affixes legal on amulets; v1 finds a safe route. */
+  emptyAmulet: {
+    name: 'probe: empty amulet, four-affix target',
+    state: item('Amulet', []),
+    target: target('Critical Strike Chance', 'Critical Strike Damage Multiplier', 'Vulnerable Damage Multiplier', 'Cooldown Reduction'),
+    inventory: {},
+  },
+} satisfies Record<string, RegressionCase>;
+
+export const ALL_PROBES: readonly RegressionCase[] = Object.values(PROBES);

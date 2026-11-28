@@ -10,10 +10,10 @@ import { gameIndex } from '../data/gameData.ts';
 import { enumerateActions, type ActionAnalysis, type RulesContext } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
-import { makeRow } from '../rules/state.ts';
 import { item, target } from '../rules/testUtil.ts';
-import { MAX_ROWS, type Assumptions, type ItemState, type PrismInventory, type Row, type Target } from '../rules/types.ts';
+import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
+import { randomStart, type Start } from '../test/randomItems.ts';
 import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, CASES, NO_PRISMS } from './regressionCases.ts';
 import { solve } from './solve.ts';
@@ -25,31 +25,6 @@ const ASSUMPTION_VARIANTS: readonly Assumptions[] = [
   { ...DEFAULT_ASSUMPTIONS, chaoticDestination: 'differentCategory' },
   { ...DEFAULT_ASSUMPTIONS, sourceRowProbability: 'worstCase', weights: 'uniform', occultistOffer: 1 },
 ];
-
-interface Start {
-  state: ItemState;
-  target: Target;
-}
-
-/** A random legal item with a random target on the same item type; rows may be GA, enchanted (one at most) or marked protected. */
-function randomStart(rng: Rng): Start {
-  const itemType = rng.pick(gameIndex.itemTypes).id;
-  const legal = gameIndex.legalAffixes(itemType).map((a) => a.name);
-  const affixes = rng.sample(legal, rng.int(0, MAX_ROWS));
-  const enchanted = affixes.length > 0 && rng.chance(0.3) ? rng.int(0, affixes.length - 1) : -1;
-  const rows: Row[] = affixes.map((affix, i) => makeRow(affix, { ga: rng.chance(0.4), enchanted: i === enchanted, manualProtect: rng.chance(0.1) }));
-  const state: ItemState = { itemType, rarity: rows.length >= MAX_ROWS || rng.chance(0.2) ? 'legendary' : 'nonLegendary', rows };
-  // Targets mix affixes already on the item with new ones.
-  const fromItem = rng.sample(affixes, rng.int(0, affixes.length));
-  const others = rng.sample(
-    legal.filter((a) => !affixes.includes(a)),
-    rng.int(fromItem.length === 0 ? 1 : 0, MAX_ROWS - fromItem.length),
-  );
-  const target: Target = {
-    affixes: [...fromItem, ...others].slice(0, MAX_ROWS).map((affix) => ({ affix, ga: rows.some((r) => r.affix === affix && r.ga) && rng.chance(0.5) })),
-  };
-  return { state, target };
-}
 
 /** Pick an outcome by its probability. */
 function pickOutcome(rng: Rng, a: ActionAnalysis): ItemState {

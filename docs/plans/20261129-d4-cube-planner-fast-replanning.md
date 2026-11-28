@@ -82,25 +82,26 @@ Scope decision from Q&A: the plan is followed instantly only for the `safe` and 
 - Create: `src/solver/exactness.test.ts`
 - Create: `src/solver/fixtures/v1-exactness.json`
 
-- [ ] Add the acceptance probes to `regressionCases.ts` as `PROBES`:
+- [x] Add the acceptance probes to `regressionCases.ts` as `PROBES`:
   - ring case 5 with `NO_PRISMS`;
   - pants case 4 with `NO_PRISMS`;
   - an empty amulet with a four-affix target (four affixes legal on Amulet, picked so v1 is not impossible).
-- [ ] Move `randomStart` from `property.test.ts` to `src/test/randomItems.ts` (test-only) and add a random inventory: each prism is blank, zero or positive. `property.test.ts` imports it from there.
-- [ ] Define the corpus in `exactness.test.ts`:
+- [x] Move `randomStart` from `property.test.ts` to `src/test/randomItems.ts` (test-only) and add a random inventory: each prism is blank, zero or positive. `property.test.ts` imports it from there.
+- [x] Define the corpus in `exactness.test.ts`:
   - the v1 regression cases and the probes, with the dependence check;
   - at least 200 seeded random items, targets, inventories and assumption variants across all item types, without the dependence check.
   - A random sample whose v1 solve hits the state cap is skipped at recording time and the next seed is used, so 200 real comparisons remain.
-- [ ] Define the recorded projection of a `SolveResult`:
+- [x] Define the recorded projection of a `SolveResult`:
   - verdict and reason kinds;
   - the next step's concrete action, `analysis.safe` and `analysis.protectedHits`;
   - `prismsToFarm` and `farmOptions`;
   - each risky route's next action and `lossChance`, in order;
   - `successChance`, `materials.operations` and `materials.prisms`;
   - `dependsOn` where it was checked.
-- [ ] Record mode: with `RECORD_V1_FIXTURE=1`, the test writes `src/solver/fixtures/v1-exactness.json` from the current (v1) solver. Record it now, before any solver change. Note in the file header that it holds v1 results and must not be re-recorded from a later solver.
-- [ ] Compare mode (default): every entry must equal the fixture. Numbers match within 1e-9 relative tolerance; everything else matches exactly.
-- [ ] Run `npm test`; it must pass on the unchanged solver before Task 3.
+- [x] Record mode: with `RECORD_V1_FIXTURE=1`, the test writes `src/solver/fixtures/v1-exactness.json` from the current (v1) solver. Record it now, before any solver change. Note in the file header that it holds v1 results and must not be re-recorded from a later solver.
+- [x] Compare mode (default): every entry must equal the fixture. Numbers match within 1e-9 relative tolerance; everything else matches exactly.
+- [x] Run `npm test`; it must pass on the unchanged solver before Task 3.
+  - Done: the corpus has 200 general random samples (`randomStart`) and 100 guarded samples (`randomGuardedStart`: full Legendary items that keep two or three GA rows, so they reach the risky and farming paths). Each set covers every item type. Recording also skips a seed whose item already meets its target. Each entry stores its inputs, and compare mode checks them against the regenerated ones. The fixture was recorded from b1c04c4, whose `src/` is identical to 95b18af: 312 entries (24 risky, 11 safeNeedsPrisms, 6 general seeds skipped at the 20 000-state cap). The amulet probe's target is Critical Strike Chance, Critical Strike Damage Multiplier, Vulnerable Damage Multiplier, Cooldown Reduction. It is safe in v1 and takes about 16 s with the dependence check.
 
 ### Task 3: Explore less: safe-only graphs and graph reuse
 
