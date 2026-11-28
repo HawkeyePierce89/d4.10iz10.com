@@ -1,0 +1,41 @@
+{
+  "__fileName__": "base/meta/Affix/Resistance_Fire.aff",
+  "dwFlags": 1035,
+  "eMagicType": 0,
+  "eCategory": 1,
+  "nWeight": 50,
+  "gbidAffixFamily": {
+    "name": "Resistance_Single"
+  },
+  "fAllowedForPlayerClass": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "arAllowedItemLabels": [
+    16,
+    26,
+    29
+  ],
+  "eAffixType": 2,
+  "ptItemAffixAttributes": [
+    {
+      "tAttribute": {
+        "eAttribute": 20,
+        "nParam": 1
+      }
+    }
+  ],
+  "arAffixSkillTags": [],
+  "arAffixTags": [
+    {
+      "name": "Cube_Resistances"
+    }
+  ],
+  "bIsTemperedAffix": 0
+}

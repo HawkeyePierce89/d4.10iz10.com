@@ -176,24 +176,24 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `scripts/data/extract/affixes.ts`, `scripts/data/extract/itemTypes.ts`, `scripts/data/extract/prisms.ts`, `scripts/data/extract/*.test.ts`, `scripts/data/fixtures/*` (small hand-made JSON fixtures)
-- [ ] Write the active-affix filter, implementing exactly the ticket's conditions on these fields:
+- [x] Write the active-affix filter, implementing exactly the ticket's conditions on these fields:
   - `eAffixType`, `eMagicType`, `bIsTemperedAffix`
   - the `dwFlags` bit masks
   - `fAllowedForPlayerClass[2]`
   - `nWeight`, `arAllowedItemLabels`
-- [ ] Implement item-type matching. When flag 0x40 is set, the item type must carry all of the affix's labels; otherwise any one label is enough.
-- [ ] Parse the HoradricCube recipe files:
+- [x] Implement item-type matching. When flag 0x40 is set, the item type must carry all of the affix's labels; otherwise any one label is enough.
+- [x] Parse the HoradricCube recipe files:
   - Classify each recipe as Add Affix, Remove Affix, Focused Reroll or Chaotic Reroll.
   - Derive each prism's affix filter from the recipe data.
   - Assert that the result equals the ticket's table: `eCategory` 0, 1 or 3; skill tags `HoradricCube_Utility_Mobility` and `HoradricCube_CoreStat_SkillRank`; affix tag `Cube_Resistances`.
   - Resolve prism and recipe English names from the game string lists that the recipe or ingredient refers to.
-- [ ] For each variant, collect its weight, `gbidAffixFamily`, `eCategory` and prisms (computed from the filters).
-- [ ] Write unit tests on fixtures covering:
+- [x] For each variant, collect its weight, `gbidAffixFamily`, `eCategory` and prisms (computed from the filters).
+- [x] Write unit tests on fixtures covering:
   - each filter bit
   - AND versus OR label matching
   - prism overlap (one affix matching two prisms)
   - recipe classification
-- [ ] Run the project test suite; it must pass before task 4.
+- [x] Run the project test suite; it must pass before task 4.
 
 ### Task 4: Display names, generation, validation and the committed data file
 

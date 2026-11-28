@@ -1,0 +1,12 @@
+{
+  "arStrings": [
+    {
+      "szLabel": "Name",
+      "szText": "Talisman Reroll"
+    },
+    {
+      "szLabel": "Category",
+      "szText": "Item Modification"
+    }
+  ]
+}

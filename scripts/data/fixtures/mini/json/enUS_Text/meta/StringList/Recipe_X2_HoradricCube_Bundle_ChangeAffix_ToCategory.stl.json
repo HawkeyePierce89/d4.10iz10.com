@@ -1,0 +1,12 @@
+{
+  "arStrings": [
+    {
+      "szLabel": "Name",
+      "szText": "Focused Reroll"
+    },
+    {
+      "szLabel": "Category",
+      "szText": "Item Modification"
+    }
+  ]
+}

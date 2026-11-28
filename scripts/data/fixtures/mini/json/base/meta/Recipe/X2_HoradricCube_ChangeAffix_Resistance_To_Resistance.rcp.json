@@ -1,0 +1,71 @@
+{
+  "__fileName__": "base/meta/Recipe/X2_HoradricCube_ChangeAffix_Resistance_To_Resistance.rcp",
+  "eCrafterType": 10,
+  "eRecipeType": 18,
+  "arBundledRecipes": [],
+  "arIngredients": [
+    {
+      "snoItem": {
+        "__targetFileName__": "base/meta/Item/X2_HoradricCube_CraftingMaterial_C.itm",
+        "groupName": "Item",
+        "name": "X2_HoradricCube_CraftingMaterial_C"
+      },
+      "eIngredientType": 0,
+      "nQuantity": 1
+    },
+    {
+      "snoItem": {
+        "__targetFileName__": "base/meta/Item/X2_HoradricCube_CraftingMaterial_A.itm",
+        "groupName": "Item",
+        "name": "X2_HoradricCube_CraftingMaterial_A"
+      },
+      "eIngredientType": 0,
+      "nQuantity": 5
+    },
+    {
+      "snoItem": {
+        "__targetFileName__": "base/meta/Item/X2_HoradricCube_TuningStone_5.itm",
+        "groupName": "Item",
+        "name": "X2_HoradricCube_TuningStone_5"
+      },
+      "eIngredientType": 0,
+      "nQuantity": 1
+    }
+  ],
+  "tItemModificationDescription": {
+    "eItemModificationAction": 1,
+    "tHostItemDescription": {
+      "arItemLabels": [
+        54
+      ],
+      "tRequirements": {
+        "bDefineItemQualityLevelRequirement": 1,
+        "eMinItemQualityLevel": 1,
+        "eMaxItemQualityLevel": 5
+      }
+    },
+    "eAffixModificationScope": 0,
+    "tHostItemAffixSelector": {
+      "dwExcludedAffixTypes": 245,
+      "eAffixSelectorType": 5,
+      "eAffixCategory": 0,
+      "gbidAffixFamily": null,
+      "eAffixType": -1,
+      "gbidAffixSkillTag": null,
+      "gbidAffixTag": {
+        "name": "Cube_Resistances"
+      }
+    },
+    "tTargetItemAffixSelector": {
+      "dwExcludedAffixTypes": 245,
+      "eAffixSelectorType": 5,
+      "eAffixCategory": -1,
+      "gbidAffixFamily": null,
+      "eAffixType": -1,
+      "gbidAffixSkillTag": null,
+      "gbidAffixTag": {
+        "name": "Cube_Resistances"
+      }
+    }
+  }
+}
