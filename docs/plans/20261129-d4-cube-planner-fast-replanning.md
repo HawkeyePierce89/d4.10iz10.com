@@ -1,0 +1,369 @@
+# Planner speed: instant next step, deferred dependence check, faster exact solver, acceptance follow-ups
+
+## Overview
+
+The page throws away a solved plan after every reported outcome and runs a full solve again. That solve includes two extra solves for the dependence check, and its exploration expands every legal action. This plan:
+
+- makes the next step appear at once after an anticipated outcome, by following the old plan's policy and confirming it with a background solve;
+- runs the dependence check after the main result is shown;
+- cuts the main solve's work without changing any result, proven against a fixture recorded from v1;
+- explains and removes the browser slowdown, and logs solve times to the console;
+- decrements prism counts on reported outcomes;
+- adds an honest "not offered" outcome for Occultist steps;
+- warns when a safe route is impractically expensive;
+- removes the local path from the committed v1 plan and adds a check against machine-specific paths.
+
+Scope decision from Q&A: the plan is followed instantly only for the `safe` and `safeNeedsPrisms` verdicts. A risky plan falls back to the normal solve.
+
+## Context
+
+- Files involved:
+  - Solver: `src/solver/solve.ts`, `explore.ts`, `abstract.ts`, `winning.ts`, `cost.ts`, `risky.ts`, `steps.ts`, `types.ts`, `protocol.ts`, `client.ts`, `solve.worker.ts`, `regressionCases.ts`, `perf.test.ts`, `regression.test.ts`, `property.test.ts`
+  - Rules: `src/rules/actions.ts` (Occultist outcomes), `src/rules/actions.test.ts`
+  - UI: `src/ui/reducer.ts`, `viewModel.ts`, `App.tsx`, `strings.ru.ts`, `components/PlanPanel.tsx`, `components/NextAction.tsx`, `components/VerdictPanel.tsx`, `components/OutcomePicker.tsx`
+  - Repo: `docs/plans/completed/20261128-d4-cube-planner-barbarian-v1.md`, `CLAUDE.md`, `README.md`, `scripts/data/fetch.test.ts` (fake home paths), `package.json`
+  - New: `src/solver/follow.ts`, `src/solver/exactness.test.ts`, `src/solver/fixtures/v1-exactness.json`, `src/test/randomItems.ts`, `src/ui/planFlow.ts`, `src/ui/planFlow.test.ts`, `scripts/localPaths.ts`, `scripts/localPaths.test.ts`
+- Related patterns:
+  - The layering rule: rules and solver are pure TypeScript with no game names.
+  - Plain, structured-clonable data crosses the worker boundary, and errors are rebuilt by `toError`.
+  - UI logic lives in pure modules tested in Node; markup is smoke-tested with `react-dom/server`.
+  - Seeded PRNG in `src/test/prng.ts`, shared regression cases in `regressionCases.ts`.
+  - `explore(..., keep)` is the existing filter hook; `restrictGraph` reuses an explored graph for fewer prisms.
+- Key facts the design rests on:
+  - `planSafe` only ever uses actions with `safe === true`, so a graph explored through safe actions only gives the same safe plan as the full graph.
+  - `buildContext` is deterministic in (item, target, assumptions, all prisms). A successor item maps into the old context with `toAbstract`, which returns null or throws when a protected row is gone or a new one appears.
+  - The context's ready-at-start rows drive the W_held tier in `planSafe`. A plan followed from its origin and a fresh solve from the new item can therefore disagree without either being wrong (handled in Task 6).
+  - `actionKey` and `stateKey` identify abstract actions and states within one context.
+  - The solver models a non-keep Occultist enchant as one transition repeated until the wanted affix is offered (`expectedOperations = 1/p`). A "row enchanted with its old affix" result is not a transition it explores.
+- Dependencies: none new. Runtime stays `react` and `react-dom` only.
+
+## Development Approach
+
+- **Testing approach**: Regular (code first, then tests), with one exception: Task 2 records the v1 reference fixture before any solver code changes.
+- Complete each task fully before moving to the next.
+- Every solver change in Tasks 3, 4 and 6 must keep `src/solver/exactness.test.ts` green for fresh solves. Any pruning is exact by construction or it is dropped.
+- Never re-record the v1 fixture after Task 2. If the corpus has to change, record it from the v1 commit `95b18af` in a separate git worktree.
+- If a performance target cannot be met exactly, stop at the best exact result and record the measured figures in the README instead of approximating.
+- **CRITICAL: every task MUST include new/updated tests**
+- **CRITICAL: all tests must pass before starting next task**
+
+## Implementation Steps
+
+### Task 1: Remove local paths and add the committed-path check
+
+**Files:**
+- Modify: `docs/plans/completed/20261128-d4-cube-planner-barbarian-v1.md`
+- Modify: `CLAUDE.md`
+- Modify: `scripts/data/fetch.test.ts`
+- Create: `scripts/localPaths.ts`
+- Create: `scripts/localPaths.test.ts`
+
+- [x] In the v1 plan, replace the absolute scratchpad path with a neutral description: "the one-time research outputs `barb_affix_names.json` and `barb_pools.json` in a temporary scratch directory outside the repository".
+- [x] In `CLAUDE.md`, replace the temporary-directory path in the "Off limits" section with "a temporary directory outside the repository".
+- [x] Add `scripts/localPaths.ts` with a pure `findLocalPaths(text): string[]`. It flags machine-specific paths only:
+  - a named user home: `/Users/<name>`, `/home/<name>`, `C:\Users\<name>`, `~<name>/` (a tilde followed directly by a user name), and `/root/`;
+  - temp roots: `/tmp/<path>`, `/private/tmp/<path>`, `/var/folders/<path>`, `/private/var/folders/<path>`.
+  - A match needs a path boundary before the root and a concrete name segment after it, so placeholders such as `<name>` in prose do not match.
+  - The generic home shorthand `~/` is not machine-specific and is never flagged. The committed `~/` lines stay unchanged: README.md, CLAUDE.md, `.gitignore`, the v1 plan (the `~/.cache/d4-cube-planner/d4data` default), and the `~/` expansion in `scripts/data/fetch.ts` and `fetch.test.ts`.
+  - Build the patterns so the module's own source does not match itself.
+- [x] Change the fake home paths in `scripts/data/fetch.test.ts` from a one-letter user under the Linux home root to a neutral non-home root such as `/srv/u`, so no committed file needs an allowlist. The `~/d4` and `~` expansion cases stay as they are.
+- [x] Add `scripts/localPaths.test.ts`:
+  - unit cases for `findLocalPaths` that must match: each named-home form, `~<name>/`, each temp root;
+  - unit cases that must not match: `~/.cache/d4-cube-planner/d4data`, the `configured.startsWith('~/')` line from `fetch.ts`, the `D4DATA_DIR: '~/d4'` case from `fetch.test.ts`, a bare `~`, and placeholder forms such as `/Users/<name>`;
+  - a repository scan over `git ls-files -z` (binary files skipped by NUL detection) that fails and lists file:line for every hit.
+- [x] Run `npm test` and `npm run typecheck`; both must pass before Task 2.
+
+### Task 2: Exactness corpus and the v1 reference fixture
+
+**Files:**
+- Modify: `src/solver/regressionCases.ts`
+- Create: `src/test/randomItems.ts`
+- Modify: `src/solver/property.test.ts`
+- Create: `src/solver/exactness.test.ts`
+- Create: `src/solver/fixtures/v1-exactness.json`
+
+- [ ] Add the acceptance probes to `regressionCases.ts` as `PROBES`:
+  - ring case 5 with `NO_PRISMS`;
+  - pants case 4 with `NO_PRISMS`;
+  - an empty amulet with a four-affix target (four affixes legal on Amulet, picked so v1 is not impossible).
+- [ ] Move `randomStart` from `property.test.ts` to `src/test/randomItems.ts` (test-only) and add a random inventory: each prism is blank, zero or positive. `property.test.ts` imports it from there.
+- [ ] Define the corpus in `exactness.test.ts`:
+  - the v1 regression cases and the probes, with the dependence check;
+  - at least 200 seeded random items, targets, inventories and assumption variants across all item types, without the dependence check.
+  - A random sample whose v1 solve hits the state cap is skipped at recording time and the next seed is used, so 200 real comparisons remain.
+- [ ] Define the recorded projection of a `SolveResult`:
+  - verdict and reason kinds;
+  - the next step's concrete action, `analysis.safe` and `analysis.protectedHits`;
+  - `prismsToFarm` and `farmOptions`;
+  - each risky route's next action and `lossChance`, in order;
+  - `successChance`, `materials.operations` and `materials.prisms`;
+  - `dependsOn` where it was checked.
+- [ ] Record mode: with `RECORD_V1_FIXTURE=1`, the test writes `src/solver/fixtures/v1-exactness.json` from the current (v1) solver. Record it now, before any solver change. Note in the file header that it holds v1 results and must not be re-recorded from a later solver.
+- [ ] Compare mode (default): every entry must equal the fixture. Numbers match within 1e-9 relative tolerance; everything else matches exactly.
+- [ ] Run `npm test`; it must pass on the unchanged solver before Task 3.
+
+### Task 3: Explore less: safe-only graphs and graph reuse
+
+**Files:**
+- Modify: `src/solver/explore.ts`
+- Modify: `src/solver/solve.ts`
+- Modify: `src/solver/perf.test.ts`
+- Modify: `src/solver/explore.test.ts`, `src/solver/solve.test.ts`
+
+- [ ] Add per-phase timing to `perf.test.ts`, logged only:
+  - explore at hand, planSafe, explore full, farming subsets, planRisky, route values;
+  - for every case and probe, with the dependence check off.
+
+  Record the v1 baseline in the task notes.
+- [ ] Explore safe actions first:
+  - Explore the at-hand graph through `a.safe` actions only, and run `planSafe` on it. This is exact because `planSafe` only uses safe actions.
+  - Only when the verdict is not safe, explore the unsafe actions as well, for `planRisky`. Extend the safe graph instead of starting over, so states already interned are not rebuilt.
+- [ ] Farming:
+  - Run the all-prism `planSafe` and the subset search of `smallestSets` on a safe-only full graph, through `restrictGraph`.
+  - Explore the all-action full graph only for the last branch (a risky route that needs a prism).
+- [ ] Drop actions whose every outcome changes a protected row (all outcomes FAIL). Such an action is never safe and never probability-optimal at a live state, and a first action with zero success is already filtered out of the routes.
+- [ ] Extend the explore tests:
+  - the safe-only graph gives the same `planSafe` as the full graph on the synthetic and regression graphs;
+  - the extension equals a fresh full exploration.
+- [ ] Run `npm test` (exactness corpus included); it must pass before Task 4.
+
+### Task 4: Cheaper interning, fixpoints and value iteration; performance targets
+
+**Files:**
+- Modify: `src/solver/abstract.ts`, `src/solver/explore.ts`, `src/solver/winning.ts`, `src/solver/cost.ts`, `src/solver/risky.ts`
+- Modify: `src/solver/perf.test.ts`, `package.json`
+- Modify: `src/solver/winning.test.ts`, `src/solver/abstract.test.ts`, `src/solver/cost.test.ts`
+
+Apply these in the order the Task 3 phase timings justify, measuring after each. Keep only the changes that pay off.
+
+- [ ] Numeric state keys. Encode an `AbstractState` as one safe integer: Legendary bit, protected slot, enchanted token + 1, and up to four sorted live tokens, with bit widths taken from the context's token count. Intern through `Map<number, number>`. Keep the string `stateKey` for display and for the follow table (Task 6).
+- [ ] Per-state caching in `enumerateAbstractActions`. Compute `abstractRows` once per state and `abstractPool` once per (prism, replaced row), and avoid array copies and spreads in the hot paths.
+- [ ] Replace the outer loop of `almostSureWinning` with a worklist version that computes the same greatest fixpoint. When a state leaves W, it invalidates only its predecessors' actions. Reuse the shared predecessor lists across the three `planSafe` calls and `maxSuccessProbability`.
+- [ ] Value iteration:
+  - precompute predecessor arrays once per compiled MDP;
+  - evaluate the policy's material keys in one pass over a single compiled policy instead of one `compile` per key.
+
+  Tolerances and tie rules stay as they are.
+- [ ] Turn `perf.test.ts` into the performance test, timing the main result with the dependence check off:
+  - every v1 regression case ≤ 1 s;
+  - the three probes ≤ 4 s;
+  - it fails when a figure exceeds its target by more than 50% (`PERF_MARGIN = 1.5`).
+
+  Skip the assertions (log only) when `PERF=off`, and set `PERF=off` in the `test:coverage` script, because v8 instrumentation distorts the timings.
+- [ ] Unit tests:
+  - the worklist winning set equals the v1 fixpoint on the synthetic MDPs in `testMdp.ts`;
+  - numeric keys are collision-free and round-trip on random states.
+- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 5. If a target is missed, record the exact best figures in the task notes for the README.
+
+### Task 5: Deferred dependence check and solve timing across the worker
+
+**Files:**
+- Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/solve.worker.ts`
+- Modify: `src/solver/client.test.ts`, `src/solver/solve.test.ts`, `src/solver/solve.errors.test.ts`
+
+- [ ] Extract the dependence loop of `solve` into an exported `checkDependence(state, target, assumptions, inventory, main: { verdict; next: Action | null }, options): AssumptionId[]`. It keeps the v1 rules: if the alternative changes the verdict or next step, or hits the cap, the result depends on it; any other error propagates. `solve(..., { checkDependence: true })` still calls it, so v1 behaviour and the fixture comparison hold.
+- [ ] Add `dependenceChecked: boolean` to `SolveResult`, so an empty `dependsOn` is never read as independence. It is true for `done` and `impossible` without alternatives to check, and false when the check was skipped.
+- [ ] Protocol: make requests tagged `{ kind: 'solve' } | { kind: 'dependence'; main }` and carry only plain data. Each response carries `elapsedMs`, the compute time measured in the worker.
+- [ ] Client:
+  - add `client.dependence(...)` with its own AbortSignal; cancelling it while the worker is busy replaces the worker, as `solve` already does;
+  - log every request to the console (`console.info`: kind, verdict, page-side duration and worker compute time) through an injectable `log` option that tests silence.
+- [ ] Tests:
+  - the dependence request returns the fixture's `dependsOn` for every regression case and probe (AC2);
+  - a solve request with the check off returns the same verdict and next step as with it on;
+  - aborting a running dependence request rejects it and keeps a later solve working;
+  - the log receives one line per settled request.
+- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 6.
+
+### Task 6: Plan policy table, following an anticipated outcome, origin-consistent confirmation
+
+**Files:**
+- Modify: `src/solver/types.ts`, `src/solver/solve.ts`, `src/solver/explore.ts`, `src/solver/protocol.ts`
+- Create: `src/solver/follow.ts`
+- Create: `src/solver/follow.test.ts`
+- Modify: `src/solver/perf.test.ts`
+
+- [ ] Add `policy: PlanPolicy | null` to `SolveResult`, set for the `safe` and `safeNeedsPrisms` verdicts and null otherwise:
+  - `PlanPolicy = { origin: ItemState; prisms: readonly string[]; entries: Readonly<Record<string, string>> }`, plain data;
+  - `entries` maps the `stateKey` of every state the recommended policy can reach to its `actionKey`;
+  - `origin` is the item the context was built on;
+  - `prisms` are the prisms the policy may use (at hand plus `prismsToFarm`).
+- [ ] Let `explore`'s `keep` filter also receive the state's string key.
+- [ ] Add `followPlan(prev: { target; assumptions; result }, item, inventory, options): SolveResult | null` in `src/solver/follow.ts`. It returns null when:
+  - the verdict is not `safe` or `safeNeedsPrisms`;
+  - `toAbstract` fails or throws;
+  - the start state has no entry;
+  - the explored subgraph is not winning.
+
+  Otherwise it:
+  - rebuilds the context from `policy.origin`, target, assumptions and all prisms, and maps the new item with `toAbstract`;
+  - explores from it, keeping only each state's policy action, and only when its prism is available in the new inventory or in `prismsToFarm`;
+  - runs `planSafe` on the subgraph and builds the result through the existing `safeResult` path: next step, steps, policySteps, materials, ready-row warnings, prism shortfalls;
+  - keeps the old `prismsToFarm` and `farmOptions`;
+  - sets `routes` to empty (the alternatives arrive with confirmation), `dependsOn` to the old value and `dependenceChecked: false`;
+  - copies `policy.origin` into the new result, so following can chain.
+- [ ] Measure how often following and a fresh solve disagree. In `follow.test.ts`, walk cases 1, 4, 5 and 6 (at least five seeded outcomes each). At every step, compare `followPlan` with `solve` on the new item (verdict, next action) and log the disagreement rate.
+- [ ] If the rate is not zero, find the cause and remove it at the source instead of leaving disagreements to the change notice. The expected cause is the held set: the followed step uses the origin's ready-at-start rows for the W_held tier, while a fresh solve uses the new item's rows. Candidate fix:
+  - an optional `planOrigin: ItemState` solve option (plain data, carried in the worker `solve` request);
+  - with it, the confirming solve builds its context and held set from the plan origin and maps the new item with `toAbstract`, falling back to the item itself when the mapping fails;
+  - it is otherwise a full fresh solve: full exploration, routes, farming, warnings;
+  - its result keeps the same `policy.origin`, and its dependence check uses the same option;
+  - the first solve, manual edits and the fallback solve never pass it, so the exactness corpus is untouched.
+
+  An equivalent start-independent choice is acceptable if it keeps the exactness corpus green for fresh solves. After the fix, the walk asserts a disagreement rate of zero for cases 1, 4, 5 and 6, comparing against the confirming solve as the page will run it.
+- [ ] Main-thread budget for `followPlan`, which runs in the page's outcome handler:
+  - time every `followPlan` call in `perf.test.ts` along the walks for every regression case and for each probe with a followable verdict;
+  - target at most 50 ms per call; the test fails above 50 ms × `PERF_MARGIN`, with assertions skipped when `PERF=off`;
+  - log the per-case maximum for the README.
+- [ ] Tests:
+  - for cases 1, 4, 5 and 6, every outcome of the next step is either followed or rejected; a followed next step is safe and equals the next step the old policy names for that state;
+  - an outcome outside the policy returns null;
+  - a prism count dropped to zero that the policy needs returns null;
+  - a risky verdict returns null;
+  - chained following from a followed result works;
+  - the result survives `structuredClone`;
+  - with `planOrigin` absent, `solve` is unchanged (exactness corpus green).
+- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 7.
+
+### Task 7: Occultist "not offered" outcome and prism counts on reported outcomes
+
+**Files:**
+- Modify: `src/rules/actions.ts`, `src/rules/actions.test.ts`
+- Modify: `src/solver/steps.ts`, `src/solver/follow.test.ts`, `src/solver/regression.test.ts`, `src/solver/property.test.ts`
+- Modify: `src/ui/reducer.ts`, `src/ui/reducer.test.ts`, `src/ui/viewModel.ts`, `src/ui/viewModel.test.ts`, `src/ui/strings.ru.ts`, `src/ui/components/PlanPanel.tsx`
+
+- [ ] Rules: add a pure helper for the "not offered" result of a non-keep Occultist enchant. The row keeps its affix and Greater Affix flag and gets `enchanted: true`. The solver's transitions stay as they are: the enchant is still modelled as repeated until offered, with `expectedOperations = 1/p`. Exploration therefore never creates the "not offered" item, and the exactness corpus stays green. Keep is unchanged.
+- [ ] Step outcomes (`steps.ts`): the reportable outcomes of a non-keep Occultist step are:
+  - the wanted affix, with the per-enchant offer chance `p = offerChance(...)` under `occultistOffer`;
+  - "not offered", with `1 − p`, marked `offered: false` on the step outcome;
+  - for `anyOf`, one offered outcome per class member with its weight share × `p_class`, and one "not offered" outcome with `1 − p_class`, where `p_class = 1 / a.expectedOperations`.
+
+  Update regression test 4 and the property walks.
+- [ ] What happens after "not offered" is reported: the resulting item (row enchanted, old affix) is not a state of the policy, so `followPlan` returns null and the page falls back to the normal solve. That solve plans with the Occultist slot taken by that row.
+- [ ] Reducer: add `reportOutcome { item; prism: string | null }`. It replaces the item like `replaceItem`. When `prism` is set and its count is a number, the count goes down by one, never below zero; a blank count stays blank. `applyOutcome(outcome, next)` sends the step's prism for Cube steps. `PlannerState` keeps its shape, so `SESSION_FORMAT` stays 1.
+- [ ] View model and strings:
+  - Russian text for "the wanted affix was not offered; the row keeps its affix and is now enchanted";
+  - every Occultist outcome chance is labelled as an estimate for one enchant.
+- [ ] Tests:
+  - "not offered" leaves affix and GA unchanged, marks the row enchanted, and the next solve accounts for the taken slot (AC6);
+  - in `follow.test.ts`, reporting "not offered" on the Occultist steps of the regression walks makes `followPlan` return null;
+  - entering 2 and reporting a step that uses the prism leaves 1; at 0 the next solve treats the prism as unavailable; a blank count is untouched (AC5);
+  - the session round-trip keeps the decremented count.
+- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 8.
+
+### Task 8: Page plan flow: instant step, confirmation, deferred dependence badge
+
+**Files:**
+- Create: `src/ui/planFlow.ts`, `src/ui/planFlow.test.ts`
+- Modify: `src/ui/App.tsx`, `src/ui/viewModel.ts`, `src/ui/strings.ru.ts`, `src/ui/components/PlanPanel.tsx`, `src/ui/components/VerdictPanel.tsx`, `src/ui/components/NextAction.tsx`, `src/ui/styles.css`, `src/ui/components.test.ts`
+- Modify only if the Task 6 budget was exceeded: `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/solve.worker.ts`, `src/solver/client.test.ts`
+
+- [ ] Add `planFlow.ts`, a pure state machine keyed by a content key of the inputs (not object identity).
+  - State: current inputs, the shown result with its source (`solve` or `followed`), the plan origin being followed (if any), main status (`running`, `done` or `error`), dependence status (`pending`, `done` or `notNeeded`), and `changed`.
+  - Events:
+    - `edited(inputs)`: show nothing yet, solve; clears the followed origin;
+    - `outcomeReported(inputs, followed | null)`: show the followed result as being confirmed and keep its origin, or fall back to `edited`;
+    - `solved(inputs, result)`;
+    - `dependenceChecked(inputs, dependsOn)`;
+    - `failed(inputs, error)`.
+  - Stale events (other inputs) are ignored.
+  - `solved` replaces a followed result and sets `changed` when the verdict or the next step's action differs.
+- [ ] App wiring:
+  - the outcome handler calls `followPlan` from the shown result, then dispatches `reportOutcome` and sends `outcomeReported`;
+  - every other edit sends `edited`;
+  - one effect per inputs key starts the main solve with the dependence check off. While a followed result is shown, it passes `planOrigin` (or the equivalent fix chosen in Task 6);
+  - after `solved`, it starts the dependence request when the verdict is not `done` or `impossible`;
+  - a newer input aborts both requests;
+  - the player can report the next outcome while a confirmation is still running.
+- [ ] If any `followPlan` call measured in Task 6 exceeded 50 ms, move it behind the worker client instead of blocking the page:
+  - add a `follow` request kind;
+  - run it on a second worker instance owned by the client, so it never waits behind a running confirmation or a worker restart;
+  - the outcome handler shows the followed step when the request resolves; a client test covers it.
+
+  Otherwise `followPlan` stays a direct call.
+- [ ] Interface, Russian strings:
+  - "plan is being confirmed" status while a followed step is shown;
+  - a noticeable `role="alert"` notice when the fresh plan changed the step or verdict;
+  - "checking dependence on unverified rules…" until the dependence check completes, then the badge and the list of rules.
+- [ ] Tests:
+  - the AC1 walk in `planFlow.test.ts`: for cases 1, 4, 5 and 6, at least five seeded reported outcomes each. At each step:
+    - the followed step is shown before any `solved` event, and it is safe on a safe route;
+    - after `solved`, the fresh result (solved the way the page runs it, with `planOrigin` while following) is shown, and `changed` is set exactly when they differ;
+  - the walk counts how often the confirmed result differs from the followed one (verdict or next action), logs the rate per case and overall, and asserts it is zero for these cases;
+  - the dependence badge text is absent and the pending text present until `dependenceChecked`;
+  - stale events are ignored;
+  - a manual edit never follows and never passes `planOrigin`;
+  - a smoke render of the confirming and changed states.
+- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 9.
+
+### Task 9: Expensive safe route warning
+
+**Files:**
+- Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/follow.ts`, `src/solver/solve.test.ts`
+- Modify: `src/ui/viewModel.ts`, `src/ui/viewModel.test.ts`, `src/ui/strings.ru.ts`, `src/ui/components/VerdictPanel.tsx`
+
+- [ ] Add `EXPENSIVE_ROUTE_OPERATIONS` in `solve.ts`, a documented named constant.
+  - Default: 1,000 estimated operations. It must lie above every v1 regression case's estimate with default inventory and below the pants probe (about 2,850).
+  - Pick another value in that range only if a case requires it, and document why.
+- [ ] Add `costWarning: { operations: number; cheaperWith: readonly { prism: string; operations: number }[] } | null` to `SolveResult`.
+  - It is set for `safe` and `safeNeedsPrisms` when `materials.operations` exceeds the threshold.
+  - `cheaperWith` lists the prisms set to zero (and not in `prismsToFarm`) whose availability alone lowers the expected operations, best first.
+  - It is computed on the safe-only full graph through `restrictGraph`, one `planSafe` per such prism.
+  - `followPlan` carries the old `cheaperWith` with the re-evaluated operations.
+- [ ] View model and strings: a clearly worded Russian warning with the estimate (labelled as an estimate) and the top prisms to obtain; the verdict stays "safe".
+- [ ] Tests:
+  - the warning appears for pants with every prism at zero and names at least one prism;
+  - it is absent for every v1 regression case with default inventory (AC7);
+  - the probes still meet their performance targets with the warning computed.
+- [ ] Run `npm test`; it must pass before Task 10.
+
+### Task 10: Explain and remove the browser slowdown
+
+**Files:**
+- Modify (depending on findings): `vite.config.ts`, `src/solver/client.ts`, `src/solver/solve.worker.ts`, `src/ui/App.tsx`, `scripts/check-dist.ts`
+- Modify: `src/solver/client.test.ts`, `scripts/check-dist.test.ts`, as findings require
+
+- [ ] Check the project-side causes that can be measured without a browser:
+  - whether more than one solve starts per input, using the `planFlow` and App effect tests;
+  - whether the worker is recreated, and its data module re-parsed, on every cancel;
+  - the size of the `SolveResult` posted back (structured clone cost);
+  - whether the built worker chunk is minified, ES2020+ and holds a single copy of the game data;
+  - the built worker bundle's solve time in Node with a minimal `self` shim versus the source solve, for case 5 (throwaway measurement script, not committed).
+- [ ] Fix every cause found in the project. Examples: keep a loaded worker warm instead of terminating it when nothing is running; shrink the posted result; adjust build settings. Add a regression test for each fix: a client test for worker reuse, a `check-dist` assertion for build settings.
+- [ ] Record the Node-side findings and figures for the README (Task 12). The Chrome figures come from the manual measurement in Post-Completion.
+- [ ] Run `npm test` and `npm run build`; both must pass before Task 11.
+
+### Task 11: Verify acceptance criteria
+
+- [ ] Run `npm test`: the exactness corpus, the AC1 walk with its zero disagreement rate, the dependence check equality, the prism count, Occultist (including the "not offered" fallback), warning and local-path checks all pass.
+- [ ] Run `npm run typecheck`.
+- [ ] Run `npm run build`: `check-dist` passes and the built site still has no runtime network requests.
+- [ ] Run `npm run test:coverage`: 80%+ on `src/rules`, `src/solver` and `scripts/data`.
+- [ ] Run the performance test without `PERF=off` and capture the Node figures per regression case and probe: main result, dependence check, and the maximum `followPlan` time per call.
+
+### Task 12: Update documentation
+
+- [ ] README:
+  - the performance section:
+    - Node figures for the main result, the deferred dependence check and the followed step (maximum per call against the 50 ms budget), against the v1 figures;
+    - the Chrome table, with placeholders filled in after the manual measurement;
+    - the explanation of the browser slowdown;
+  - how a reported outcome is handled:
+    - the followed step, the confirmation, and the origin-consistent confirming solve;
+    - the measured follow/confirm disagreement rate for the regression cases;
+    - the change notice and the fallback cases;
+    - the prism count decrement;
+  - the "not offered" Occultist outcome. After it is reported, the item (row enchanted, old affix) is not a state of the followed plan, so the page falls back to the normal solve, which plans with the Occultist slot taken by that row;
+  - the expensive route warning and its threshold.
+- [ ] CLAUDE.md:
+  - the `PERF=off` coverage run, the performance margins and the 50 ms `followPlan` budget;
+  - the v1 exactness fixture and the rule never to re-record it from a later solver;
+  - the local-path check: machine-specific paths only, while the generic `~/` stays allowed;
+  - `PlanPolicy`, `planOrigin` and `dependenceChecked` as part of the worker-boundary data.
+
+## Post-Completion
+
+- Measure in a normal Chrome session, with no automation extension, on `npm run build && npm run preview`, with the tab in the foreground. Take the time to the first plan and the time after a reported outcome for ring case 5, pants case 4 and the probes, read from the console log lines. Fill in the README Chrome table and confirm the explanation of the old fivefold gap.
+- Manually check the page:
+  - report several outcomes in a row on the ring and confirm the instant step, the confirmation status and the absence of a change notice;
+  - report "not offered" on an Occultist step and watch the normal solve run;
+  - watch a prism count go down.

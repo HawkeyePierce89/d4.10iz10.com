@@ -39,5 +39,5 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
 ## Off limits
 
 - Do not read, commit or depend on `diablo-4-chat-export/` in the main checkout. It is private material.
-- Do not depend on the research scratch outputs (`barb_affix_names.json`, `barb_pools.json` under `/private/tmp/...`). They were an optional one-time cross-check. No committed file, script or test may reference them.
+- Do not depend on the research scratch outputs (`barb_affix_names.json`, `barb_pools.json` in a temporary directory outside the repository). They were an optional one-time cross-check. No committed file, script or test may reference them.
 - Runtime dependencies are `react` and `react-dom` only. The page makes no network requests at runtime, and `check-dist.ts` enforces this.
