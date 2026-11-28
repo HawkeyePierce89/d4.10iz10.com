@@ -11,6 +11,10 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: 'node',
+      // Several solver regression tests re-solve under assumption dependence
+      // and take seconds, more so under v8 coverage; the 5 s default is too
+      // tight for them.
+      testTimeout: 30_000,
       include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
       coverage: {
         provider: 'v8',
