@@ -13,7 +13,7 @@
 // for a stationary policy and makes the iteration converge much faster.
 
 import { FAIL, type Materials, type Mdp, type MdpAction } from './mdp.ts';
-import { almostSureWinning, policyReachable, type WinningSet } from './winning.ts';
+import { almostSureWinning, policyReachable, reachesGoal, type WinningSet } from './winning.ts';
 
 /** An action that repeats its state with at least this probability only repeats it. */
 export const SELF_LOOP_ONLY = 1 - 1e-12;
@@ -263,27 +263,46 @@ export interface SafePlan {
  *
  * An item with nothing to keep (no protected and no ready row) is stripped
  * with Remove Affix without a prism while that keeps the goal certain: a
- * behaviour the ticket asks for, which takes precedence over cost. Each
- * strip step removes a row, so the strip ends, at the latest on the empty
- * item, where the tiers below apply.
+ * behaviour the ticket asks for, which takes precedence over cost. A strip
+ * step overrides the tiers below only while the combined action sets still
+ * reach the goal from that state: the tier actions elsewhere can lead back
+ * into a strip state (an add that always misses the target, say), and a
+ * forced strip there would close a loop with no way out. Such overrides are
+ * dropped until none is left that cuts the route off.
  *
  * Avoiding steps that can hit a ready row comes before
  * cost, in tiers: a state uses only clean steps when it can still finish that
  * way; otherwise only steps that leave the affixes the player has now alone
  * when it can finish that way; otherwise any safe step, with a warning.
  * W_clean ⊆ W_held ⊆ W, and each tier's actions keep the item inside its
- * set, so the combined action sets still reach the goal with certainty.
+ * set, so the tier action sets alone reach the goal with certainty. Every
+ * allowed action keeps the item inside W, so once every strip state reaches
+ * the goal, every state of W does, and the goal is certain.
  */
 export function planSafe(mdp: Mdp): SafePlan {
   const win = almostSureWinning(mdp, (_, a) => a.safe);
   const held = almostSureWinning(mdp, (_, a) => a.safe && !a.hitsHeld);
   const clean = almostSureWinning(mdp, (_, a) => a.safe && !a.hitsReady);
-  const allowed = mdp.goal.map((_, s) => {
-    const strip = (win.actions[s] ?? []).filter((i) => mdp.actions[s]?.[i]?.strip === true);
-    if (strip.length > 0) return strip;
+  const tier = (s: number): readonly number[] => {
     if (clean.win[s] === true) return clean.actions[s] ?? [];
     if (held.win[s] === true) return held.actions[s] ?? [];
     return win.actions[s] ?? [];
+  };
+  const forced = new Set<number>();
+  const allowed: (readonly number[])[] = mdp.goal.map((_, s) => {
+    const strip = (win.actions[s] ?? []).filter((i) => mdp.actions[s]?.[i]?.strip === true);
+    if (strip.length === 0) return tier(s);
+    forced.add(s);
+    return strip;
   });
+  for (;;) {
+    const reach = reachesGoal(mdp, allowed);
+    const cut = [...forced].filter((s) => reach[s] !== true);
+    if (cut.length === 0) break;
+    for (const s of cut) {
+      forced.delete(s);
+      allowed[s] = tier(s);
+    }
+  }
   return { win, clean, held, allowed, ssp: lexicographicSsp(mdp, allowed) };
 }

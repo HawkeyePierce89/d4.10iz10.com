@@ -9,9 +9,9 @@ import type { OperationId } from '../data/schema.ts';
 import { analyzeAction, type ActionAnalysis } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
-import { item } from '../rules/testUtil.ts';
-import type { Assumptions, ItemState, Target } from '../rules/types.ts';
-import { CASES, PRISM, type RegressionCase } from './regressionCases.ts';
+import { item, target } from '../rules/testUtil.ts';
+import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
+import { CASES, NO_PRISMS, PRISM, type RegressionCase } from './regressionCases.ts';
 import { solve } from './solve.ts';
 import type { RouteStep, SolveResult } from './types.ts';
 
@@ -261,5 +261,22 @@ describe('regression 7: a target with two skill-rank affixes', () => {
     const r = run(c, { families: false });
     expect(r.reasons.some((reason) => reason.kind === 'familyConflict')).toBe(false);
     expect(r.verdict).not.toBe('impossible');
+  });
+});
+
+describe('stripping never cuts the safe route off', () => {
+  // Only Aggressive and Chromatic prisms at hand. On the empty item the only
+  // clean step is an Aggressive add, which always misses this target; the
+  // one-row item it leaves has nothing to keep. Forcing the strip there would
+  // loop back to the empty item for ever.
+  const inventory: PrismInventory = { ...NO_PRISMS, [PRISM.aggressive]: null, [PRISM.chromatic]: null };
+  const state = item('ChestArmor', ['Physical Resistance+ga', 'Impairment Reduction+ga', 'Life on Kill']);
+  const goal = target('Life Regeneration', 'Lightning Resistance', 'Armor');
+
+  it('still finds a safe route with a finite expected cost', () => {
+    const r = solve(state, goal, DEFAULT_ASSUMPTIONS, inventory, { checkDependence: true });
+    expect(r.verdict).toBe('safe');
+    expect(r.next).not.toBeNull();
+    expect(Number.isFinite(r.materials?.operations ?? Infinity)).toBe(true);
   });
 });
