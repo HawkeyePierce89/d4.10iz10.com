@@ -400,13 +400,13 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 **Files:**
 - Create: `scripts/check-dist.ts`, `scripts/check-dist.test.ts`
 - Modify: `package.json`
-- [ ] Write `check-dist.ts` and run it after `vite build`. It fails if `dist/` contains:
+- [x] Write `check-dist.ts` and run it after `vite build`. It fails if `dist/` contains:
   - an absolute `http(s)` asset reference in `index.html` or the CSS
   - a call to `fetch`, `XMLHttpRequest` or `WebSocket` in the emitted JavaScript
   - a data file loaded at runtime instead of bundled
   It also checks that asset paths are relative.
-- [ ] Unit-test the checker on sample HTML and JavaScript strings.
-- [ ] Run the project test suite and `npm run build`; both must pass before task 12.
+- [x] Unit-test the checker on sample HTML and JavaScript strings.
+- [x] Run the project test suite and `npm run build`; both must pass before task 12.
 
 ### Task 12: Verify acceptance criteria
 

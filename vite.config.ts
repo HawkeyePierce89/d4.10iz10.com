@@ -8,4 +8,7 @@ export default defineConfig({
   plugins: [react()],
   // The solver runs in a module Web Worker (src/solver/client.ts).
   worker: { format: 'es' },
+  // The modulepreload polyfill calls fetch() at runtime; every supported
+  // browser has native modulepreload, and scripts/check-dist.ts forbids fetch.
+  build: { modulePreload: { polyfill: false } },
 });
