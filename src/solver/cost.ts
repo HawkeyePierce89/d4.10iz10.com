@@ -162,7 +162,10 @@ export interface SspResult {
   prisms: Float64Array;
 }
 
-/** Lexicographic search over the allowed actions: operations first, then prisms. */
+/**
+ * Lexicographic search over the allowed actions: operations first, then
+ * prisms. Among actions still tied, the lowest `preference` wins.
+ */
 export function lexicographicSsp(mdp: Mdp, allowed: readonly (readonly number[])[]): SspResult {
   const n = mdp.goal.length;
   const stage1 = compile(mdp, allowed, (a) => a.operations);
@@ -178,8 +181,12 @@ export function lexicographicSsp(mdp: Mdp, allowed: readonly (readonly number[])
   const policy: number[] = new Array<number>(n).fill(-1);
   for (let s = 0; s < n; s++) {
     if (mdp.goal[s] === true || !Number.isFinite(prisms[s] ?? Infinity)) continue;
-    const [first] = optimalActions(stage2, s, prisms);
-    if (first !== undefined) policy[s] = stage2.actId[first] ?? -1;
+    let pick = -1;
+    for (const k of optimalActions(stage2, s, prisms)) {
+      const id = stage2.actId[k] ?? -1;
+      if (pick < 0 || (mdp.actions[s]?.[id]?.preference ?? 0) < (mdp.actions[s]?.[pick]?.preference ?? 0)) pick = id;
+    }
+    policy[s] = pick;
   }
   return { policy, operations, prisms };
 }
@@ -228,15 +235,45 @@ export interface SafePlan {
   win: WinningSet;
   /** W_clean: the same, with no step whose source set holds a ready row. */
   clean: WinningSet;
-  /** Actions the cost search chose among: clean ones in W_clean, all safe ones in W elsewhere. */
+  /** W_held: the same, with no step whose source set holds a row that was ready at the start. */
+  held: WinningSet;
+  /**
+   * Actions the cost search chose among: strip steps where the item has
+   * nothing to keep, else clean ones in W_clean, else ones
+   * that leave the rows ready at the start alone in W_held, else all safe
+   * ones in W.
+   */
   allowed: readonly (readonly number[])[];
   ssp: SspResult;
 }
 
-/** The safe route: almost-sure winning sets, then the lexicographic cost search inside them. */
+/**
+ * The safe route: almost-sure winning sets, then the lexicographic cost
+ * search inside them.
+ *
+ * An item with nothing to keep (no protected and no ready row) is stripped
+ * with Remove Affix without a prism while that keeps the goal certain: a
+ * behaviour the ticket asks for, which takes precedence over cost. Each
+ * strip step removes a row, so the strip ends, at the latest on the empty
+ * item, where the tiers below apply.
+ *
+ * Avoiding steps that can hit a ready row comes before
+ * cost, in tiers: a state uses only clean steps when it can still finish that
+ * way; otherwise only steps that leave the affixes the player has now alone
+ * when it can finish that way; otherwise any safe step, with a warning.
+ * W_clean ⊆ W_held ⊆ W, and each tier's actions keep the item inside its
+ * set, so the combined action sets still reach the goal with certainty.
+ */
 export function planSafe(mdp: Mdp): SafePlan {
   const win = almostSureWinning(mdp, (_, a) => a.safe);
+  const held = almostSureWinning(mdp, (_, a) => a.safe && !a.hitsHeld);
   const clean = almostSureWinning(mdp, (_, a) => a.safe && !a.hitsReady);
-  const allowed = mdp.goal.map((_, s) => (clean.win[s] === true ? (clean.actions[s] ?? []) : (win.actions[s] ?? [])));
-  return { win, clean, allowed, ssp: lexicographicSsp(mdp, allowed) };
+  const allowed = mdp.goal.map((_, s) => {
+    const strip = (win.actions[s] ?? []).filter((i) => mdp.actions[s]?.[i]?.strip === true);
+    if (strip.length > 0) return strip;
+    if (clean.win[s] === true) return clean.actions[s] ?? [];
+    if (held.win[s] === true) return held.actions[s] ?? [];
+    return win.actions[s] ?? [];
+  });
+  return { win, clean, held, allowed, ssp: lexicographicSsp(mdp, allowed) };
 }

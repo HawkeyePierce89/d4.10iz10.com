@@ -88,3 +88,60 @@ describe('exploration', () => {
     expect(g.analyses.flat().some((an) => an.prism === aggressive)).toBe(true);
   });
 });
+
+describe('action flags for the safe plan', () => {
+  it('marks steps that can hit a row ready at the start as hitting a held row', () => {
+    // Strength is ready at the start; Armor only becomes ready along the way.
+    const g = graphOf(item('Legs', ['Strength', 'Maximum Life', 'Life on Kill']), target('Strength', 'Armor'));
+    const strength = g.context.tokenOf.get('Strength');
+    let held = 0;
+    let readyOnly = 0;
+    g.analyses.forEach((list, s) =>
+      list.forEach((an, i) => {
+        const a = g.actions[s]?.[i];
+        const hitsStrength = an.readyHits.some((h) => h.row.kind === 'live' && h.row.token === strength);
+        expect(a?.hitsHeld).toBe(hitsStrength);
+        if (a?.hitsHeld === true) {
+          expect(a.hitsReady).toBe(true);
+          held++;
+        } else if (a?.hitsReady === true) readyOnly++;
+      }),
+    );
+    expect(held).toBeGreaterThan(0);
+    expect(readyOnly).toBeGreaterThan(0);
+  });
+
+  it('marks Remove Affix without a prism as a strip only where the item has nothing to keep', () => {
+    const g = graphOf(item('Boots', ['Armor', 'Impairment Reduction']), target('Movement Speed', 'Strength'));
+    const startStrips = (g.analyses[g.start] ?? []).filter((_, i) => g.actions[g.start]?.[i]?.strip === true);
+    expect(startStrips.map((an) => (an.action.kind === 'cube' ? [an.action.recipe.operation, an.prism] : null))).toEqual([['removeAffix', null]]);
+    g.analyses.forEach((list, s) =>
+      list.forEach((an, i) => {
+        if (g.actions[s]?.[i]?.strip !== true) return;
+        expect(an.action.kind === 'cube' && an.action.recipe.operation === 'removeAffix' && an.prism === null).toBe(true);
+        expect(an.readyHits).toEqual([]);
+        expect(an.protectedHits).toEqual([]);
+      }),
+    );
+    // Once a target affix is on the item, nothing strips.
+    const withReady = graphOf(item('Boots', ['Armor', 'Movement Speed']), target('Movement Speed', 'Strength'));
+    expect((withReady.actions[withReady.start] ?? []).some((a) => a.strip)).toBe(false);
+  });
+
+  it('ranks removals before additions, rerolls and the Occultist', () => {
+    const g = graphOf(item('Boots', ['Armor', 'Impairment Reduction']), target('Movement Speed', 'Strength'));
+    const byKind = new Map<string, Set<number>>();
+    (g.analyses[g.start] ?? []).forEach((an, i) => {
+      const kind = an.action.kind === 'cube' ? an.action.recipe.operation : 'occultist';
+      const set = byKind.get(kind) ?? new Set<number>();
+      set.add(g.actions[g.start]?.[i]?.preference ?? -1);
+      byKind.set(kind, set);
+    });
+    const rank = (k: string): number => [...(byKind.get(k) ?? [])][0] ?? -1;
+    for (const set of byKind.values()) expect(set.size).toBe(1);
+    expect(rank('removeAffix')).toBeLessThan(rank('addAffix'));
+    expect(rank('addAffix')).toBeLessThan(rank('focusedReroll'));
+    expect(rank('focusedReroll')).toBeLessThan(rank('chaoticReroll'));
+    expect(rank('chaoticReroll')).toBeLessThan(rank('occultist'));
+  });
+});

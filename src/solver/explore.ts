@@ -6,6 +6,7 @@
 // states is capped; hitting the cap throws, it never drops states silently.
 
 import {
+  abstractRows,
   enumerateAbstractActions,
   isAbstractGoal,
   stateKey,
@@ -13,6 +14,7 @@ import {
   type AbstractContext,
   type AbstractState,
 } from './abstract.ts';
+import type { OperationId } from '../data/schema.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL, type Mdp, type MdpAction, type MdpOutcome } from './mdp.ts';
 
 export const DEFAULT_STATE_CAP = 100_000;
@@ -40,7 +42,21 @@ export interface ExploreOptions {
   cap?: number;
 }
 
-function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[]): MdpAction {
+/**
+ * Tie-break among equally cheap actions: removals first, so they happen
+ * while the item is not yet Legendary, then additions, which touch no
+ * existing row, then rerolls, and the Occultist, whose slot is single and
+ * permanent, last.
+ */
+const OPERATION_PREFERENCE: Readonly<Record<OperationId, number>> = {
+  removeAffix: 0,
+  addAffix: 1,
+  focusedReroll: 2,
+  chaoticReroll: 3,
+};
+const OCCULTIST_PREFERENCE = 4;
+
+function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], held: ReadonlySet<number>, nothingToKeep: boolean): MdpAction {
   const materials: Record<string, number> = {};
   if (a.action.kind === 'cube') {
     materials[CUBE_MATERIAL] = 1;
@@ -55,6 +71,9 @@ function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[]): MdpActi
     materials,
     safe: a.safe,
     hitsReady: a.readyHits.length > 0,
+    hitsHeld: a.readyHits.some((h) => h.row.kind === 'live' && held.has(h.row.token)),
+    strip: nothingToKeep && a.action.kind === 'cube' && a.action.recipe.operation === 'removeAffix' && a.prism === null,
+    preference: a.action.kind === 'cube' ? OPERATION_PREFERENCE[a.action.recipe.operation] : OCCULTIST_PREFERENCE,
   };
 }
 
@@ -80,19 +99,24 @@ export function explore(actx: AbstractContext, start: AbstractState, options: Ex
     return id;
   };
 
+  // Ready live rows of the start: the target affixes the player has now. A
+  // target token is one affix and an item holds no affix twice, so a live
+  // row with such a token is that row for as long as no step changes it.
+  const held = new Set([...start.live, ...(start.enchanted === null ? [] : [start.enchanted])].filter((t) => actx.tokens[t]?.ready === true));
   intern(start);
   for (let id = 0; id < states.length; id++) {
     const s = states[id];
     const stateActions: MdpAction[] = [];
     const stateAnalyses: AbstractActionAnalysis[] = [];
     if (s !== undefined && goal[id] !== true) {
+      const nothingToKeep = abstractRows(actx, s).every((r) => !r.protected && !r.ready);
       for (const a of enumerateAbstractActions(actx, s)) {
         const byTarget = new Map<number, number>();
         for (const o of a.outcomes) {
           const to = o.next === null ? FAIL : intern(o.next);
           byTarget.set(to, (byTarget.get(to) ?? 0) + o.probability);
         }
-        stateActions.push(toMdpAction(a, [...byTarget].map(([to, probability]) => ({ to, probability }))));
+        stateActions.push(toMdpAction(a, [...byTarget].map(([to, probability]) => ({ to, probability })), held, nothingToKeep));
         stateAnalyses.push(a);
       }
     }

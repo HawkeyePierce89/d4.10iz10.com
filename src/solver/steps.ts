@@ -5,6 +5,7 @@ import { analyzeAction, type ActionAnalysis, type RowHit } from '../rules/action
 import { classifyRows } from '../rules/classify.ts';
 import type { ItemState } from '../rules/types.ts';
 import {
+  abstractRows,
   concreteRowIndex,
   toConcreteAction,
   type AbstractActionAnalysis,
@@ -110,7 +111,11 @@ export function routeStep(g: ExploredGraph, s: number, k: number, next: { state:
     }
   }
   const analysis: ActionAnalysis | null = next?.step.analysis ?? null;
+  const rows =
+    next !== null ? next.state.rows.map((_, i) => concreteStepRow(actx, next.state, i)) : abstractRows(actx, abstract).map((r) => stepRow(actx, abstract, r.ref, null));
   return {
+    legendary: next !== null ? next.state.rarity === 'legendary' : abstract.legendary,
+    rows,
     action,
     protectedHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.protectedHits) : abstractHits(actx, abstract, a.protectedHits),
     readyHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.readyHits) : abstractHits(actx, abstract, a.readyHits),
@@ -160,18 +165,36 @@ export function expandRoute(g: ExploredGraph, policy: readonly number[], options
   return steps;
 }
 
-/** Steps of a policy, over every state it can reach from the start, whose source set holds a ready row. */
-export function readyRowWarnings(g: ExploredGraph, policy: readonly number[], next: { state: ItemState; step: NextStep }, first?: number): ReadyRowWarning[] {
+/** The policy's action at every non-goal state it can reach from the start; `first` overrides the action at the start. */
+function policyChoices(g: ExploredGraph, policy: readonly number[], first?: number): { s: number; k: number }[] {
   const p = [...policy];
   if (first !== undefined) p[g.start] = first;
-  const warnings: ReadyRowWarning[] = [];
+  const out: { s: number; k: number }[] = [];
   for (const s of policyReachable(g, p, g.start)) {
     const k = p[s] ?? -1;
-    if (g.goal[s] === true || k < 0 || g.actions[s]?.[k]?.hitsReady !== true) continue;
+    if (g.goal[s] !== true && k >= 0) out.push({ s, k });
+  }
+  // The start first, then the rest in state order.
+  return out.sort((a, b) => Number(b.s === g.start) - Number(a.s === g.start) || a.s - b.s);
+}
+
+/**
+ * Every step a policy can take: one per non-goal state it can reach from
+ * the start, whatever the outcomes, the next step first.
+ */
+export function policySteps(g: ExploredGraph, policy: readonly number[], next: { state: ItemState; step: NextStep }, first?: number): RouteStep[] {
+  return policyChoices(g, policy, first).map(({ s, k }) => routeStep(g, s, k, s === g.start ? next : null));
+}
+
+/** Steps of a policy, over every state it can reach from the start, whose source set holds a ready row. */
+export function readyRowWarnings(g: ExploredGraph, policy: readonly number[], next: { state: ItemState; step: NextStep }, first?: number): ReadyRowWarning[] {
+  const warnings: ReadyRowWarning[] = [];
+  for (const { s, k } of policyChoices(g, policy, first)) {
+    if (g.actions[s]?.[k]?.hitsReady !== true) continue;
     const atStart = s === g.start;
     warnings.push({ step: routeStep(g, s, k, atStart ? next : null), next: atStart });
   }
-  return warnings.sort((a, b) => Number(b.next) - Number(a.next));
+  return warnings;
 }
 
 export function toExpectedMaterials(operations: number, prisms: number, materials: Materials): ExpectedMaterials {

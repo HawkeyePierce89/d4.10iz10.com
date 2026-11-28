@@ -114,6 +114,22 @@ describe('verdict: safe', () => {
     }
   });
 
+  it('lists the step of every state the route can reach, the next step first, with the item before each step', () => {
+    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
+    expect(r.policySteps[0]).toEqual(r.steps[0]);
+    expect(r.policySteps.length).toBeGreaterThanOrEqual(r.steps.length);
+    // Every step of the most likely path is a step of the policy.
+    for (const step of r.steps) expect(r.policySteps).toContainEqual(step);
+    const first = r.policySteps[0];
+    expect(first?.legendary).toBe(true);
+    expect(first?.rows.map((row) => [row.index, row.affix, row.enchanted])).toEqual(SLOT_TAKEN.rows.map((row, i) => [i, row.affix, row.enchanted]));
+    for (const step of r.policySteps.slice(1)) {
+      expect(step.rows.every((row) => row.index === null)).toBe(true);
+      expect(step.rows.length).toBeLessThanOrEqual(4);
+    }
+    expect(r.readyRowWarnings.map((w) => w.step)).toEqual(r.policySteps.filter((step) => step.readyHits.length > 0));
+  });
+
   it('warns about every step of the route that can hit a ready row', () => {
     const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
     expect(r.readyRowWarnings.length).toBeGreaterThan(0);
@@ -174,6 +190,8 @@ describe('verdict: risky', () => {
     expect(r.verdict).toBe('risky');
     expect(r.routes.length).toBeGreaterThan(1);
     expect(r.next).toEqual(r.routes[0]?.next);
+    expect(r.policySteps[0]).toEqual(r.routes[0]?.steps[0]);
+    expect(r.policySteps.some((step) => step.failChance > 0)).toBe(true);
     expect(r.successChance).toBeCloseTo(r.routes[0]?.successChance ?? NaN, 12);
     expect(r.successChance).toBeGreaterThan(0);
     expect(r.successChance).toBeLessThan(1);

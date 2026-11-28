@@ -10,6 +10,9 @@ export function act(outcomes: [number, number][], extra: Partial<MdpAction> = {}
     materials: { cube: 1 },
     safe: true,
     hitsReady: false,
+    hitsHeld: false,
+    strip: false,
+    preference: 0,
     ...extra,
   };
 }

@@ -6,4 +6,6 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
+  // The solver runs in a module Web Worker (src/solver/client.ts).
+  worker: { format: 'es' },
 });

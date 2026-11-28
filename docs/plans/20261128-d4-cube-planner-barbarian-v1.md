@@ -112,9 +112,12 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
    - Set W to the states that can reach the goal through those actions.
    The route is safe if and only if the current state is in W. Weights play no part in this.
 2. **Avoid steps that can hit a ready row.** Compute W_clean the same way, using only actions whose source set holds no ready row. States in W_clean use clean actions; the others use all safe actions in W. Such a step carries a ready-row warning with its estimated chance.
+   - Added in Task 8 (regression 4): between W_clean and W sits W_held. It is computed the same way with only actions whose source set holds no row that was ready at the start. States outside W_clean but inside W_held use those actions.
+   - Added in Task 8 (regression 6): an item with nothing to keep (no protected and no ready row) is stripped with Remove Affix without a prism, as long as the goal stays certain. This takes precedence over cost.
 3. **Expected material use.** Within that action set, run a stochastic shortest path search by value iteration:
    - Minimise the expected number of crafting operations (each Cube craft or Occultist enchant counts as one).
    - Break ties by expected prisms consumed. The second stage runs only over actions that are optimal for the first.
+   - Remaining ties go to removals first, then additions, rerolls and the Occultist.
    - Per-material expected counts (each prism kind, Cube crafts, Occultist enchants) are computed by evaluating the chosen policy.
 
 ### Risky verdict
@@ -334,20 +337,20 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `src/solver/regression.test.ts`, `src/solver/property.test.ts`, `src/solver/perf.test.ts`, `src/test/prng.ts`
-- [ ] Write regression tests 1–7 exactly as stated in the ticket. Route-wide assertions inspect every state the policy can reach, not just the most likely path. These cover:
+- [x] Write regression tests 1–7 exactly as stated in the ticket. Route-wide assertions inspect every state the policy can reach, not just the most likely path. These cover:
   - no Pragmatic use in test 1
   - no Remove Affix or Add Affix, and no step that can hit Strength, in test 4
   - every removal before the fourth affix, and ready-row warnings, in test 5
   - the two-GA-row hit reports and the three inventory and enchant variants in test 2
   - the no-prism strip in test 6
   - the assumption toggle in test 7
-- [ ] Write the property test:
+- [x] Write the property test:
   - Generate reachable states with seeded random walks, starting from the regression items and from random legal items.
   - Check that no action classified as safe changes a protected row in any outcome.
   - Check that no recommendation picks a row inside the Cube: every Cube action is identified only by recipe and prism.
-- [ ] Measure solve time for each regression case in Node and log it. If any case takes over about 100 ms, move `solve` into a Vite module Web Worker behind the same async interface. Otherwise keep it on the main thread and record the measurement in README.
-- [ ] Fix any solver or rules defects these tests reveal, without weakening the ticket's assertions.
-- [ ] Run the project test suite; it must pass before task 9.
+- [x] Measure solve time for each regression case in Node and log it. If any case takes over about 100 ms, move `solve` into a Vite module Web Worker behind the same async interface. Otherwise keep it on the main thread and record the measurement in README.
+- [x] Fix any solver or rules defects these tests reveal, without weakening the ticket's assertions.
+- [x] Run the project test suite; it must pass before task 9.
 
 ### Task 9: UI state, session and item editors
 

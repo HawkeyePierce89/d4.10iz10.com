@@ -96,6 +96,50 @@ describe('safe plan', () => {
     expect(plan.allowed[0]).toEqual([1]);
   });
 
+  it('prefers leaving the rows ready at the start alone where no clean route exists', () => {
+    // 0: a hits a held row (cheap), b hits only a row obtained later (dearer); neither is clean.
+    const m = mdp(
+      [false, true, false],
+      [[act([[1, 1]], { hitsReady: true, hitsHeld: true }), act([[2, 1]], { hitsReady: true })], [], [act([[1, 1]], { hitsReady: true })]],
+    );
+    const plan = planSafe(m);
+    expect(plan.clean.win).toEqual([false, true, false]);
+    expect(plan.held.win).toEqual([true, true, true]);
+    expect(plan.allowed[0]).toEqual([1]);
+    expect(plan.ssp.policy[0]).toBe(1);
+  });
+
+  it('falls back to a step that hits a held row when nothing else finishes', () => {
+    const m = mdp([false, true], [[act([[1, 1]], { hitsReady: true, hitsHeld: true })], []]);
+    const plan = planSafe(m);
+    expect(plan.held.win[0]).toBe(false);
+    expect(plan.ssp.policy[0]).toBe(0);
+  });
+
+  it('strips an item with nothing to keep even when another step is cheaper', () => {
+    // 0: a cheap reroll straight to the goal, or a strip to 2 and then a step to the goal.
+    const m = mdp([false, true, false], [[act([[1, 1]]), act([[2, 1]], { strip: true })], [], [act([[1, 1]])]]);
+    const plan = planSafe(m);
+    expect(plan.allowed[0]).toEqual([1]);
+    expect(plan.ssp.policy[0]).toBe(1);
+    expect(policyReachesGoalSurely(m, plan.ssp.policy, 0)).toBe(true);
+  });
+
+  it('does not strip when the strip would leave the winning set', () => {
+    const m = mdp([false, true, false], [[act([[1, 1]]), act([[2, 1]], { strip: true })], [], []]);
+    const plan = planSafe(m);
+    expect(plan.allowed[0]).toEqual([0]);
+    expect(plan.ssp.policy[0]).toBe(0);
+  });
+
+  it('breaks a cost tie by preference', () => {
+    const m = mdp([false, true], [[act([[1, 1]], { preference: 3 }), act([[1, 1]], { preference: 0 }), act([[1, 1]], { preference: 0 })], []]);
+    expect(lexicographicSsp(m, [[0, 1, 2], []]).policy[0]).toBe(1);
+    // Preference never overrides cost.
+    const dear = mdp([false, true], [[act([[1, 1]], { preference: 3 }), act([[1, 1]], { preference: 0, operations: 2 })], []]);
+    expect(lexicographicSsp(dear, [[0, 1], []]).policy[0]).toBe(0);
+  });
+
   it('never uses an unsafe action', () => {
     const m = mdp([false, true], [[act([[1, 1]], { safe: false })], []]);
     const plan = planSafe(m);
@@ -131,7 +175,8 @@ describe('computed policy on real items', () => {
         if (g.goal[s] === true) continue;
         const a = g.actions[s]?.[policy[s] ?? -1];
         expect(a?.safe).toBe(true);
-        if (plan.clean.win[s] === true) expect(a?.hitsReady).toBe(false);
+        if (plan.clean.win[s] === true && a?.strip !== true) expect(a?.hitsReady).toBe(false);
+        if (plan.held.win[s] === true && a?.strip !== true) expect(a?.hitsHeld).toBe(false);
         expect(plan.win.win[s]).toBe(true);
       }
       const use = evaluatePolicy(g, policy, g.start);

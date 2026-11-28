@@ -26,6 +26,18 @@ export interface MdpAction {
   safe: boolean;
   /** The source set holds a ready row. */
   hitsReady: boolean;
+  /**
+   * The source set holds a row that was already ready when the solve
+   * started: an affix the player has now. Implies `hitsReady`.
+   */
+  hitsHeld: boolean;
+  /**
+   * Remove Affix without a prism on an item that has nothing to keep (no
+   * protected and no ready row): the strip the safe route prefers.
+   */
+  strip: boolean;
+  /** Tie-break among equally cheap actions: the lowest value wins. */
+  preference: number;
 }
 
 export interface Mdp {

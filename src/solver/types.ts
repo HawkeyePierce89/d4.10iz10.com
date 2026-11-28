@@ -60,6 +60,10 @@ export type StepAction =
   | { kind: 'occultist'; row: StepRow; into: 'keep' | StepAffix };
 
 export interface RouteStep {
+  /** The item is Legendary before the step. */
+  legendary: boolean;
+  /** The item's rows before the step; for the next step, the current item's rows in order. */
+  rows: readonly StepRow[];
   action: StepAction;
   /** Protected rows the step can change; non-empty only on a risky route. */
   protectedHits: readonly StepRowHit[];
@@ -116,6 +120,12 @@ export interface SolveResult {
   next: NextStep | null;
   /** The recommended route along its most likely path, next step first. */
   steps: readonly RouteStep[];
+  /**
+   * Every step the recommended policy can take, one per state it can reach
+   * whatever the outcomes, next step first. `steps` follows only the most
+   * likely path; this covers every branch.
+   */
+  policySteps: readonly RouteStep[];
   /** Estimated expected material use of the recommended route; null for done and impossible. */
   materials: ExpectedMaterials | null;
   /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */

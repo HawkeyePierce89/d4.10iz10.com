@@ -31,7 +31,7 @@ import { buildContext, toAbstract, type AbstractContext } from './abstract.ts';
 import { evaluatePolicy, planSafe, type SafePlan } from './cost.ts';
 import { explore, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
-import { expandRoute, nextStep, readyRowWarnings, toExpectedMaterials } from './steps.ts';
+import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
 import type { ExpectedMaterials, NextStep, PrismShortfall, RiskyRoute, SolveReason, SolveResult } from './types.ts';
 
 export interface SolveOptions {
@@ -51,6 +51,7 @@ function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveRea
     verdict,
     next: null,
     steps: [],
+    policySteps: [],
     materials: null,
     successChance: verdict === 'done' ? 1 : 0,
     readyRowWarnings: [],
@@ -123,6 +124,7 @@ function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
     ...emptyResult('safe'),
     next,
     steps: expandRoute(g, policy, { next: ctx }),
+    policySteps: policySteps(g, policy, ctx),
     materials,
     successChance: 1,
     readyRowWarnings: readyRowWarnings(g, policy, ctx),
@@ -161,6 +163,7 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
     ...emptyResult('risky'),
     next: route.next,
     steps: route.steps,
+    policySteps: policySteps(g, plan.policy, { state: core.state, step: route.next }, best.first),
     materials: route.materials,
     successChance: route.successChance,
     readyRowWarnings: readyRowWarnings(g, plan.policy, { state: core.state, step: route.next }, best.first),
