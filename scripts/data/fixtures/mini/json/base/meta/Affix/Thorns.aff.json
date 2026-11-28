@@ -1,0 +1,41 @@
+{
+  "__fileName__": "base/meta/Affix/Thorns.aff",
+  "dwFlags": 1027,
+  "eMagicType": 0,
+  "eCategory": 0,
+  "nWeight": 80,
+  "gbidAffixFamily": {
+    "name": "Thorns"
+  },
+  "fAllowedForPlayerClass": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "arAllowedItemLabels": [
+    16,
+    29
+  ],
+  "eAffixType": 2,
+  "ptItemAffixAttributes": [
+    {
+      "tAttribute": {
+        "eAttribute": 374,
+        "nParam": -1,
+        "__eAttribute_name__": "Thorns_Flat"
+      }
+    }
+  ],
+  "arAffixSkillTags": [
+    {
+      "name": "HoradricCube_Utility_Mobility"
+    }
+  ],
+  "arAffixTags": [],
+  "bIsTemperedAffix": 0
+}

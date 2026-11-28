@@ -1,0 +1,30 @@
+{
+  "ptContent": [
+    {
+      "arUILayoutEntries": [
+        {
+          "arValues": [
+            {
+              "tFormula": {
+                "value": "Resistance_Total#Fire",
+                "compiled": "BQAAAAAAAAAVAAAAAQAAAAAAAAAAAAAA"
+              }
+            },
+            {
+              "tFormula": {
+                "value": "Resource_On_Kill#Fury",
+                "compiled": "BQAAAAAAAAAWAAAAAQAAAAAAAAAAAAAA"
+              }
+            },
+            {
+              "tFormula": {
+                "value": "IdealResistance()",
+                "compiled": "AQAAAD4AAAAAAAAAAAAAAA=="
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+// Risky mode: every legal action is allowed, and an outcome that changes a
+// protected row is an absorbing failure.
+//
+// Stage one maximises the estimated probability of reaching the goal without
+// failure. Stage two minimises cost (operations, then prisms) over the
+// actions that are optimal for stage one. For cost, a route ends at the goal,
+// at a failure, or at a lost state (one from which the goal is out of reach).
+// Every action costs at least one operation, so a finite-cost policy ends
+// with certainty; a policy that ends while using only probability-optimal
+// actions reaches the goal with the optimal probability.
+//
+// Routes are the legal first actions at the start, each followed by the
+// optimal policy. They are sorted by estimated chance of loss, then routes
+// whose first step cannot hit a ready row come first, then by cost.
+
+import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValues, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
+import type { ExploredGraph } from './explore.ts';
+import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
+import { almostSureWinning, reachesGoal } from './winning.ts';
+
+const TOLERANCE = 1e-13;
+const OPTIMAL = 1e-9;
+
+/** Success value of the action given the state values, self-loop folded in; null for an action that only repeats its state. */
+function foldedQ(s: number, a: MdpAction, v: Float64Array): number | null {
+  let self = 0;
+  let rest = 0;
+  for (const o of a.outcomes) {
+    if (o.to === s) self += o.probability;
+    else if (o.to !== FAIL) rest += o.probability * (v[o.to] ?? 0);
+  }
+  if (self >= SELF_LOOP_ONLY) return null;
+  return rest / (1 - self);
+}
+
+/**
+ * The maximal probability of reaching the goal without failure, per state.
+ * States that reach it with certainty are found exactly by the almost-sure
+ * fixpoint, states that cannot reach it exactly by graph search; the rest by
+ * Gauss-Seidel value iteration from below, closest to the goal first.
+ */
+export function maxSuccessProbability(mdp: Mdp): Float64Array {
+  const n = mdp.goal.length;
+  const sure = almostSureWinning(mdp, () => true).win;
+  const can = reachesGoal(
+    mdp,
+    mdp.actions.map((list) => list.map((_, i) => i)),
+  );
+  const v = new Float64Array(n);
+  for (let s = 0; s < n; s++) if (sure[s] === true) v[s] = 1;
+
+  const preds: number[][] = Array.from({ length: n }, () => []);
+  mdp.actions.forEach((list, s) => {
+    for (const a of list) for (const o of a.outcomes) if (o.to !== FAIL && o.to !== s && o.probability > 0) preds[o.to]?.push(s);
+  });
+  const order = backwardOrder(preds, sure, (s) => can[s] === true);
+
+  for (let sweep = 0; sweep < MAX_SWEEPS; sweep++) {
+    let delta = 0;
+    for (const s of order) {
+      let best = 0;
+      for (const a of mdp.actions[s] ?? []) {
+        const q = foldedQ(s, a, v);
+        if (q !== null && q > best) best = q;
+      }
+      delta = Math.max(delta, Math.abs(best - (v[s] ?? 0)));
+      v[s] = best;
+    }
+    if (delta <= TOLERANCE) return v;
+  }
+  throw new ConvergenceError('success probability');
+}
+
+/** An action of the cost MDP: failures go to the sink, and `loss` is its chance of ending the route lost. */
+export interface RiskyMdpAction extends MdpAction {
+  loss: number;
+}
+
+export interface RiskyMdp extends Mdp {
+  actions: readonly (readonly RiskyMdpAction[])[];
+}
+
+export interface RiskyPlan {
+  /** Maximal success probability per state. */
+  success: Float64Array;
+  /** Non-goal states the goal is out of reach from. */
+  lost: readonly boolean[];
+  /**
+   * The cost MDP: the graph with failure as an extra absorbing state (index
+   * `sink`) and goal and lost states absorbing.
+   */
+  costMdp: RiskyMdp;
+  sink: number;
+  /** Probability-optimal actions per state. */
+  optimal: readonly (readonly number[])[];
+  ssp: SspResult;
+  /** Chosen action per state; -1 where the route has ended. */
+  policy: readonly number[];
+}
+
+export function planRisky(mdp: Mdp): RiskyPlan {
+  const n = mdp.goal.length;
+  const success = maxSuccessProbability(mdp);
+  const lost = mdp.goal.map((g, s) => g !== true && (success[s] ?? 0) <= 0);
+  const sink = n;
+  const ends = (t: number): boolean => t === FAIL || lost[t] === true;
+
+  const actions: RiskyMdpAction[][] = [];
+  const optimal: number[][] = [];
+  for (let s = 0; s < n; s++) {
+    const list: RiskyMdpAction[] = [];
+    const best: number[] = [];
+    if (mdp.goal[s] !== true && lost[s] !== true) {
+      const vs = success[s] ?? 0;
+      (mdp.actions[s] ?? []).forEach((a, i) => {
+        list.push({
+          ...a,
+          outcomes: a.outcomes.map((o) => ({ to: o.to === FAIL ? sink : o.to, probability: o.probability })),
+          loss: a.outcomes.reduce((acc, o) => acc + (ends(o.to) ? o.probability : 0), 0),
+        });
+        const q = foldedQ(s, a, success);
+        if (q !== null && q >= vs - OPTIMAL * Math.max(1, vs)) best.push(i);
+      });
+    }
+    actions.push(list);
+    optimal.push(best);
+  }
+  actions.push([]);
+  optimal.push([]);
+  const costMdp: RiskyMdp = { goal: [...mdp.goal.map((g, s) => g || lost[s] === true), true], actions };
+  const ssp = lexicographicSsp(costMdp, optimal);
+
+  // Every live state has a probability-optimal action with finite cost (see
+  // the header), so a live state without one is a solver fault, not a case
+  // to paper over.
+  const policy = [...ssp.policy];
+  for (let s = 0; s < n; s++) {
+    if (costMdp.goal[s] !== true && (policy[s] ?? -1) < 0) throw new Error(`the risky plan left live state ${s} without an action`);
+  }
+  policy[sink] = -1;
+  return { success, lost, costMdp, sink, optimal, ssp, policy };
+}
+
+export interface RouteValue {
+  /** Index of the first action at the start. */
+  first: number;
+  successChance: number;
+  lossChance: number;
+  /** The first action's source set holds a ready row. */
+  hitsReady: boolean;
+  operations: number;
+  prisms: number;
+  /** Per material key, as in `Materials`. */
+  materials: Record<string, number>;
+}
+
+/** States from which the policy can lead back to `start` (with positive probability). */
+function returnsTo(mdp: RiskyMdp, policy: readonly number[], start: number): boolean[] {
+  const preds: number[][] = Array.from({ length: mdp.goal.length }, () => []);
+  mdp.actions.forEach((list, s) => {
+    const a = list[policy[s] ?? -1];
+    if (a === undefined || mdp.goal[s] === true) return;
+    for (const o of a.outcomes) if (o.probability > 0 && o.to !== s) preds[o.to]?.push(s);
+  });
+  const back = new Array<boolean>(mdp.goal.length).fill(false);
+  const queue = [start];
+  while (queue.length > 0) {
+    const t = queue.pop() as number;
+    for (const s of preds[t] ?? []) {
+      if (back[s] === true) continue;
+      back[s] = true;
+      queue.push(s);
+    }
+  }
+  return back;
+}
+
+interface PolicyTotals {
+  loss: Float64Array;
+  operations: Float64Array;
+  prisms: Float64Array;
+  byKey: ReadonlyMap<string, Float64Array>;
+}
+
+function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[]): PolicyTotals {
+  return {
+    loss: policyValues(mdp, policy, (a) => (a as RiskyMdpAction).loss, 'loss'),
+    operations: policyValues(mdp, policy, (a) => a.operations, 'operations'),
+    prisms: policyValues(mdp, policy, (a) => a.prisms, 'prisms'),
+    byKey: new Map(keys.map((k) => [k, policyValues(mdp, policy, (a) => a.materials[k] ?? 0, k)] as const)),
+  };
+}
+
+/**
+ * Every legal first action at `start`, followed by the risky policy, with its
+ * estimated chance of loss and expected material use, best first. A first
+ * action that can only repeat the start is left out. Whenever the item comes
+ * back to the start, the first action is repeated, as the route's steps show.
+ */
+export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan): RouteValue[] {
+  const start = g.start;
+  const { costMdp, policy } = plan;
+  if (costMdp.goal[start] === true) return [];
+  const keySet = new Set<string>();
+  costMdp.actions.forEach((list, s) => {
+    const a = list[policy[s] ?? -1];
+    if (a !== undefined) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
+  });
+  for (const a of costMdp.actions[start] ?? []) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
+  const keys = [...keySet].sort();
+
+  const base = policyTotals(costMdp, policy, keys);
+  const back = returnsTo(costMdp, policy, start);
+
+  const routes: RouteValue[] = [];
+  (costMdp.actions[start] ?? []).forEach((a, first) => {
+    let self = 0;
+    for (const o of a.outcomes) if (o.to === start) self += o.probability;
+    if (self >= SELF_LOOP_ONLY) return;
+    let expect: (own: number, values: Float64Array) => number;
+    let totals = base;
+    if (a.outcomes.some((o) => o.to !== start && o.probability > 0 && back[o.to] === true)) {
+      // The route can come back to the start later: evaluate it with the first action fixed there.
+      const p = [...policy];
+      p[start] = first;
+      try {
+        totals = policyTotals(costMdp, p, keys);
+      } catch (error) {
+        // Repeating this first action never ends the route: it is no route.
+        if (error instanceof ConvergenceError) return;
+        throw error;
+      }
+      expect = (_own, values) => values[start] ?? 0;
+    } else {
+      const scale = 1 / (1 - self);
+      expect = (own, values) => {
+        let total = own;
+        for (const o of a.outcomes) if (o.to !== start && o.probability > 0) total += o.probability * (values[o.to] ?? 0);
+        return total * scale;
+      };
+    }
+    const materials: Record<string, number> = {};
+    for (const [k, values] of totals.byKey) {
+      const v = expect(a.materials[k] ?? 0, values);
+      if (v > 0) materials[k] = v;
+    }
+    const lossChance = Math.min(1, Math.max(0, expect(a.loss, totals.loss)));
+    routes.push({
+      first,
+      successChance: 1 - lossChance,
+      lossChance,
+      hitsReady: a.hitsReady,
+      operations: expect(a.operations, totals.operations),
+      prisms: expect(a.prisms, totals.prisms),
+      materials,
+    });
+  });
+  const close = (x: number, y: number): boolean => Math.abs(x - y) <= OPTIMAL * Math.max(1, Math.abs(x), Math.abs(y));
+  return routes
+    .filter((r) => r.successChance > 0)
+    .sort((x, y) => {
+      if (!close(x.lossChance, y.lossChance)) return x.lossChance - y.lossChance;
+      if (x.hitsReady !== y.hitsReady) return Number(x.hitsReady) - Number(y.hitsReady);
+      if (!close(x.operations, y.operations)) return x.operations - y.operations;
+      if (!close(x.prisms, y.prisms)) return x.prisms - y.prisms;
+      return 0;
+    });
+}

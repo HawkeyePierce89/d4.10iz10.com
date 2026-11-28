@@ -1,0 +1,12 @@
+{
+  "arStrings": [
+    {
+      "szLabel": "Damage_Fire",
+      "szText": "Fire"
+    },
+    {
+      "szLabel": "Resource_Type_Fury",
+      "szText": "Fury"
+    }
+  ]
+}

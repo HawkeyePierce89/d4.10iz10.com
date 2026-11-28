@@ -1,0 +1,2147 @@
+{
+  "schemaVersion": 1,
+  "d4data": {
+    "repo": "https://github.com/DiabloTools/d4data.git",
+    "commit": "75e619f0d90a0951945747f45feef59c076a5db0",
+    "build": "3.2.4.74043"
+  },
+  "prisms": [
+    {
+      "id": "X2_HoradricCube_TuningStone_1",
+      "name": "Aggressive Tuning Prism",
+      "sourceRecipes": [
+        "X2_HoradricCube_ChangeAffix_Offensive_To_Offensive",
+        "X2_HoradricCube_ChangeAffix_Offensive_To_Random",
+        "X2_Recipe_HoradricCube_AddAffix_Offensive",
+        "X2_Recipe_HoradricCube_RemoveAffix_Offensive"
+      ]
+    },
+    {
+      "id": "X2_HoradricCube_TuningStone_2",
+      "name": "Protector's Tuning Prism",
+      "sourceRecipes": [
+        "X2_HoradricCube_ChangeAffix_Defensive_To_Defensive",
+        "X2_HoradricCube_ChangeAffix_Defensive_To_Random",
+        "X2_Recipe_HoradricCube_AddAffix_Defensive",
+        "X2_Recipe_HoradricCube_RemoveAffix_Defensive"
+      ]
+    },
+    {
+      "id": "X2_HoradricCube_TuningStone_3",
+      "name": "Resourceful Tuning Prism",
+      "sourceRecipes": [
+        "X2_HoradricCube_ChangeAffix_Resource_To_Random",
+        "X2_HoradricCube_ChangeAffix_Resource_To_Resource",
+        "X2_Recipe_HoradricCube_AddAffix_Resource",
+        "X2_Recipe_HoradricCube_RemoveAffix_Resource"
+      ]
+    },
+    {
+      "id": "X2_HoradricCube_TuningStone_4",
+      "name": "Pragmatic Tuning Prism",
+      "sourceRecipes": [
+        "X2_HoradricCube_ChangeAffix_Utility_To_Random",
+        "X2_HoradricCube_ChangeAffix_Utility_To_Utility",
+        "X2_Recipe_HoradricCube_AddAffix_Utility",
+        "X2_Recipe_HoradricCube_RemoveAffix_Utility"
+      ]
+    },
+    {
+      "id": "X2_HoradricCube_TuningStone_5",
+      "name": "Chromatic Tuning Prism",
+      "sourceRecipes": [
+        "X2_HoradricCube_ChangeAffix_Resistance_To_Random",
+        "X2_HoradricCube_ChangeAffix_Resistance_To_Resistance",
+        "X2_Recipe_HoradricCube_AddAffix_Resistance",
+        "X2_Recipe_HoradricCube_RemoveAffix_Resistance"
+      ]
+    },
+    {
+      "id": "X2_HoradricCube_TuningStone_6",
+      "name": "Adept's Tuning Prism",
+      "sourceRecipes": [
+        "X2_HoradricCube_ChangeAffix_Skill_To_Random",
+        "X2_HoradricCube_ChangeAffix_Skill_To_Skill",
+        "X2_Recipe_HoradricCube_AddAffix_Skill",
+        "X2_Recipe_HoradricCube_RemoveAffix_Skill"
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "id": "addAffix",
+      "name": "Add Affix"
+    },
+    {
+      "id": "removeAffix",
+      "name": "Remove Affix"
+    },
+    {
+      "id": "focusedReroll",
+      "name": "Focused Reroll"
+    },
+    {
+      "id": "chaoticReroll",
+      "name": "Chaotic Reroll"
+    }
+  ],
+  "recipes": [
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Defensive_To_Defensive",
+      "operation": "focusedReroll",
+      "prism": "X2_HoradricCube_TuningStone_2",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Defensive_To_Random",
+      "operation": "chaoticReroll",
+      "prism": "X2_HoradricCube_TuningStone_2",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Offensive_To_Offensive",
+      "operation": "focusedReroll",
+      "prism": "X2_HoradricCube_TuningStone_1",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Offensive_To_Random",
+      "operation": "chaoticReroll",
+      "prism": "X2_HoradricCube_TuningStone_1",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Random_To_Random",
+      "operation": "chaoticReroll",
+      "prism": null,
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Resistance_To_Random",
+      "operation": "chaoticReroll",
+      "prism": "X2_HoradricCube_TuningStone_5",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Resistance_To_Resistance",
+      "operation": "focusedReroll",
+      "prism": "X2_HoradricCube_TuningStone_5",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Resource_To_Random",
+      "operation": "chaoticReroll",
+      "prism": "X2_HoradricCube_TuningStone_3",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Resource_To_Resource",
+      "operation": "focusedReroll",
+      "prism": "X2_HoradricCube_TuningStone_3",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Skill_To_Random",
+      "operation": "chaoticReroll",
+      "prism": "X2_HoradricCube_TuningStone_6",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Skill_To_Skill",
+      "operation": "focusedReroll",
+      "prism": "X2_HoradricCube_TuningStone_6",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Utility_To_Random",
+      "operation": "chaoticReroll",
+      "prism": "X2_HoradricCube_TuningStone_4",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_HoradricCube_ChangeAffix_Utility_To_Utility",
+      "operation": "focusedReroll",
+      "prism": "X2_HoradricCube_TuningStone_4",
+      "minQuality": 1,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Defensive",
+      "operation": "addAffix",
+      "prism": "X2_HoradricCube_TuningStone_2",
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Offensive",
+      "operation": "addAffix",
+      "prism": "X2_HoradricCube_TuningStone_1",
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Random",
+      "operation": "addAffix",
+      "prism": null,
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Resistance",
+      "operation": "addAffix",
+      "prism": "X2_HoradricCube_TuningStone_5",
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Resource",
+      "operation": "addAffix",
+      "prism": "X2_HoradricCube_TuningStone_3",
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Skill",
+      "operation": "addAffix",
+      "prism": "X2_HoradricCube_TuningStone_6",
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_AddAffix_Utility",
+      "operation": "addAffix",
+      "prism": "X2_HoradricCube_TuningStone_4",
+      "minQuality": 0,
+      "maxQuality": 5
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Defensive",
+      "operation": "removeAffix",
+      "prism": "X2_HoradricCube_TuningStone_2",
+      "minQuality": 0,
+      "maxQuality": 4
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Offensive",
+      "operation": "removeAffix",
+      "prism": "X2_HoradricCube_TuningStone_1",
+      "minQuality": 0,
+      "maxQuality": 4
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Random",
+      "operation": "removeAffix",
+      "prism": null,
+      "minQuality": 0,
+      "maxQuality": 4
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Resistance",
+      "operation": "removeAffix",
+      "prism": "X2_HoradricCube_TuningStone_5",
+      "minQuality": 0,
+      "maxQuality": 4
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Resource",
+      "operation": "removeAffix",
+      "prism": "X2_HoradricCube_TuningStone_3",
+      "minQuality": 0,
+      "maxQuality": 4
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Skill",
+      "operation": "removeAffix",
+      "prism": "X2_HoradricCube_TuningStone_6",
+      "minQuality": 0,
+      "maxQuality": 4
+    },
+    {
+      "id": "X2_Recipe_HoradricCube_RemoveAffix_Utility",
+      "operation": "removeAffix",
+      "prism": "X2_HoradricCube_TuningStone_4",
+      "minQuality": 0,
+      "maxQuality": 4
+    }
+  ],
+  "itemTypes": [
+    {
+      "id": "Helm",
+      "name": "Helm"
+    },
+    {
+      "id": "ChestArmor",
+      "name": "Chest Armor"
+    },
+    {
+      "id": "Gloves",
+      "name": "Gloves"
+    },
+    {
+      "id": "Legs",
+      "name": "Pants"
+    },
+    {
+      "id": "Boots",
+      "name": "Boots"
+    },
+    {
+      "id": "Amulet",
+      "name": "Amulet"
+    },
+    {
+      "id": "Ring",
+      "name": "Ring"
+    },
+    {
+      "id": "Axe",
+      "name": "Axe"
+    },
+    {
+      "id": "Mace",
+      "name": "Mace"
+    },
+    {
+      "id": "Sword",
+      "name": "Sword"
+    },
+    {
+      "id": "Flail",
+      "name": "Flail"
+    },
+    {
+      "id": "Axe2H",
+      "name": "Two-Handed Axe"
+    },
+    {
+      "id": "Mace2H",
+      "name": "Two-Handed Mace"
+    },
+    {
+      "id": "Sword2H",
+      "name": "Two-Handed Sword"
+    },
+    {
+      "id": "Polearm",
+      "name": "Polearm"
+    }
+  ],
+  "affixes": [
+    {
+      "name": "All Damage Multiplier",
+      "variants": [
+        {
+          "id": "S04_Damage_All",
+          "itemTypes": [
+            "Ring",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Elemental",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Damage_All_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Elemental",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Armor",
+      "variants": [
+        {
+          "id": "S04_Armor",
+          "itemTypes": [
+            "Helm",
+            "Gloves",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Armor_Greater",
+          "itemTypes": [
+            "ChestArmor",
+            "Legs"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Attack Speed",
+      "variants": [
+        {
+          "id": "S04_AttackSpeed",
+          "itemTypes": [
+            "Gloves",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": null,
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Attacks Reduce Evade's Cooldown by X Seconds",
+      "variants": [
+        {
+          "id": "X2_Evade_Attack_Reset",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": "Evade_Boots",
+          "category": 4,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Barrier Generation",
+      "variants": [
+        {
+          "id": "S11_BarrierGeneration",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": "Heal_Barrier_Foritfy",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Cold Resistance",
+      "variants": [
+        {
+          "id": "S04_Resistance_Single_Cold",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 66,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": "S04_Resistance_Any",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Cooldown Reduction",
+      "variants": [
+        {
+          "id": "S04_CooldownReductionCDR",
+          "itemTypes": [
+            "Helm",
+            "Gloves",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Critical Strike Chance",
+      "variants": [
+        {
+          "id": "S04_CritChance",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": null,
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "S04_CritChanceJewelry",
+          "itemTypes": [
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": null,
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Critical Strike Damage Multiplier",
+      "variants": [
+        {
+          "id": "S04_CritDamage",
+          "itemTypes": [
+            "Ring",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Conditional",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_CritDamage_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Conditional",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Damage Over Time Multiplier",
+      "variants": [
+        {
+          "id": "S04_Damage_DoT",
+          "itemTypes": [
+            "Ring",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Conditional",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Damage_DoT_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Conditional",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Dodge Chance",
+      "variants": [
+        {
+          "id": "S04_Dodge",
+          "itemTypes": [
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Evade Grants +X% Movement Speed for X Seconds",
+      "variants": [
+        {
+          "id": "X2_Evade_MovementSpeed",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": "Evade_Boots",
+          "category": 4,
+          "nameSource": "inferred"
+        }
+      ]
+    },
+    {
+      "name": "Fire Damage Multiplier",
+      "variants": [
+        {
+          "id": "X2_DamageType_Fire",
+          "itemTypes": [
+            "Ring",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Elemental",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_DamageType_Fire_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Elemental",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Fire Resistance",
+      "variants": [
+        {
+          "id": "S04_Resistance_Single_Fire",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 66,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": "S04_Resistance_Any",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Fortify Generation",
+      "variants": [
+        {
+          "id": "S11_FortifyGeneration",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": "Heal_Barrier_Foritfy",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Fury On Kill",
+      "variants": [
+        {
+          "id": "S04_Resource_On_Kill_Fury",
+          "itemTypes": [
+            "Amulet",
+            "Ring",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_3"
+          ],
+          "family": null,
+          "category": 3,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Fury Regeneration",
+      "variants": [
+        {
+          "id": "S04_Resource_Per_Second_Fury",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_3"
+          ],
+          "family": null,
+          "category": 3,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Healing Received",
+      "variants": [
+        {
+          "id": "S04_HealingPercent",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": "Heal_Barrier_Foritfy",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Impairment Reduction",
+      "variants": [
+        {
+          "id": "S04_CC_Duration_Reduction",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Life On Hit",
+      "variants": [
+        {
+          "id": "S04_LifePerHit",
+          "itemTypes": [
+            "Gloves",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": "LifePerHit_Or_Kill",
+          "category": 1,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_LifePerHit_2H",
+          "itemTypes": [
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": "LifePerHit_Or_Kill",
+          "category": 1,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_LifePerHit_Greater",
+          "itemTypes": [
+            "Amulet",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": "LifePerHit_Or_Kill",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Life Regeneration",
+      "variants": [
+        {
+          "id": "S04_LifeRegen",
+          "itemTypes": [
+            "Gloves",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        },
+        {
+          "id": "S04_LifeRegen_Lesser",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs",
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Life on Kill",
+      "variants": [
+        {
+          "id": "S11_LifeOnKill",
+          "itemTypes": [
+            "ChestArmor",
+            "Legs",
+            "Boots",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": "LifePerHit_Or_Kill",
+          "category": 1,
+          "nameSource": "label"
+        },
+        {
+          "id": "S11_LifeOnKill_Greater",
+          "itemTypes": [
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": "LifePerHit_Or_Kill",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Lightning Resistance",
+      "variants": [
+        {
+          "id": "S04_Resistance_Single_Lightning",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 66,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": "S04_Resistance_Any",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Lucky Hit Chance",
+      "variants": [
+        {
+          "id": "S04_Luck",
+          "itemTypes": [
+            "Helm",
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 2,
+          "nameSource": "label"
+        },
+        {
+          "id": "S04_LuckJewelry",
+          "itemTypes": [
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Maximum Evade Charges",
+      "variants": [
+        {
+          "id": "X2_Evade_Charges",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": "Evade_Boots",
+          "category": 4,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Maximum Life",
+      "variants": [
+        {
+          "id": "S04_Life",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs",
+            "Boots",
+            "Ring"
+          ],
+          "weight": 300,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Life_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 300,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Maximum Resource",
+      "variants": [
+        {
+          "id": "S04_Resource_Max_AllClasses",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_3"
+          ],
+          "family": null,
+          "category": 3,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Movement Speed",
+      "variants": [
+        {
+          "id": "S04_Movement_Speed",
+          "itemTypes": [
+            "Boots",
+            "Amulet"
+          ],
+          "weight": 200,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 4,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Physical Damage Multiplier",
+      "variants": [
+        {
+          "id": "X2_DamageType_Physical",
+          "itemTypes": [
+            "Ring",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Elemental",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_DamageType_Physical_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "S04_Damage_Elemental",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Physical Resistance",
+      "variants": [
+        {
+          "id": "S04_Resistance_Single_Physical",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 66,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": "S04_Resistance_Any",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Poison Resistance",
+      "variants": [
+        {
+          "id": "S04_Resistance_Single_Poison",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 66,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": "S04_Resistance_Any",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Potion Capacity",
+      "variants": [
+        {
+          "id": "S04_PotionCharges",
+          "itemTypes": [
+            "Legs"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Resistance to All Elements",
+      "variants": [
+        {
+          "id": "S04_Resistance_All",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 33,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": null,
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Resource Cost Reduction",
+      "variants": [
+        {
+          "id": "S04_Resource_Cost_Reduction_AllClasses_Lesser",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Amulet",
+            "Ring",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_3"
+          ],
+          "family": "S04_ResourceCostReduction",
+          "category": 3,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Resource Generation",
+      "variants": [
+        {
+          "id": "S04_ResourceGain",
+          "itemTypes": [
+            "Helm",
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_3"
+          ],
+          "family": null,
+          "category": 3,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Shadow Resistance",
+      "variants": [
+        {
+          "id": "S04_Resistance_Single_Shadow",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Gloves",
+            "Legs",
+            "Boots",
+            "Amulet",
+            "Ring"
+          ],
+          "weight": 66,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_2",
+            "X2_HoradricCube_TuningStone_5"
+          ],
+          "family": "S04_Resistance_Any",
+          "category": 1,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Strength",
+      "variants": [
+        {
+          "id": "S04_CoreStat_Strength",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs",
+            "Boots",
+            "Ring"
+          ],
+          "weight": 300,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1",
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_CoreStat_All",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_CoreStat_Strength_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet",
+            "Axe",
+            "Mace",
+            "Sword",
+            "Flail",
+            "Axe2H",
+            "Mace2H",
+            "Sword2H",
+            "Polearm"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1",
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_CoreStat_All",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Thorns",
+      "variants": [
+        {
+          "id": "S04_Thorns",
+          "itemTypes": [
+            "Helm",
+            "ChestArmor",
+            "Legs"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1",
+            "X2_HoradricCube_TuningStone_4"
+          ],
+          "family": null,
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Vulnerable Damage Multiplier",
+      "variants": [
+        {
+          "id": "S04_Damage_to_Vulnerable",
+          "itemTypes": [
+            "Ring"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": null,
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Damage_to_Vulnerable_Greater",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 100,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": null,
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "Weapon Damage",
+      "variants": [
+        {
+          "id": "X2_Fast_Weapon_Damage_1HAxe",
+          "itemTypes": [
+            "Axe"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Fast_Weapon_Damage_1HMace",
+          "itemTypes": [
+            "Mace"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Fast_Weapon_Damage_1HSword",
+          "itemTypes": [
+            "Sword"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Slow_Weapon_Damage_2HAxe",
+          "itemTypes": [
+            "Axe2H"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Slow_Weapon_Damage_2HMace",
+          "itemTypes": [
+            "Mace2H"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Slow_Weapon_Damage_2HPolearm",
+          "itemTypes": [
+            "Polearm"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_VeryFast_Weapon_Damage_1HFlail",
+          "itemTypes": [
+            "Flail"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        },
+        {
+          "id": "X2_Weapon_Damage_2HSword",
+          "itemTypes": [
+            "Sword2H"
+          ],
+          "weight": 400,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_1"
+          ],
+          "family": "X2_Weapon_Damage",
+          "category": 0,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to All Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_AllSkills",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 10,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": null,
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Ancient Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_Barb_Special_Ancients",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Bash",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Basic_Bash",
+          "itemTypes": [
+            "Legs"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Basic Skills",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Generic_Category_Basic",
+          "itemTypes": [
+            "Legs",
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Brawling Skills",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Category_Brawling",
+          "itemTypes": [
+            "Boots",
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Challenging Shout",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_ChallengingShout",
+          "itemTypes": [
+            "ChestArmor"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Charge",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_Charge",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Combat Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_Barb_Category_Bludgeoning",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Core Skills",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Generic_Category_Core",
+          "itemTypes": [
+            "Gloves",
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Death Blow",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_DeathBlow",
+          "itemTypes": [
+            "Helm"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Defensive Skills",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Generic_Category_Defensive",
+          "itemTypes": [
+            "ChestArmor",
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Double Swing",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Core_DoubleSwing",
+          "itemTypes": [
+            "Gloves"
+          ],
+          "weight": 20,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Dust Devil Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_Barb_Special_DustDevils",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Earthquake Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_Barb_Special_Earthquake",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Flay",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Basic_Flay",
+          "itemTypes": [
+            "Legs"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Frenzy",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Basic_Frenzy",
+          "itemTypes": [
+            "Legs"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Ground Stomp",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_GroundStomp",
+          "itemTypes": [
+            "ChestArmor"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Hammer of the Ancients",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Core_HammeroftheAncients",
+          "itemTypes": [
+            "Gloves"
+          ],
+          "weight": 20,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Iron Shrapnel Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_Barb_Special_IronShrapnel",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Iron Skin",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_IronSkin",
+          "itemTypes": [
+            "ChestArmor"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Kick",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_Kick",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Leap",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_Leap",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Lunging Strike",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Basic_LungingStrike",
+          "itemTypes": [
+            "Legs"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Martial Skills",
+      "variants": [
+        {
+          "id": "X2_SkillRankBonus_Barb_Category_DualWield",
+          "itemTypes": [
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Mighty Throw",
+      "variants": [
+        {
+          "id": "X1_SkillRankBonus_Barb_Special_WeaponThrow",
+          "itemTypes": [
+            "Helm"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Rallying Cry",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_RallyingCry",
+          "itemTypes": [
+            "ChestArmor"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Rend",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Core_Rend",
+          "itemTypes": [
+            "Gloves"
+          ],
+          "weight": 20,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Rupture",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_Rupture",
+          "itemTypes": [
+            "Helm"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Steel Grasp",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_SteelGrasp",
+          "itemTypes": [
+            "Helm"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Upheaval",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Core_Upheaval",
+          "itemTypes": [
+            "Gloves"
+          ],
+          "weight": 20,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to War Cry",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Special_WarCry",
+          "itemTypes": [
+            "Boots"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Weapon Mastery Skills",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Category_WeaponMastery",
+          "itemTypes": [
+            "Helm",
+            "Amulet"
+          ],
+          "weight": 25,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    },
+    {
+      "name": "to Whirlwind",
+      "variants": [
+        {
+          "id": "S04_SkillRankBonus_Barb_Core_Whirlwind",
+          "itemTypes": [
+            "Gloves"
+          ],
+          "weight": 20,
+          "prisms": [
+            "X2_HoradricCube_TuningStone_6"
+          ],
+          "family": "S04_SkillRankBonus",
+          "category": 2,
+          "nameSource": "label"
+        }
+      ]
+    }
+  ]
+}

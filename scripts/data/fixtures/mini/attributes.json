@@ -1,0 +1,32 @@
+{
+  "Movement_Bonus_Run_Speed": {
+    "eAttrib": 1,
+    "eParameterType": -1,
+    "name": "Movement_Bonus_Run_Speed"
+  },
+  "Weapon_Damage_Min": {
+    "eAttrib": 2,
+    "eParameterType": -1,
+    "name": "Weapon_Damage_Min"
+  },
+  "Resistance": {
+    "eAttrib": 20,
+    "eParameterType": 0,
+    "name": "Resistance"
+  },
+  "Resistance_Total": {
+    "eAttrib": 21,
+    "eParameterType": 0,
+    "name": "Resistance_Total"
+  },
+  "Resource_On_Kill": {
+    "eAttrib": 22,
+    "eParameterType": 7,
+    "name": "Resource_On_Kill"
+  },
+  "Thorns_Flat": {
+    "eAttrib": 374,
+    "eParameterType": -1,
+    "name": "Thorns_Flat"
+  }
+}

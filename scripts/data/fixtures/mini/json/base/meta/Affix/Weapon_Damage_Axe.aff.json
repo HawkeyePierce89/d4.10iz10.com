@@ -1,0 +1,35 @@
+{
+  "__fileName__": "base/meta/Affix/Weapon_Damage_Axe.aff",
+  "dwFlags": 1091,
+  "eMagicType": 0,
+  "eCategory": 0,
+  "nWeight": 200,
+  "gbidAffixFamily": null,
+  "fAllowedForPlayerClass": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "arAllowedItemLabels": [
+    0,
+    1,
+    8
+  ],
+  "eAffixType": 2,
+  "ptItemAffixAttributes": [
+    {
+      "tAttribute": {
+        "eAttribute": 2,
+        "nParam": -1
+      }
+    }
+  ],
+  "arAffixSkillTags": [],
+  "arAffixTags": [],
+  "bIsTemperedAffix": 0
+}

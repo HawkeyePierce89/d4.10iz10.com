@@ -1,0 +1,12 @@
+{
+  "arStrings": [
+    {
+      "szLabel": "Name",
+      "szText": "{icon:Cube_TooltipIcon, 2} Pragmatic Tuning Prism"
+    },
+    {
+      "szLabel": "Description",
+      "szText": "Used to target {c_important}affixes{/c}."
+    }
+  ]
+}

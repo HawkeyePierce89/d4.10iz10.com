@@ -1,0 +1,12 @@
+{
+  "arStrings": [
+    {
+      "szLabel": "Name",
+      "szText": "Remove Affix"
+    },
+    {
+      "szLabel": "Category",
+      "szText": "Item Modification"
+    }
+  ]
+}

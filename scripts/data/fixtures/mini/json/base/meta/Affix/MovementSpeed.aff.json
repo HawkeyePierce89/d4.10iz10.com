@@ -1,0 +1,38 @@
+{
+  "__fileName__": "base/meta/Affix/MovementSpeed.aff",
+  "dwFlags": 1027,
+  "eMagicType": 0,
+  "eCategory": 2,
+  "nWeight": 120,
+  "gbidAffixFamily": null,
+  "fAllowedForPlayerClass": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "arAllowedItemLabels": [
+    29
+  ],
+  "eAffixType": 0,
+  "ptItemAffixAttributes": [
+    {
+      "tAttribute": {
+        "eAttribute": 1,
+        "nParam": -1,
+        "__eAttribute_name__": "Movement_Bonus_Run_Speed"
+      }
+    }
+  ],
+  "arAffixSkillTags": [
+    {
+      "name": "HoradricCube_Utility_Mobility"
+    }
+  ],
+  "arAffixTags": [],
+  "bIsTemperedAffix": 0
+}

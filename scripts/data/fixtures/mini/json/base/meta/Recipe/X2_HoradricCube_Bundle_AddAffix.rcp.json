@@ -1,0 +1,51 @@
+{
+  "__fileName__": "base/meta/Recipe/X2_HoradricCube_Bundle_AddAffix.rcp",
+  "eCrafterType": 10,
+  "eRecipeType": 21,
+  "arBundledRecipes": [
+    {
+      "name": "X2_Recipe_HoradricCube_AddAffix_Random"
+    },
+    {
+      "name": "X2_Recipe_HoradricCube_AddAffix_Offensive"
+    },
+    {
+      "name": "X2_Recipe_HoradricCube_AddAffix_Utility"
+    },
+    {
+      "name": "X2_Recipe_HoradricCube_AddAffix_Resistance"
+    }
+  ],
+  "tItemModificationDescription": {
+    "eItemModificationAction": 0,
+    "tHostItemDescription": {
+      "arItemLabels": [
+        54
+      ],
+      "tRequirements": {
+        "bDefineItemQualityLevelRequirement": 1,
+        "eMinItemQualityLevel": 0,
+        "eMaxItemQualityLevel": 8
+      }
+    },
+    "eAffixModificationScope": 0,
+    "tHostItemAffixSelector": {
+      "dwExcludedAffixTypes": 245,
+      "eAffixSelectorType": 0,
+      "eAffixCategory": -1,
+      "gbidAffixFamily": null,
+      "eAffixType": -1,
+      "gbidAffixSkillTag": null,
+      "gbidAffixTag": null
+    },
+    "tTargetItemAffixSelector": {
+      "dwExcludedAffixTypes": 245,
+      "eAffixSelectorType": 0,
+      "eAffixCategory": -1,
+      "gbidAffixFamily": null,
+      "eAffixType": -1,
+      "gbidAffixSkillTag": null,
+      "gbidAffixTag": null
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "__fileName__": "base/meta/Affix/Zero_Weight.aff",
+  "dwFlags": 1027,
+  "eMagicType": 0,
+  "eCategory": 0,
+  "nWeight": 0,
+  "gbidAffixFamily": null,
+  "fAllowedForPlayerClass": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "arAllowedItemLabels": [
+    16
+  ],
+  "eAffixType": 2,
+  "ptItemAffixAttributes": [
+    {
+      "tAttribute": {
+        "eAttribute": 1,
+        "nParam": -1
+      }
+    }
+  ],
+  "arAffixSkillTags": [],
+  "arAffixTags": [],
+  "bIsTemperedAffix": 0
+}
