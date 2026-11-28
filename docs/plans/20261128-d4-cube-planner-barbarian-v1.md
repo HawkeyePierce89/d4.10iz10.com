@@ -410,11 +410,11 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 ### Task 12: Verify acceptance criteria
 
-- [ ] Run the full test suite (`npm test`).
-- [ ] Run the linter (`npm run typecheck`, the strict TypeScript check; no separate linter is added, to keep dependencies minimal).
-- [ ] Verify coverage meets 80%+ for rules, solver and the data pipeline (`npm run test:coverage`).
-- [ ] Run `npm run build`, including the offline check.
-- [ ] Re-run `npm run data:generate` and confirm the committed data file is unchanged.
+- [x] Run the full test suite (`npm test`).
+- [x] Run the linter (`npm run typecheck`, the strict TypeScript check; no separate linter is added, to keep dependencies minimal).
+- [x] Verify coverage meets 80%+ for rules, solver and the data pipeline (`npm run test:coverage`).
+- [x] Run `npm run build`, including the offline check.
+- [x] Re-run `npm run data:generate` and confirm the committed data file is unchanged.
 
 ### Task 13: Update documentation
 
