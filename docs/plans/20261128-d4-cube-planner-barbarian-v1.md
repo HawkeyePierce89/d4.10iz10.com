@@ -257,19 +257,19 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `src/rules/types.ts`, `src/rules/assumptions.ts`, `src/rules/classify.ts`, `src/rules/actions.ts`, `src/rules/target.ts`, `src/rules/*.test.ts`
-- [ ] Define the types:
+- [x] Define the types:
   - `ItemState`: item type, rarity, up to four rows, each with affix key, GA, enchanted and manual-protect flags
   - `Target`: affix set plus must-be-GA flags
   - `PrismInventory`
   - `Assumptions`
-- [ ] Write the assumptions registry with ids, defaults and descriptions:
+- [x] Write the assumptions registry with ids, defaults and descriptions:
   - `families` (on)
   - `chaoticDestination` (`data` | `differentCategory`)
   - `sourceRowProbability` (`uniform` | `worstCase`)
   - `weights` (`nWeight` | `uniform`)
   - `occultistOffer` (option count, default 2)
-- [ ] Classify rows as protected or ready. Manual protection only marks a row as protected; it never makes the row ready.
-- [ ] Write the action model on concrete states. Enumerate every legal action and compute, for each one:
+- [x] Classify rows as protected or ready. Manual protection only marks a row as protected; it never makes the row ready.
+- [x] Write the action model on concrete states. Enumerate every legal action and compute, for each one:
   - the exact source-row set
   - every possible outcome with its estimated probability
   - whether it is safe
@@ -284,13 +284,13 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
   - A reroll may return the same affix.
   - An item never holds the same affix twice.
   - No operation creates a GA, and a changed GA row loses its GA.
-- [ ] Write the target checks, which produce impossibility reasons:
+- [x] Write the target checks, which produce impossibility reasons:
   - an affix is not legal on the item type
   - a must-be-GA affix has no existing GA row
   - the target or a protected row breaks the `families` assumption (the reason names the assumption)
   - more than four affixes, counting protected non-target rows
-- [ ] Write unit tests for each recipe's rarity gates, prism filtering with overlaps, Occultist slot rules, GA loss and keep, and family exclusion on and off.
-- [ ] Run the project test suite; it must pass before task 6.
+- [x] Write unit tests for each recipe's rarity gates, prism filtering with overlaps, Occultist slot rules, GA loss and keep, and family exclusion on and off.
+- [x] Run the project test suite; it must pass before task 6.
 
 ### Task 6: Solver core: abstraction, exploration and the safe fixpoint
 
