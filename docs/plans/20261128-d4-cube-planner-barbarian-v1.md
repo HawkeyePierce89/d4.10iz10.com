@@ -156,7 +156,7 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `scripts/data/config.ts`, `scripts/data/fetch.ts`, `scripts/data/fetch.test.ts`
-- [ ] In `config.ts`, record:
+- [x] In `config.ts`, record:
   - the repo URL and the pinned SHA `75e619f0d90a0951945747f45feef59c076a5db0`
   - the expected build `3.2.4.74043`
   - the sparse path list:
@@ -164,13 +164,13 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
     - from `json/enUS_Text/meta/StringList/`: `AttributeDescriptions.stl.json`, `UIToolTips.stl.json` (damage-type and resource parameter text), the `Power_*` and `SkillTags` string lists, and any other string lists that name recipes or prisms
     - `CoreTOC_flat.json`, `GBID.json`, `DataAttributes.gam.json`, `ui.glo.json` and the root `attributes.json`
   - the 15 Barbarian item-type ids
-- [ ] Implement `fetch.ts`:
+- [x] Implement `fetch.ts`:
   - Steps: `git init` → `remote add` → `fetch --depth 1 --filter=blob:none <sha>` → `sparse-checkout set --no-cone <paths>` → `checkout FETCH_HEAD`, inside `$D4DATA_DIR`. Re-runs are idempotent.
   - Verify that `rev-parse HEAD` equals the pinned SHA.
   - Refuse any target directory inside the repo.
   - Disable submodules and hooks.
-- [ ] Add a pure helper that builds the git argument list and checks paths. Test that it never targets the repo, always pins the SHA, always passes the blob filter and includes the UIToolTips string list among the sparse paths.
-- [ ] Run the project test suite; it must pass before task 3.
+- [x] Add a pure helper that builds the git argument list and checks paths. Test that it never targets the repo, always pins the SHA, always passes the blob filter and includes the UIToolTips string list among the sparse paths.
+- [x] Run the project test suite; it must pass before task 3.
 
 ### Task 3: Extraction of affixes, item types and prisms
 
