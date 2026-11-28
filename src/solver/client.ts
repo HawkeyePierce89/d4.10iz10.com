@@ -79,11 +79,21 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
 
   /** A fresh worker; the requests still pending are posted to it again. */
   const open = (): void => {
-    const current = makePort();
+    let current: WorkerPort | null;
+    try {
+      current = makePort();
+    } catch {
+      // The worker could not even be created (a SecurityError, say): plan on the thread.
+      current = null;
+    }
     port = current;
     loaded = false;
     if (current === null) {
       onThreadOnly = true;
+      // Requests still waiting on a replaced worker (see cancel) move to the thread.
+      const waiting = [...pending.values()];
+      pending.clear();
+      for (const p of waiting) onThread(p.request).then(p.resolve, p.reject);
       return;
     }
     current.listen(

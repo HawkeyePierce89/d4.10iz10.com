@@ -133,6 +133,34 @@ describe('solver client', () => {
     expect(ports[1]?.posted.map((r) => r.state)).toEqual([c.state]);
   });
 
+  it('plans on the calling thread when creating the worker throws', async () => {
+    let calls = 0;
+    const client = createSolverClient(() => {
+      calls++;
+      throw new Error('SecurityError');
+    });
+    const r = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    expect(r.verdict).toBe('safe');
+    await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    expect(calls).toBe(1);
+  });
+
+  it('moves the requests still pending to the thread when the replacement worker cannot be created', async () => {
+    let calls = 0;
+    const client = createSolverClient(() => {
+      calls++;
+      if (calls > 1) throw new Error('SecurityError');
+      return fakePort();
+    });
+    const controller = new AbortController();
+    const stale = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
+    const kept = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    expect(() => controller.abort()).not.toThrow();
+    await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
+    expect((await kept).verdict).toBe('safe');
+    expect(calls).toBe(2);
+  });
+
   it('rejects a request whose signal is already aborted without posting it', async () => {
     const port = fakePort();
     const client = createSolverClient(() => port);
