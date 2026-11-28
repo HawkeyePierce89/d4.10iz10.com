@@ -1,7 +1,7 @@
 // Turning explored graphs and policies into what the result reports: route
 // steps with the rows they can hit, ready-row warnings and material totals.
 
-import { analyzeAction, type ActionAnalysis, type RowHit } from '../rules/actions.ts';
+import { analyzeAction, occultistCandidates, type ActionAnalysis, type Outcome, type RowHit } from '../rules/actions.ts';
 import { classifyRows } from '../rules/classify.ts';
 import type { ItemState } from '../rules/types.ts';
 import {
@@ -34,7 +34,7 @@ export function stepRow(actx: AbstractContext, s: AbstractState, ref: RowRef, co
       candidates: affix === null ? [] : [affix],
       ga: p?.row.ga ?? null,
       protected: true,
-      ready: p?.ready ?? false,
+      ready: false,
       enchanted: s.protectedSlot === ref.index,
     };
   }
@@ -75,12 +75,27 @@ function concreteHits(actx: AbstractContext, state: ItemState, hits: readonly Ro
   return hits.map((h) => ({ row: concreteStepRow(actx, state, h.row), chance: h.chance }));
 }
 
-/** The concrete action and its rules-layer analysis for an abstract action at the start. */
+/**
+ * The concrete action and its rules-layer analysis for an abstract action at
+ * the start. An Occultist enchant into a class with several members the
+ * offer can show accepts any of them: one outcome per member, by weight, and
+ * the class-level expected enchants.
+ */
 export function nextStep(actx: AbstractContext, state: ItemState, a: AbstractActionAnalysis): NextStep {
   const action = toConcreteAction(actx, state, a.action);
   const analysis = analyzeAction(actx.rules, state, actx.target, action);
   if (analysis === null) throw new Error(`the recommended action is not legal on the item: ${JSON.stringify(action)}`);
-  return { action, analysis };
+  if (action.kind !== 'occultist' || a.action.kind !== 'occultist' || a.action.into === 'keep') return { action, analysis };
+  const members = new Set(actx.tokens[a.action.into]?.members ?? []);
+  const offered = occultistCandidates(actx.rules, state, action.row).members.filter((m) => members.has(m.name));
+  if (offered.length < 2) return { action, analysis };
+  const total = offered.reduce((n, m) => n + m.weight, 0);
+  const outcomes = offered.map((m): Outcome => {
+    const one = analyzeAction(actx.rules, state, actx.target, { ...action, affix: m.name })?.outcomes[0];
+    if (one === undefined) throw new Error(`no concrete outcome for ${m.name} on row ${action.row}`);
+    return { ...one, probability: m.weight / total };
+  });
+  return { action, analysis: { ...analysis, outcomes, expectedOperations: a.expectedOperations }, anyOf: offered.map((m) => m.name) };
 }
 
 /**
@@ -106,8 +121,10 @@ export function routeStep(g: ExploredGraph, s: number, k: number, next: { state:
     else {
       const token = actx.tokens[into];
       const concrete = next?.step.action;
-      const affix = concrete?.kind === 'occultist' ? concrete.affix : token?.kind === 'target' ? token.label : null;
-      action = { kind: 'occultist', row, into: { affix, candidates: token?.members ?? [] } };
+      const anyOf = next?.step.anyOf;
+      const affix =
+        anyOf !== undefined ? null : concrete?.kind === 'occultist' ? concrete.affix : token?.kind === 'target' ? token.label : null;
+      action = { kind: 'occultist', row, into: { affix, candidates: anyOf ?? token?.members ?? [] } };
     }
   }
   const analysis: ActionAnalysis | null = next?.step.analysis ?? null;
@@ -132,21 +149,19 @@ export interface ExpandOptions {
   lost?: (s: number) => boolean;
   /** The current item and the next step, for the step at the start. */
   next: { state: ItemState; step: NextStep };
-  maxSteps?: number;
 }
 
 /**
  * The route along its most likely path: at each step, the most likely
  * outcome that moves the item on and does not lose the route. It stops at
- * the goal, at a state already visited and after `maxSteps` steps.
+ * the goal, at a state already visited and after `MAX_ROUTE_STEPS` steps.
  */
 export function expandRoute(g: ExploredGraph, policy: readonly number[], options: ExpandOptions): RouteStep[] {
   const steps: RouteStep[] = [];
   const seen = new Set<number>();
-  const maxSteps = options.maxSteps ?? MAX_ROUTE_STEPS;
   let s = g.start;
   let k = options.first ?? policy[s] ?? -1;
-  while (k >= 0 && steps.length < maxSteps && g.goal[s] !== true && !seen.has(s)) {
+  while (k >= 0 && steps.length < MAX_ROUTE_STEPS && g.goal[s] !== true && !seen.has(s)) {
     seen.add(s);
     steps.push(routeStep(g, s, k, s === g.start ? options.next : null));
     let best = -1;
@@ -186,15 +201,9 @@ export function policySteps(g: ExploredGraph, policy: readonly number[], next: {
   return policyChoices(g, policy, first).map(({ s, k }) => routeStep(g, s, k, s === g.start ? next : null));
 }
 
-/** Steps of a policy, over every state it can reach from the start, whose source set holds a ready row. */
-export function readyRowWarnings(g: ExploredGraph, policy: readonly number[], next: { state: ItemState; step: NextStep }, first?: number): ReadyRowWarning[] {
-  const warnings: ReadyRowWarning[] = [];
-  for (const { s, k } of policyChoices(g, policy, first)) {
-    if (g.actions[s]?.[k]?.hitsReady !== true) continue;
-    const atStart = s === g.start;
-    warnings.push({ step: routeStep(g, s, k, atStart ? next : null), next: atStart });
-  }
-  return warnings;
+/** The steps of `policySteps` whose source set holds a ready row; the first policy step is the next step. */
+export function readyRowWarnings(steps: readonly RouteStep[]): ReadyRowWarning[] {
+  return steps.flatMap((step, i) => (step.readyHits.length > 0 ? [{ step, next: i === 0 }] : []));
 }
 
 export function toExpectedMaterials(operations: number, prisms: number, materials: Materials): ExpectedMaterials {

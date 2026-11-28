@@ -8,7 +8,7 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { errorMessage, footerView, type PlanStatus } from './viewModel.ts';
+import { errorMessage, footerView, planStatus, type PlanStatus } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -49,21 +49,20 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
 
   useEffect(() => {
     if (!hasTarget) return;
-    let live = true;
-    client.solve(inputs.item, inputs.target, inputs.assumptions, inputs.inventory).then(
+    // A newer input cancels this plan, so stale plans never hold up the current one.
+    const controller = new AbortController();
+    client.solve(inputs.item, inputs.target, inputs.assumptions, inputs.inventory, {}, controller.signal).then(
       (result) => {
-        if (live) setPlan({ inputs, status: { kind: 'ready', result } });
+        if (!controller.signal.aborted) setPlan({ inputs, status: { kind: 'ready', result } });
       },
       (error: unknown) => {
-        if (live) setPlan({ inputs, status: { kind: 'error', message: errorMessage(error) } });
+        if (!controller.signal.aborted) setPlan({ inputs, status: { kind: 'error', message: errorMessage(error) } });
       },
     );
-    return () => {
-      live = false;
-    };
+    return () => controller.abort();
   }, [client, inputs, hasTarget]);
 
-  const status: PlanStatus = !hasTarget ? { kind: 'noTarget' } : plan !== null && plan.inputs === inputs ? plan.status : { kind: 'solving' };
+  const status = planStatus(hasTarget, plan, inputs);
   const footer = footerView(index);
 
   return (

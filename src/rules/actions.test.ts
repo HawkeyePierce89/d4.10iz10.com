@@ -267,10 +267,8 @@ describe('safety, protected rows and ready rows', () => {
     const a = must(analyze(s, 'chaoticReroll', null, t));
     expect(a.safe).toBe(false);
     expect(a.protectedHits).toEqual([{ row: 0, chance: 1 / 3 }]);
-    expect(a.readyHits).toEqual([
-      { row: 0, chance: 1 / 3 },
-      { row: 1, chance: 1 / 3 },
-    ]);
+    // The protected GA row is reported once, as protected.
+    expect(a.readyHits).toEqual([{ row: 1, chance: 1 / 3 }]);
   });
 
   it('an action that avoids protected rows is safe but can still hit a ready row', () => {

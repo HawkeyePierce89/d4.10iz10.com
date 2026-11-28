@@ -64,7 +64,8 @@ export function resolveD4dataDir(env: Readonly<Record<string, string | undefined
 
 function isSameOrInside(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  // `..d4data` is a child named "..d4data", not a parent: only `..` itself or `../…` leaves `parent`.
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /**
@@ -189,7 +190,6 @@ export interface FetchDeps {
 export interface FetchOptions {
   targetDir: string;
   forbiddenRoots: readonly string[];
-  config?: FetchConfig;
   env?: Readonly<Record<string, string | undefined>>;
   deps?: Partial<FetchDeps>;
 }
@@ -208,7 +208,7 @@ export const nodeFetchDeps: FetchDeps = {
  * resolved directory. Idempotent: a re-run reuses the existing cache.
  */
 export function fetchD4data(options: FetchOptions): string {
-  const config = options.config ?? PINNED_FETCH_CONFIG;
+  const config = PINNED_FETCH_CONFIG;
   const deps: FetchDeps = { ...nodeFetchDeps, ...options.deps };
 
   // Check the path as given before touching the filesystem, then again after

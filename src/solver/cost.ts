@@ -15,10 +15,11 @@
 import { FAIL, type Materials, type Mdp, type MdpAction } from './mdp.ts';
 import { almostSureWinning, policyReachable, type WinningSet } from './winning.ts';
 
-const SELF_LOOP_ONLY = 1 - 1e-12;
+/** An action that repeats its state with at least this probability only repeats it. */
+export const SELF_LOOP_ONLY = 1 - 1e-12;
 const TOLERANCE = 1e-10;
 const TIE = 1e-9;
-const MAX_SWEEPS = 200_000;
+export const MAX_SWEEPS = 200_000;
 
 export class ConvergenceError extends Error {
   constructor(what: string) {
@@ -101,14 +102,23 @@ function sweepOrder(c: Compiled, goal: readonly boolean[]): number[] {
       for (let j = c.outStart[k] ?? 0; j < (c.outStart[k + 1] ?? 0); j++) preds[c.outTo[j] ?? 0]?.push(s);
     }
   }
-  const seen = goal.map((g) => g);
+  return backwardOrder(preds, goal);
+}
+
+/**
+ * The states that reach a seed through `preds` (predecessor lists), in
+ * breadth-first order from the seeds, seeds left out; `include` filters the
+ * states visited.
+ */
+export function backwardOrder(preds: readonly (readonly number[])[], seeds: readonly boolean[], include: (s: number) => boolean = () => true): number[] {
+  const seen = seeds.map((g) => g);
   const order: number[] = [];
-  let frontier = goal.flatMap((g, s) => (g ? [s] : []));
+  let frontier = seeds.flatMap((g, s) => (g ? [s] : []));
   while (frontier.length > 0) {
     const next: number[] = [];
     for (const t of frontier) {
       for (const s of preds[t] ?? []) {
-        if (seen[s] === true) continue;
+        if (seen[s] === true || !include(s)) continue;
         seen[s] = true;
         order.push(s);
         next.push(s);

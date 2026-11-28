@@ -9,6 +9,7 @@ import type { OperationId } from '../data/schema.ts';
 import { analyzeAction, type ActionAnalysis } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
+import { item } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, Target } from '../rules/types.ts';
 import { CASES, PRISM, type RegressionCase } from './regressionCases.ts';
 import { solve } from './solve.ts';
@@ -173,6 +174,20 @@ describe('regression 4: legendary pants', () => {
       // Strength stays on the item in every state the route can reach.
       expect(step.rows.some((row) => row.affix === 'Strength')).toBe(true);
     }
+  });
+
+  it('enchants a junk row into any member of the class the plan accepts, at the class-level cost', () => {
+    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']);
+    const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
+    const next = r.next;
+    expect(next?.action).toMatchObject({ kind: 'occultist', row: 3 });
+    expect(next?.anyOf).toEqual(['Dodge Chance', 'Maximum Life']);
+    // One outcome per member, and the same expected enchants as the route step.
+    expect(next?.analysis.outcomes.map((o) => o.affix).sort()).toEqual(['Dodge Chance', 'Maximum Life']);
+    expect(next?.analysis.outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1, 12);
+    expect(next?.analysis.expectedOperations).toBeCloseTo(r.steps[0]?.expectedOperations ?? 0, 12);
+    const step = r.steps[0]?.action;
+    expect(step?.kind === 'occultist' && step.into !== 'keep' ? step.into : null).toEqual({ affix: null, candidates: ['Dodge Chance', 'Maximum Life'] });
   });
 });
 

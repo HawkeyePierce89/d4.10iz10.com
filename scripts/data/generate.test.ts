@@ -90,10 +90,10 @@ describe('buildGameData on the fixture d4data', () => {
     expect(agg.sourceRecipes.length).toBe(4);
     expect(agg.sourceRecipes).toEqual([...agg.sourceRecipes].sort());
     expect(data.operations).toEqual([
-      { id: 'addAffix', name: 'Add Affix', prismOptional: true },
-      { id: 'removeAffix', name: 'Remove Affix', prismOptional: true },
-      { id: 'focusedReroll', name: 'Focused Reroll', prismOptional: false },
-      { id: 'chaoticReroll', name: 'Chaotic Reroll', prismOptional: true },
+      { id: 'addAffix', name: 'Add Affix' },
+      { id: 'removeAffix', name: 'Remove Affix' },
+      { id: 'focusedReroll', name: 'Focused Reroll' },
+      { id: 'chaoticReroll', name: 'Chaotic Reroll' },
     ]);
     expect(data.recipes.every((r) => r.prism === null || data.prisms.some((p) => p.id === r.prism))).toBe(true);
     expect(data.itemTypes).toEqual([

@@ -4,6 +4,8 @@ import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '
 import { checkItemState } from '../rules/state.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
+import { ExplorationCapError } from './explore.ts';
+import { CASES } from './regressionCases.ts';
 import { ESTIMATE_ASSUMPTIONS, prismShortfalls, smallestSets, solve, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
@@ -184,6 +186,60 @@ describe('verdict: safe if you farm a prism', () => {
   });
 });
 
+// Two missing prisms that each complete the route alone. The Occultist slot
+// is taken by a protected row, so only the Cube can change J.
+const FARM_TARGET = target('X+ga', 'T');
+const SAFE_FARM = {
+  // A strips J (then Add Affix until T comes); B rerolls J straight into T or Z: B is cheaper.
+  index: syntheticIndex(
+    ['A', 'B'],
+    [{ name: 'X' }, { name: 'J', prisms: ['A', 'B'] }, { name: 'T', prisms: ['B'] }, { name: 'Z', prisms: ['A', 'B'] }, { name: 'Y', category: 1 }],
+    [recipe('removeAffix', 'A'), recipe('focusedReroll', 'B'), recipe('addAffix', null)],
+  ),
+  state: item(THING, ['X+ga', 'J', 'Y+ench+prot']),
+};
+const RISKY_FARM = {
+  // No safe route: both removals can hit X. A picks among three rows, B among two: A is likelier to succeed.
+  index: syntheticIndex(
+    ['A', 'B', 'C'],
+    [{ name: 'X', prisms: ['A', 'B'] }, { name: 'J', prisms: ['A', 'B'] }, { name: 'K', prisms: ['A'] }, { name: 'T', prisms: ['C'] }, { name: 'Y', category: 1 }],
+    [recipe('removeAffix', 'A'), recipe('removeAffix', 'B'), recipe('addAffix', 'C')],
+  ),
+  state: item(THING, ['X+ga', 'J', 'K', 'Y+ench+prot']),
+};
+
+describe('ranking of the prism sets to farm', () => {
+  const only = (index: typeof SAFE_FARM.index, s: ItemState, prism: string): SolveResult =>
+    run(s, FARM_TARGET, { A: 0, B: 0, [prism]: 1 }, {}, { index, checkDependence: false });
+
+  it('recommends the cheapest safe set and lists the others after it', () => {
+    const { index, state: s } = SAFE_FARM;
+    const a = only(index, s, 'A');
+    const b = only(index, s, 'B');
+    expect([a.verdict, b.verdict]).toEqual(['safe', 'safe']);
+    expect(b.materials?.operations).toBeLessThan(a.materials?.operations ?? 0);
+    const r = run(s, FARM_TARGET, { A: 0, B: 0 }, {}, { index, checkDependence: false });
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(r.prismsToFarm).toEqual(['B']);
+    expect(r.farmOptions).toEqual([['B'], ['A']]);
+    expect(r.materials?.operations).toBeCloseTo(b.materials?.operations ?? 0, 9);
+  });
+
+  it('recommends the risky set with the best chance of success', () => {
+    const { index, state: s } = RISKY_FARM;
+    const a = only(index, s, 'A');
+    const b = only(index, s, 'B');
+    expect([a.verdict, b.verdict]).toEqual(['risky', 'risky']);
+    expect(a.successChance).toBeCloseTo(2 / 3, 9);
+    expect(b.successChance).toBeCloseTo(1 / 2, 9);
+    const r = run(s, FARM_TARGET, { A: 0, B: 0, C: 1 }, {}, { index, checkDependence: false });
+    expect(r.verdict).toBe('risky');
+    expect(r.prismsToFarm).toEqual(['A']);
+    expect(r.farmOptions).toEqual([['A'], ['B']]);
+    expect(r.successChance).toBeCloseTo(2 / 3, 9);
+  });
+});
+
 describe('verdict: risky', () => {
   it('ranks the routes by chance of loss and expands each with the rows it can hit', () => {
     const r = run(TWO_GA, TWO_GA_TARGET);
@@ -284,6 +340,16 @@ describe('dependence on assumptions', () => {
   it('detects a chaoticDestination dependence', () => {
     const r = run(cases[1]?.[1] as ItemState, cases[1]?.[2] as Target, NO_PRISMS);
     expect(r.dependsOn).toContain('chaoticDestination');
+  });
+
+  it('keeps the result and marks the rule as a dependence when the alternative re-solve fails', () => {
+    // At this cap the main solve fits, but `families: false` explores more states and hits the cap.
+    const c = CASES.axe;
+    const cap = 29;
+    expect(() => run(c.state, c.target, c.inventory, { families: false }, { checkDependence: false, cap })).toThrow(ExplorationCapError);
+    const r = run(c.state, c.target, c.inventory, {}, { cap });
+    expect(r.verdict).toBe(run(c.state, c.target, c.inventory, {}, { checkDependence: false }).verdict);
+    expect(r.dependsOn).toContain('families');
   });
 
   it('skips the check on request', () => {

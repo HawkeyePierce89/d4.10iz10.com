@@ -31,8 +31,6 @@ export interface OperationData {
   id: OperationId;
   /** English name as the client shows it, e.g. "Focused Reroll". */
   name: string;
-  /** Whether the operation also exists without a prism. */
-  prismOptional: boolean;
 }
 
 export interface RecipeData {

@@ -108,7 +108,7 @@ describe('buildIndex', () => {
       { id: 'P1', name: 'One', sourceRecipes: ['R1'] },
       { id: 'P2', name: 'Two', sourceRecipes: ['R2'] },
     ],
-    operations: [{ id: 'addAffix', name: 'Add Affix', prismOptional: true }],
+    operations: [{ id: 'addAffix', name: 'Add Affix' }],
     recipes: [{ id: 'R1', operation: 'addAffix', prism: 'P1', minQuality: 0, maxQuality: 5 }],
     itemTypes: [
       { id: 'A', name: 'Type A' },

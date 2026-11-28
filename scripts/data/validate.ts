@@ -89,6 +89,12 @@ export function validateGameData(input: ValidationInput, expected: ValidationExp
   }
   for (const t of data.itemTypes) if (t.name.trim() === '') problems.push(`item type ${t.id} has no name`);
   for (const p of data.prisms) if (p.name.trim() === '') problems.push(`prism ${p.id} has no name`);
+  // JSON writes Infinity as null, and a null bound silently disables the recipe at runtime.
+  for (const r of data.recipes) {
+    if (!Number.isFinite(r.minQuality) || !Number.isFinite(r.maxQuality)) {
+      problems.push(`recipe ${r.id} has a non-finite quality bound (${r.minQuality}..${r.maxQuality})`);
+    }
+  }
 
   // Regression names: present, and exactly as written.
   for (const name of expected.requiredNames) {

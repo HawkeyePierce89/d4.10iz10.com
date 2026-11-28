@@ -151,7 +151,7 @@ function outcomeText(item: ItemState, target: Target, analysis: ActionAnalysis, 
   const row = outcome.sourceRow === null ? '' : itemRowText(item, target, outcome.sourceRow);
   if (action.kind === 'occultist') {
     const keep = item.rows[action.row]?.affix === action.affix;
-    return keep ? STRINGS.outcome.kept(row) : STRINGS.outcome.enchanted(row, action.affix);
+    return keep ? STRINGS.outcome.kept(row) : STRINGS.outcome.enchanted(row, outcome.affix ?? action.affix);
   }
   if (action.operation === 'addAffix') return STRINGS.outcome.added(outcome.affix ?? '?');
   if (outcome.affix === null) return STRINGS.outcome.removed(row);
@@ -178,9 +178,8 @@ export function outcomeViews(item: ItemState, target: Target, analysis: ActionAn
 
 export function actionView(index: GameIndex, item: ItemState, target: Target, next: NextStep): ActionView {
   const { action, analysis } = next;
-  const rowChance = new Map<number, number>();
-  for (const o of analysis.outcomes) if (o.sourceRow !== null) rowChance.set(o.sourceRow, (rowChance.get(o.sourceRow) ?? 0) + o.probability);
-  const touches = analysis.sourceRows.map((r) => `${itemRowText(item, target, r)}: ${formatChance(rowChance.get(r) ?? 0)}`);
+  // The same chance the protected and ready warnings carry, so the two lists agree under every assumption.
+  const touches = analysis.sourceRows.map((r) => `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`);
   const hitLine = (h: { row: number; chance: number }): string => `${itemRowText(item, target, h.row)}: ${formatChance(h.chance)}`;
 
   let title: string;
@@ -193,7 +192,11 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
     const row = itemRowText(item, target, action.row);
     keep = item.rows[action.row]?.affix === action.affix;
     title = STRINGS.next.occultist;
-    detail = keep ? STRINGS.next.occultistKeep(row) : STRINGS.next.occultistInto(row, action.affix);
+    detail = keep
+      ? STRINGS.next.occultistKeep(row)
+      : next.anyOf !== undefined
+        ? STRINGS.next.occultistIntoAny(row, quoted(next.anyOf))
+        : STRINGS.next.occultistInto(row, action.affix);
   }
   const safety = analysis.safe ? [keep ? STRINGS.next.safeKeep : STRINGS.next.safe] : [STRINGS.next.unsafe, ...analysis.protectedHits.map(hitLine)];
   return {
@@ -265,15 +268,10 @@ export interface RouteView {
 
 export function routeView(index: GameIndex, route: RiskyRoute, rank: number): RouteView {
   const steps = route.steps.map((s) => stepView(index, s));
-  const action = route.next.action;
-  const title =
-    steps[0]?.text ??
-    (action.kind === 'cube'
-      ? `${STRINGS.next.cube}: ${operationName(index, action.operation)} — ${action.prism === null ? STRINGS.next.noPrism : prismName(index, action.prism)}`
-      : STRINGS.next.occultist);
   return {
     rank,
-    title,
+    // A route always has its first step: the start is never the goal.
+    title: steps[0]?.text ?? '',
     loss: `${STRINGS.routes.loss} ${formatChance(route.lossChance)}`,
     success: `${STRINGS.routes.success} ${formatChance(route.successChance)}`,
     steps,
@@ -368,6 +366,15 @@ export type PlanStatus =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; result: SolveResult };
 
+/**
+ * The status the page shows: the plan only when it was solved for exactly
+ * the current inputs, so a result for older inputs is never shown.
+ */
+export function planStatus<I>(hasTarget: boolean, plan: { inputs: I; status: PlanStatus } | null, inputs: I): PlanStatus {
+  if (!hasTarget) return { kind: 'noTarget' };
+  return plan !== null && plan.inputs === inputs ? plan.status : { kind: 'solving' };
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ExplorationCapError) return STRINGS.verdict.capError(error.cap);
   return `${STRINGS.verdict.error} ${error instanceof Error ? error.message : String(error)}`;
@@ -429,11 +436,17 @@ export function prismCountsView(index: GameIndex, inventory: InventoryInput): Pr
   });
 }
 
-/** A count input's text as the inventory stores it: blank (or not a number) is null. */
+/**
+ * A count input's text as the inventory stores it. Only blank is null (the
+ * prism counts as available); a number is clamped to a whole count of zero or
+ * more, and any other text is 0, so a bad entry never makes a prism the
+ * player lacks available.
+ */
 export function parseCountInput(text: string): number | null {
   const trimmed = text.trim();
-  if (trimmed === '' || !/^\d+$/.test(trimmed)) return null;
-  return Number(trimmed);
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
 }
 
 // --- Footer -----------------------------------------------------------------
@@ -441,11 +454,10 @@ export function parseCountInput(text: string): number | null {
 export interface FooterView {
   build: string;
   commit: string;
-  commitShort: string;
   repo: string;
 }
 
 export function footerView(index: GameIndex): FooterView {
   const { build, commit, repo } = index.data.d4data;
-  return { build, commit, commitShort: commit.slice(0, 12), repo };
+  return { build, commit, repo };
 }

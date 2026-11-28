@@ -31,6 +31,9 @@ export interface SolveError {
 
 export type SolveResponse = { id: number; ok: true; result: SolveResult } | { id: number; ok: false; error: SolveError };
 
+/** What the worker sends: `ready` once it has loaded, then one response per request. */
+export type WorkerMessage = SolveResponse | { ready: true };
+
 export type SolveFn = typeof solve;
 
 /** Run one request; errors become an error response instead of escaping. */

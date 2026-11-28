@@ -116,6 +116,42 @@ describe('risky routes', () => {
     expect(routes[1]?.operations).toBeCloseTo(0.5, 12);
   });
 
+  it('puts a route whose first step can hit a ready row after an equally safe one that cannot, even when cheaper', () => {
+    const m = mdp(
+      [false, true],
+      [[act([[FAIL, 0.5], [1, 0.5]], { hitsReady: true, operations: 1 }), act([[FAIL, 0.5], [1, 0.5]], { operations: 3 })], []],
+    );
+    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
+    const routes = riskyRouteValues(g, planRisky(g));
+    expect(routes.map((r) => [r.first, r.hitsReady])).toEqual([
+      [1, false],
+      [0, true],
+    ]);
+  });
+
+  it('repeats the first action whenever the route comes back to the start', () => {
+    // a0: 0.9 goal, 0.1 fail (the policy's). a1: 0.5 to state 2, 0.5 fail.
+    // State 2: 0.5 goal, 0.5 back to the start, where a1 is taken again.
+    const m = mdp(
+      [false, true, false],
+      [[act([[1, 0.9], [FAIL, 0.1]]), act([[2, 0.5], [FAIL, 0.5]])], [], [act([[1, 0.5], [0, 0.5]])]],
+    );
+    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
+    const plan = planRisky(g);
+    expect(plan.policy[0]).toBe(0);
+    const second = riskyRouteValues(g, plan).find((r) => r.first === 1);
+    // x = 0.5 (0.5 + 0.5 x): success 1/3; E = 1 + 0.5 (1 + 0.5 E): 2 operations.
+    expect(second?.successChance).toBeCloseTo(1 / 3, 9);
+    expect(second?.operations).toBeCloseTo(2, 9);
+  });
+
+  it('leaves out a first action whose repetition never ends the route', () => {
+    // a1 leads to state 2, which only leads back to the start.
+    const m = mdp([false, true, false], [[act([[1, 0.9], [FAIL, 0.1]]), act([[2, 1]])], [], [act([[0, 1]])]]);
+    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
+    expect(riskyRouteValues(g, planRisky(g)).map((r) => r.first)).toEqual([0]);
+  });
+
   it('on a real item: the best route is optimal and every route follows a plan that ends', () => {
     // Two GA target rows and two rows to change on a Legendary Axe: no safe route.
     const state = item('Axe', ['Strength+ga', 'Life On Hit+ga', 'Fire Damage Multiplier', 'Life on Kill']);

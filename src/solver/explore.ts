@@ -38,10 +38,6 @@ export interface ExploredGraph extends Mdp {
   analyses: readonly (readonly AbstractActionAnalysis[])[];
 }
 
-export interface ExploreOptions {
-  cap?: number;
-}
-
 /**
  * Tie-break among equally cheap actions: removals first, so they happen
  * while the item is not yet Legendary, then additions, which touch no
@@ -77,8 +73,7 @@ function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], held: Re
   };
 }
 
-export function explore(actx: AbstractContext, start: AbstractState, options: ExploreOptions = {}): ExploredGraph {
-  const cap = options.cap ?? DEFAULT_STATE_CAP;
+export function explore(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP): ExploredGraph {
   const states: AbstractState[] = [];
   const keys: string[] = [];
   const ids = new Map<string, number>();

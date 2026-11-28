@@ -19,7 +19,8 @@
 //
 // The possibility assumptions (`families`, `chaoticDestination`) are
 // re-solved with their alternative value; when the verdict or the next step
-// changes, the result depends on them.
+// changes, or the re-solve fails (hits the state cap, say), the result
+// depends on them.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import type { RulesContext } from '../rules/actions.ts';
@@ -106,10 +107,6 @@ interface Core {
   actx: AbstractContext;
   state: ItemState;
   inventory: PrismInventory;
-  full: ExploredGraph;
-  available: readonly string[];
-  missing: readonly string[];
-  withPrisms(prisms: readonly string[]): ExploredGraph;
 }
 
 function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
@@ -120,14 +117,15 @@ function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
   const ctx = { state: core.state, step: next };
   const use = evaluatePolicy(g, policy, g.start);
   const materials = toExpectedMaterials(use.operations, use.prisms, use.materials);
+  const all = policySteps(g, policy, ctx);
   return {
     ...emptyResult('safe'),
     next,
     steps: expandRoute(g, policy, { next: ctx }),
-    policySteps: policySteps(g, policy, ctx),
+    policySteps: all,
     materials,
     successChance: 1,
-    readyRowWarnings: readyRowWarnings(g, policy, ctx),
+    readyRowWarnings: readyRowWarnings(all),
     prismShortfalls: prismShortfalls(core.inventory, materials),
   };
 }
@@ -159,14 +157,15 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
   const best = ranked[0];
   if (best === undefined) return null;
   const { route } = best;
+  const all = policySteps(g, plan.policy, { state: core.state, step: route.next }, best.first);
   return {
     ...emptyResult('risky'),
     next: route.next,
     steps: route.steps,
-    policySteps: policySteps(g, plan.policy, { state: core.state, step: route.next }, best.first),
+    policySteps: all,
     materials: route.materials,
     successChance: route.successChance,
-    readyRowWarnings: readyRowWarnings(g, plan.policy, { state: core.state, step: route.next }, best.first),
+    readyRowWarnings: readyRowWarnings(all),
     prismShortfalls: prismShortfalls(core.inventory, route.materials),
     routes: ranked.map((r) => r.route),
   };
@@ -186,13 +185,13 @@ function solveCore(index: GameIndex, state: ItemState, target: Target, assumptio
   const actx = buildContext(rules, state, target, all);
   const start = toAbstract(actx, state);
   if (start === null) throw new Error('the current item does not match its own context');
-  const full = explore(actx, start, cap === undefined ? {} : { cap });
+  const full = explore(actx, start, cap);
   const withPrisms = (prisms: readonly string[]): ExploredGraph => {
     if (prisms.length === all.length) return full;
     const set = new Set(prisms);
     return restrictGraph(full, (a) => a.prism === null || set.has(a.prism));
   };
-  const core: Core = { actx, state, inventory, full, available, missing, withPrisms };
+  const core: Core = { actx, state, inventory };
 
   const atHand = withPrisms(available);
   const safeAtHand = planSafe(atHand);
@@ -258,7 +257,16 @@ export function solve(state: ItemState, target: Target, assumptions: Assumptions
     for (const id of POSSIBILITY_ASSUMPTIONS) {
       const alternative = alternativeValue(id, assumptions[id]);
       if (alternative === undefined) continue;
-      const other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options.cap);
+      let other: SolveResult;
+      try {
+        other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options.cap);
+      } catch {
+        // The alternative can explore more states than the main solve (and hit
+        // the cap). The main result stands; independence is not shown, so the
+        // result is marked as depending on the rule.
+        dependsOn.push(id);
+        continue;
+      }
       if (other.verdict !== result.verdict || !sameNext(other.next, result.next)) dependsOn.push(id);
     }
   }

@@ -16,7 +16,7 @@ function valid(): ValidationInput {
     schemaVersion: 1,
     d4data: { repo: 'r', commit: 'c', build: 'b' },
     prisms: [{ id: 'P', name: 'Prism', sourceRecipes: ['R'] }],
-    operations: [{ id: 'addAffix', name: 'Add Affix', prismOptional: true }],
+    operations: [{ id: 'addAffix', name: 'Add Affix' }],
     recipes: [{ id: 'R', operation: 'addAffix', prism: 'P', minQuality: 0, maxQuality: 5 }],
     itemTypes: [{ id: 'Helm', name: 'Helm' }],
     affixes: [
@@ -92,6 +92,12 @@ describe('validateGameData', () => {
       'item type Helm has no name',
       'prism P has no name',
     ]);
+  });
+
+  it('rejects a recipe with a non-finite quality bound, which JSON would write as null', () => {
+    const input = valid();
+    input.data.recipes[0]!.maxQuality = Number.POSITIVE_INFINITY;
+    expect(validateGameData(input, EXPECT)).toEqual(['recipe R has a non-finite quality bound (0..Infinity)']);
   });
 
   it('reports every problem in one ValidationError', () => {

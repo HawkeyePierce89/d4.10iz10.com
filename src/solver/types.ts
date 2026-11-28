@@ -76,10 +76,17 @@ export interface RouteStep {
   expectedOperations: number;
 }
 
-/** The recommended next action on the concrete item, with every outcome the rules layer enumerates. */
+/**
+ * The recommended next action on the concrete item, with every outcome the
+ * rules layer enumerates. An Occultist enchant into a class of
+ * interchangeable affixes takes any member the offer shows: `action` names
+ * one of them, `anyOf` lists them all (two or more), and the analysis has
+ * one outcome per member and the class-level expected enchants.
+ */
 export interface NextStep {
   action: Action;
   analysis: ActionAnalysis;
+  anyOf?: readonly string[];
 }
 
 /** A step of the recommended route whose source set holds a ready row. */

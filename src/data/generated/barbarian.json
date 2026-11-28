@@ -70,23 +70,19 @@
   "operations": [
     {
       "id": "addAffix",
-      "name": "Add Affix",
-      "prismOptional": true
+      "name": "Add Affix"
     },
     {
       "id": "removeAffix",
-      "name": "Remove Affix",
-      "prismOptional": true
+      "name": "Remove Affix"
     },
     {
       "id": "focusedReroll",
-      "name": "Focused Reroll",
-      "prismOptional": false
+      "name": "Focused Reroll"
     },
     {
       "id": "chaoticReroll",
-      "name": "Chaotic Reroll",
-      "prismOptional": true
+      "name": "Chaotic Reroll"
     }
   ],
   "recipes": [

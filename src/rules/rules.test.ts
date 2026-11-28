@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue, normalizeAssumptions } from './assumptions.ts';
-import { classifyRow, classifyRows, protectedRows, readyRows } from './classify.ts';
+import { classifyRow, classifyRows } from './classify.ts';
 import { checkItemState, enchantedRow, makeRow, stateKey } from './state.ts';
 import { checkTarget, isGoalMet } from './target.ts';
 import { item, row, target } from './testUtil.ts';
@@ -56,8 +56,8 @@ describe('prism inventory', () => {
 describe('row classification', () => {
   const t = target('Strength+ga', 'Maximum Life', 'Armor+ga');
 
-  it('a GA row of a target affix is protected and ready', () => {
-    expect(classifyRow(row('Strength+ga'), t)).toEqual({ protected: true, protectionReasons: ['gaTarget'], ready: true, inTarget: true });
+  it('a GA row of a target affix is protected, and so not reported as ready', () => {
+    expect(classifyRow(row('Strength+ga'), t)).toEqual({ protected: true, protectionReasons: ['gaTarget'], ready: false, inTarget: true });
   });
 
   it('a non-GA target row is ready when the target does not need GA, and not protected', () => {
@@ -78,9 +78,10 @@ describe('row classification', () => {
 
   it('lists the protected and ready rows of a state', () => {
     const s = item('Boots', ['Strength+ga', 'Maximum Life', 'Armor', 'Movement Speed+prot']);
-    expect(classifyRows(s, t)).toHaveLength(4);
-    expect(protectedRows(s, t)).toEqual([0, 3]);
-    expect(readyRows(s, t)).toEqual([0, 1]);
+    const classes = classifyRows(s, t);
+    expect(classes).toHaveLength(4);
+    expect(classes.flatMap((c, i) => (c.protected ? [i] : []))).toEqual([0, 3]);
+    expect(classes.flatMap((c, i) => (c.ready ? [i] : []))).toEqual([1]);
   });
 });
 

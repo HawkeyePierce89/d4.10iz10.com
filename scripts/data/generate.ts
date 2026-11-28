@@ -10,7 +10,7 @@ import { D4DATA_COMMIT, D4DATA_REPO_URL } from './config.ts';
 import { extractAll, type AffixVariant, type ExtractOptions, type Extraction } from './extract/index.ts';
 import { DataFormatError } from './extract/json.ts';
 import { loadNameTables, resolveAll, type NameOutcome, type ResolvedName } from './extract/names.ts';
-import { loadName, OPERATIONS, PRISM_OPTIONAL } from './extract/prisms.ts';
+import { loadName, OPERATIONS } from './extract/prisms.ts';
 import { fetchPinnedD4data, PROJECT_ROOT } from './fetch.ts';
 import { assertValid, type ValidationExpectations, type ValidationInput } from './validate.ts';
 
@@ -61,7 +61,7 @@ export function assembleGameData(
       name: p.name,
       sourceRecipes: recipes.filter((r) => r.prismItem === p.id).map((r) => r.id),
     })),
-    operations: OPERATIONS.map((op) => ({ id: op, name: x.cube.operationNames[op], prismOptional: PRISM_OPTIONAL[op] })),
+    operations: OPERATIONS.map((op) => ({ id: op, name: x.cube.operationNames[op] })),
     recipes: recipes.map((r) => ({
       id: r.id,
       operation: r.operation,

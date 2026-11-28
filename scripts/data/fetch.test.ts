@@ -92,7 +92,7 @@ describe('assertTargetOutsideRepo', () => {
   });
 
   it('refuses the repository itself and anything inside it', () => {
-    for (const target of [REPO, `${REPO}/`, `${REPO}/cache/d4data`, `${MAIN}/d4data`, `${REPO}/x/../y`]) {
+    for (const target of [REPO, `${REPO}/`, `${REPO}/cache/d4data`, `${MAIN}/d4data`, `${REPO}/x/../y`, `${REPO}/..d4data`, `${REPO}/...`]) {
       expect(() => assertTargetOutsideRepo(target, ROOTS)).toThrow(/inside the repository/);
     }
   });

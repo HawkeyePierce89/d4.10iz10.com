@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
-import { analyzeAction, enumerateActions, offerChance, type ActionAnalysis } from '../rules/actions.ts';
+import { analyzeAction, enumerateActions, groupedOfferChance, offerChance, type Action, type ActionAnalysis } from '../rules/actions.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS } from '../rules/assumptions.ts';
 import { isGoalMet } from '../rules/target.ts';
 import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
@@ -10,16 +10,35 @@ import {
   actionKey,
   buildContext,
   enumerateAbstractActions,
-  groupedOfferChance,
   isAbstractGoal,
   stateKey,
   toAbstract,
-  toAbstractAction,
   toConcreteAction,
+  type AbstractAction,
   type AbstractContext,
+  type RowRef,
 } from './abstract.ts';
 
 const ALL_PRISMS = gameIndex.prisms.map((p) => p.id);
+
+/** The abstract action a concrete action carries out on a concrete state: the inverse of `toConcreteAction`, to check it. */
+function toAbstractAction(actx: AbstractContext, state: ItemState, action: Action): AbstractAction {
+  if (action.kind === 'cube') {
+    const recipe = actx.rules.index.data.recipes.find((r) => r.id === action.recipe);
+    if (recipe === undefined) throw new Error(`unknown recipe ${action.recipe}`);
+    return { kind: 'cube', recipe };
+  }
+  const row = state.rows[action.row];
+  if (row === undefined) throw new Error(`no row ${action.row}`);
+  const p = actx.protectedRows.findIndex((x) => x.row.affix === row.affix && x.row.ga === row.ga && x.row.manualProtect === row.manualProtect);
+  const token = actx.tokenOf.get(row.affix);
+  if (token === undefined) throw new Error(`affix ${row.affix} is not legal on ${actx.itemType}`);
+  const ref: RowRef = p >= 0 ? { kind: 'protected', index: p } : { kind: 'live', token, enchanted: row.enchanted };
+  if (action.affix === row.affix) return { kind: 'occultist', row: ref, into: 'keep' };
+  const into = actx.tokenOf.get(action.affix);
+  if (into === undefined) throw new Error(`affix ${action.affix} is not legal on ${actx.itemType}`);
+  return { kind: 'occultist', row: ref, into };
+}
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error('expected a value');
@@ -131,7 +150,6 @@ describe('junk classes and tokens', () => {
     const s = item('Boots', ['Strength+ga', 'Armor+prot', 'Maximum Life+ga']);
     const c = context(s, target('Strength+ga', 'Movement Speed'));
     expect(c.protectedRows.map((p) => p.row.affix)).toEqual(['Strength', 'Armor']);
-    expect(c.protectedRows.map((p) => p.ready)).toEqual([true, false]);
     expect(c.gaEntriesMet).toBe(true);
     expect(context(s, target('Movement Speed+ga')).gaEntriesMet).toBe(false);
   });

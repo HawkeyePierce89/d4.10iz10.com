@@ -12,7 +12,7 @@ function graphOf(state: ItemState, t: Target, cap?: number): ExploredGraph {
   const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
   const start = toAbstract(actx, state);
   if (start === null) throw new Error('no start');
-  return explore(actx, start, cap === undefined ? {} : { cap });
+  return explore(actx, start, cap);
 }
 
 describe('exploration', () => {

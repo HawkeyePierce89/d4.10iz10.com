@@ -75,6 +75,12 @@ export interface ActionAnalysis {
   safe: boolean;
   protectedHits: readonly RowHit[];
   readyHits: readonly RowHit[];
+  /**
+   * The reported chance of changing each source row: 1/n for a Cube recipe
+   * with n source rows (1 under the `worstCase` source-row assumption), 1
+   * for the Occultist. The same chance the hits carry.
+   */
+  sourceRowChance: number;
   /** Assumptions the outcome set or its probabilities rely on. */
   assumptions: readonly AssumptionId[];
   /**
@@ -155,32 +161,48 @@ export function cubeSourceRows(ctx: RulesContext, state: ItemState, prism: strin
 
 // --- Occultist offer --------------------------------------------------------
 
+const offerMemo = new Map<string, number>();
+
+/**
+ * Chance that at least one member of group `target` is among `k` options
+ * drawn by weight without replacement, where group j holds `counts[j]`
+ * members of weight `weights[j]` each.
+ */
+export function groupedOfferChance(counts: readonly number[], weights: readonly number[], target: number, k: number): number {
+  const totalMembers = counts.reduce((n, c) => n + c, 0);
+  if ((counts[target] ?? 0) <= 0 || k <= 0) return 0;
+  if (k >= totalMembers) return 1;
+  const key = `${k}|${target}|${counts.map((c, j) => `${c}:${weights[j] ?? 0}`).join(',')}`;
+  const memo = offerMemo.get(key);
+  if (memo !== undefined) return memo;
+  const left = [...counts];
+  const notDrawn = (total: number, draws: number): number => {
+    if (draws === 0) return 1;
+    if (total <= 0) return 0;
+    let p = 0;
+    for (let j = 0; j < left.length; j++) {
+      const c = left[j] ?? 0;
+      if (j === target || c <= 0) continue;
+      const w = weights[j] ?? 0;
+      left[j] = c - 1;
+      p += ((c * w) / total) * notDrawn(total - w, draws - 1);
+      left[j] = c;
+    }
+    return p;
+  };
+  const total = counts.reduce((n, c, j) => n + c * (weights[j] ?? 0), 0);
+  const chance = 1 - notDrawn(total, k);
+  if (offerMemo.size > 50_000) offerMemo.clear();
+  offerMemo.set(key, chance);
+  return chance;
+}
+
 /**
  * Chance that `target` is among `k` options drawn by weight without
  * replacement from `weights` (an index into the same list).
  */
 export function offerChance(weights: readonly number[], target: number, k: number): number {
-  const n = weights.length;
-  if (target < 0 || target >= n) return 0;
-  if (k >= n) return 1;
-  if (k <= 0) return 0;
-  const wt = weights[target] ?? 0;
-  const used = new Array<boolean>(n).fill(false);
-  // Chance the target is not drawn in the next `left` draws, given the drawn set.
-  const notDrawn = (total: number, left: number): number => {
-    if (left === 1) return 1 - wt / total;
-    let p = 0;
-    for (let j = 0; j < n; j++) {
-      if (j === target || used[j]) continue;
-      const w = weights[j] ?? 0;
-      used[j] = true;
-      p += (w / total) * notDrawn(total - w, left - 1);
-      used[j] = false;
-    }
-    return p;
-  };
-  const total = weights.reduce((s, w) => s + w, 0);
-  return 1 - notDrawn(total, k);
+  return groupedOfferChance(weights.map(() => 1), weights, target, k);
 }
 
 // --- Applying changes -------------------------------------------------------
@@ -277,6 +299,7 @@ function analyzeCube(ctx: RulesContext, state: ItemState, target: Target, recipe
     outcomes,
     safe: hits.protectedHits.length === 0,
     ...hits,
+    sourceRowChance: hitChance,
     assumptions: sortedAssumptions(used),
     expectedOperations: 1,
     prism: recipe.prism,
@@ -323,6 +346,7 @@ function analyzeOccultist(ctx: RulesContext, state: ItemState, target: Target, a
     outcomes: [{ probability: 1, sourceRow: action.row, affix: action.affix, state: next }],
     safe: hits.protectedHits.length === 0,
     ...hits,
+    sourceRowChance: 1,
     assumptions: sortedAssumptions(used),
     expectedOperations,
     prism: null,

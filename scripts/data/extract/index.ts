@@ -70,7 +70,6 @@ export interface Extraction extends VariantCollection {
 }
 
 export interface ExtractOptions {
-  classIndex?: number;
   itemTypeIds?: readonly string[];
   /** Prism table the derived prisms must equal; defaults to the ticket's. */
   expectedPrisms?: ReadonlyMap<string, AffixFilter>;
@@ -78,7 +77,7 @@ export interface ExtractOptions {
 
 /** Runs the whole extraction against a d4data checkout root. */
 export function extractAll(d4dataRoot: string, options: ExtractOptions = {}): Extraction {
-  const classIndex = options.classIndex ?? BARBARIAN_CLASS_INDEX;
+  const classIndex = BARBARIAN_CLASS_INDEX;
   const itemTypeIds = options.itemTypeIds ?? BARBARIAN_ITEM_TYPE_IDS;
   const cube = extractCube(d4dataRoot, options.expectedPrisms ?? EXPECTED_PRISM_FILTERS);
   const itemTypes = loadItemTypes(d4dataRoot, itemTypeIds, classIndex);

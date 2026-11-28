@@ -52,7 +52,11 @@ export const ASSUMPTIONS: Registry = {
     default: 'uniform',
     choices: [
       { value: 'uniform', description: 'Every matching row is equally likely.' },
-      { value: 'worstCase', description: 'Any matching row may be hit every time; chances of hitting a row are reported as certain.' },
+      {
+        value: 'worstCase',
+        description:
+          'Any matching row may be hit every time: the reported chance of hitting a row is certain. Route odds and costs still treat the rows as equally likely.',
+      },
     ],
     affectsPossibility: false,
   },

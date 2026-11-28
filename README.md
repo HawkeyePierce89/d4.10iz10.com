@@ -8,15 +8,32 @@ The site looks for a route that is safe by what is possible, not by what is like
 
 - **Safe**: a route exists that never puts a needed row at risk.
 - **Safe if you farm**: a safe route exists, but it needs prisms you do not have. The verdict names the smallest set of missing prisms and lists the risky alternatives with the prisms at hand.
-- **Risky**: no safe route exists. The routes are ranked by the estimated chance of losing a needed row, then by cost.
+- **Risky**: no safe route exists. The routes are ranked by the estimated chance of losing a needed row, then routes whose first step cannot hit a ready row come first, then by cost. When even a risky route needs prisms you lack, the risky verdict names the prisms to farm.
 - **Impossible**: the target cannot be reached from this item, with the reasons. For example, an affix is not legal on the item type, a required GA is not already on the item, or there are too many affixes.
 - **Done**: the item already meets the target.
 
-The interface is in Russian. Game names (affixes, prisms, recipes, item types) are shown in English, exactly as the game client shows them. The session is saved in `localStorage` under a key that includes the data version. The page makes no network requests at runtime: the game data is bundled into the JavaScript.
+### Protected and ready rows
+
+- A row is **protected** when it is a GA row of a target affix (a GA cannot be recreated) or when you mark it by hand. A safe route never changes a protected row.
+- A row is **ready** when it is not protected and already meets its target entry. A safe route avoids steps that can hit a ready row when it can. When it cannot, the step carries a warning with the estimated chance of hitting the row. A protected row is reported as protected only, never also as ready.
+
+### How the route is chosen
+
+Among safe routes, the planner first avoids steps that can hit a ready row. It then minimises the expected number of crafting operations (each Cube craft or Occultist enchant counts as one), then the expected number of prisms used. Remaining ties prefer removals, then additions, rerolls and the Occultist. An item with nothing to keep (no protected and no ready row) is first stripped with Remove Affix without a prism.
+
+When the Occultist step may land on any of several interchangeable affixes the route does not care about, the next action says "any of" and lists them. The outcome picker offers each of them, and the expected number of enchants counts an offer of any of them.
+
+### Interface and session
+
+The interface is in Russian. Affix, prism, recipe and operation names are shown in English, exactly as the game client shows them. Item types are shown with a Russian label and the English name in brackets.
+
+The session is saved in `localStorage` under a key that includes the data version. A session saved for another data version is discarded on load. The reset button clears the item, the target and the settings. The footer shows the game build and the d4data commit the data came from.
+
+The page makes no network requests at runtime: the game data is bundled into the JavaScript.
 
 ## Running, testing and building
 
-Requires Node 24 or newer. The pipeline scripts are `.ts` files that Node runs directly through native type stripping; developed on Node 26.
+Requires Node 24.2 or newer (`scripts/data/fetch.ts` uses `import.meta.main`). The pipeline scripts are `.ts` files that Node runs directly through native type stripping; developed on Node 26.
 
 ```sh
 npm install
@@ -25,14 +42,15 @@ npm test               # all tests (Vitest, node environment)
 npm run test:coverage  # tests with coverage; 80% threshold on src/rules, src/solver, scripts/data
 npm run typecheck      # strict TypeScript check (tsc -b); this is the project's lint step
 npm run build          # typecheck, vite build, then the offline check of dist/
+npm run check:dist     # rerun the offline check on an existing dist/ (from the repo root)
 npm run preview        # serve dist/ locally
 ```
 
 `npm run build` writes a self-contained `dist/` with relative asset paths (`base: './'`), so the site can be served from any static host or sub-path. The last build step, `scripts/check-dist.ts`, fails the build if `dist/` holds any of these:
 
-- an absolute `http(s)` asset reference
-- a `fetch`, `XMLHttpRequest` or `WebSocket` call
-- a data file loaded at runtime instead of bundled
+- an absolute `http(s)`, protocol-relative (`//…`) or root-absolute (`/…`) asset reference
+- a `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` or `navigator.sendBeacon` call
+- a data file loaded at runtime instead of bundled, or game data missing from the JavaScript bundle
 
 ## Code layout
 
@@ -107,7 +125,7 @@ The game data does not settle these rules. Each one is a named, switchable assum
 
 - **`families`**: two affixes of the same affix family (`gbidAffixFamily`) cannot be on one item. Default: on. This is an interpretation of a data field and has not been checked in game. It changes what is possible.
 - **`chaoticDestination`**: which affixes a Chaotic Reroll can produce. Default: `data`, meaning any affix legal on the item type, as the recipe data says. The alternative, `differentCategory`, allows only affixes of a different category than the replaced one. It changes what is possible.
-- **`sourceRowProbability`**: how the Cube picks the source row among the matching rows. Default: `uniform`. The alternative, `worstCase`, treats any matching row as hit every time. It changes only the numbers.
+- **`sourceRowProbability`**: how the Cube picks the source row among the matching rows. Default: `uniform`. The alternative, `worstCase`, treats any matching row as hit every time. It changes only the shown chance of hitting a row (in the touched-row list and the protected and ready warnings); route odds, loss chances and costs still treat the matching rows as equally likely.
 - **`weights`**: how likely each affix in a pool is to roll. Default: `nWeight`, proportional to the affix weight in the data. The alternative is `uniform`. It changes only the numbers.
 - **`occultistOffer`**: how many random options one Occultist enchant shows, besides keeping the current affix. Default: 2, drawn by weight from the legal affixes. Settings 1 and 3 are also available. It changes only the expected number of enchants.
 
@@ -128,7 +146,7 @@ Dependence on assumptions is reported in each result:
 
 The solver reads prism counts only as available or not. A prism is available when its count is greater than zero or left blank.
 
-It first solves with the available prisms. If that gives no safe route but solving with all prisms does, the verdict is "safe if you farm". It names the smallest set of missing prisms, singles first and then pairs.
+It first solves with the available prisms. If that gives no safe route but solving with all prisms does, the verdict is "safe if you farm". The missing prisms are tried by set size: singles first, then pairs, and so on. Among the smallest sets that work, the one with the fewest expected operations (then prisms) is recommended, and the other sets of that size are listed. When no safe route exists even with every prism, the same search runs for risky routes, ranked by chance of success.
 
 The over-consumption warning does not block anything. It appears when you have entered a count for a prism and the recommended route is estimated to use more of that prism than the count. The warning shows both numbers: the estimated expected use and the count you entered. The verdict stays safe and the route does not change.
 
@@ -148,7 +166,9 @@ Solve time of each ticket regression case, measured in Node (`src/solver/perf.te
 | 6 rare boots, three unwanted affixes | safe | 1757 ms (544 ms) |
 | 7 two skill ranks | impossible | 1195 ms (0 ms) |
 
-Several cases take far longer than the 100 ms a main-thread call can run without freezing the page. The page therefore plans through `createSolverClient` (`src/solver/client.ts`), which runs `solve` in a module Web Worker (`src/solver/solve.worker.ts`). Where no Worker is available (Node, tests), or if the worker fails to load, the same async interface runs `solve` on the calling thread. Exploration stops at 100,000 abstract states and reports an error instead of hanging.
+Timings depend on the machine; the table is one run on the development machine.
+
+Several cases take far longer than the 100 ms a main-thread call can run without freezing the page. The page therefore plans through `createSolverClient` (`src/solver/client.ts`), which runs `solve` in a module Web Worker (`src/solver/solve.worker.ts`). Where no Worker is available (Node, tests), or if the worker fails to load, the same async interface runs `solve` on the calling thread. When an input changes while a plan is running, the stale plan is cancelled: the busy worker is replaced, so plans never queue up. A worker that fails after it loaded (out of memory, say) reports an error and is replaced; it does not move the plan to the page's thread. Exploration stops at 100,000 abstract states and reports an error instead of hanging. When the extra dependence solve hits that limit but the main solve did not, the result is kept and marked as depending on that assumption.
 
 ## Licence and credits
 

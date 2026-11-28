@@ -17,7 +17,7 @@
 // The action model below mirrors src/rules/actions.ts on abstract states.
 
 import type { RecipeData } from '../data/schema.ts';
-import { occultistCandidates, recipeAccepts, type Action, type RulesContext } from '../rules/actions.ts';
+import { groupedOfferChance, occultistCandidates, recipeAccepts, type Action, type RulesContext } from '../rules/actions.ts';
 import { classifyRows } from '../rules/classify.ts';
 import { MAX_ROWS, type ItemState, type Row, type Target } from '../rules/types.ts';
 
@@ -39,11 +39,11 @@ export interface Token {
   ready: boolean;
 }
 
+/** A protected row; it is never ready (classify.ts keeps the two apart). */
 export interface ProtectedRow {
   /** The row as it was entered. */
   row: Row;
   token: number;
-  ready: boolean;
 }
 
 export interface AbstractContext {
@@ -192,7 +192,7 @@ export function buildContext(rules: RulesContext, state: ItemState, target: Targ
     if (c?.protected !== true) return;
     const token = tokenOf.get(row.affix);
     if (token === undefined) throw new Error(`affix ${row.affix} is not legal on ${itemType}`);
-    protectedRows.push({ row, token, ready: c.ready });
+    protectedRows.push({ row, token });
   });
 
   const available = new Set(prisms);
@@ -218,10 +218,6 @@ export function stateKey(s: AbstractState): string {
   return `${s.legendary ? 'L' : 'n'}${s.protectedSlot ?? ''}|${s.enchanted ?? ''}|${s.live.join('.')}`;
 }
 
-export function rowCount(actx: AbstractContext, s: AbstractState): number {
-  return actx.protectedRows.length + s.live.length + (s.enchanted === null ? 0 : 1);
-}
-
 /** The rows of a state: protected rows first, then the enchanted live row, then the other live rows. */
 export function abstractRows(actx: AbstractContext, s: AbstractState): AbstractRow[] {
   const rows: AbstractRow[] = actx.protectedRows.map((p, index) => ({
@@ -229,7 +225,7 @@ export function abstractRows(actx: AbstractContext, s: AbstractState): AbstractR
     token: p.token,
     enchanted: s.protectedSlot === index,
     protected: true,
-    ready: p.ready,
+    ready: false,
   }));
   if (s.enchanted !== null) {
     rows.push({ ref: { kind: 'live', token: s.enchanted, enchanted: true }, token: s.enchanted, enchanted: true, protected: false, ready: tokenReady(actx, s.enchanted) });
@@ -338,42 +334,6 @@ export function abstractPool(actx: AbstractContext, rows: readonly AbstractRow[]
 }
 
 // --- Occultist offer --------------------------------------------------------
-
-const offerMemo = new Map<string, number>();
-
-/**
- * Chance that at least one member of group `target` is among `k` options
- * drawn by weight without replacement, where group j holds `counts[j]`
- * members of weight `weights[j]` each.
- */
-export function groupedOfferChance(counts: readonly number[], weights: readonly number[], target: number, k: number): number {
-  const totalMembers = counts.reduce((n, c) => n + c, 0);
-  if ((counts[target] ?? 0) <= 0 || k <= 0) return 0;
-  if (k >= totalMembers) return 1;
-  const key = `${k}|${target}|${counts.map((c, j) => `${c}:${weights[j] ?? 0}`).join(',')}`;
-  const memo = offerMemo.get(key);
-  if (memo !== undefined) return memo;
-  const left = [...counts];
-  const notDrawn = (total: number, draws: number): number => {
-    if (draws === 0) return 1;
-    if (total <= 0) return 0;
-    let p = 0;
-    for (let j = 0; j < left.length; j++) {
-      const c = left[j] ?? 0;
-      if (j === target || c <= 0) continue;
-      const w = weights[j] ?? 0;
-      left[j] = c - 1;
-      p += ((c * w) / total) * notDrawn(total - w, draws - 1);
-      left[j] = c;
-    }
-    return p;
-  };
-  const total = counts.reduce((n, c, j) => n + c * (weights[j] ?? 0), 0);
-  const chance = 1 - notDrawn(total, k);
-  if (offerMemo.size > 50_000) offerMemo.clear();
-  offerMemo.set(key, chance);
-  return chance;
-}
 
 /** Tokens an Occultist enchant of a row can offer, besides keeping the current affix. */
 export function abstractOccultistCandidates(actx: AbstractContext, rows: readonly AbstractRow[], row: number): AbstractPoolEntry[] {
@@ -580,24 +540,5 @@ export function toConcreteAction(actx: AbstractContext, state: ItemState, action
     .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))[0];
   if (pick === undefined) throw new Error(`no concrete affix for token ${action.into} on row ${row}`);
   return { kind: 'occultist', row, affix: pick.name };
-}
-
-/** The abstract action a concrete action carries out on a concrete state. */
-export function toAbstractAction(actx: AbstractContext, state: ItemState, action: Action): AbstractAction {
-  if (action.kind === 'cube') {
-    const recipe = actx.rules.index.data.recipes.find((r) => r.id === action.recipe);
-    if (recipe === undefined) throw new Error(`unknown recipe ${action.recipe}`);
-    return { kind: 'cube', recipe };
-  }
-  const row = state.rows[action.row];
-  if (row === undefined) throw new Error(`no row ${action.row}`);
-  const p = actx.protectedRows.findIndex((x) => sameRow(x.row, row));
-  const token = actx.tokenOf.get(row.affix);
-  if (token === undefined) throw new Error(`affix ${row.affix} is not legal on ${actx.itemType}`);
-  const ref: RowRef = p >= 0 ? { kind: 'protected', index: p } : { kind: 'live', token, enchanted: row.enchanted };
-  if (action.affix === row.affix) return { kind: 'occultist', row: ref, into: 'keep' };
-  const into = actx.tokenOf.get(action.affix);
-  if (into === undefined) throw new Error(`affix ${action.affix} is not legal on ${actx.itemType}`);
-  return { kind: 'occultist', row: ref, into };
 }
 

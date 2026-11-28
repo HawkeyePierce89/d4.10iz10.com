@@ -111,6 +111,7 @@ export const STRINGS = {
     noPrism: 'без призмы',
     occultist: 'Оккультист',
     occultistInto: (row: string, affix: string) => `зачаровать ${row} в «${affix}»`,
+    occultistIntoAny: (row: string, affixes: string) => `зачаровать ${row} в любое из свойств: ${affixes}`,
     occultistKeep: (row: string) => `сохранить ${row} (строка закрепится)`,
     occultistAnyOf: (row: string, count: number) => `зачаровать ${row} в одно из ${count} свойств`,
     enchantsExpected: 'Ожидаемое число зачарований',
@@ -207,7 +208,7 @@ export const ASSUMPTION_TEXT: Readonly<Record<AssumptionId, AssumptionText>> = {
   sourceRowProbability: {
     label: 'Выбор строки в кубе',
     description: 'Как куб выбирает строку среди подходящих.',
-    choices: { uniform: 'Все подходящие строки равновероятны', worstCase: 'Худший случай: задеть можно любую подходящую строку, шанс задеть считается полным' },
+    choices: { uniform: 'Все подходящие строки равновероятны', worstCase: 'Худший случай: задеть можно любую подходящую строку, шанс задеть строку показывается полным (шансы и стоимость маршрутов считаются как при равновероятном выборе)' },
   },
   weights: {
     label: 'Веса свойств',
