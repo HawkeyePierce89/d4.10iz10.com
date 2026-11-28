@@ -6,12 +6,14 @@
 // The checkout is untrusted data: it is only ever parsed as JSON. Hooks,
 // submodules, symlinks and non-HTTPS transports are disabled, git is kept
 // from discovering any enclosing repository, and the target directory may
-// not overlap the project repository.
+// not overlap the project repository. An existing directory is reused only
+// when it carries this tool's cache marker in its git config; any other
+// repository or non-empty directory is refused, never overwritten.
 //
 // Run directly: `node scripts/data/fetch.ts`.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +54,9 @@ export const GIT_SAFETY_CONFIG: readonly string[] = [
 ];
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+/** Local git config key that marks a directory as this tool's d4data cache. */
+export const CACHE_MARKER_KEY = 'd4cubeplanner.managed';
 
 /** `$D4DATA_DIR` (with `~/` expanded) or the default cache directory, as an absolute path. */
 export function resolveD4dataDir(env: Readonly<Record<string, string | undefined>>, home: string): string {
@@ -134,6 +139,7 @@ export function buildGitSteps(
   assertTargetOutsideRepo(targetDir, forbiddenRoots);
   return [
     { label: 'init', args: gitArgs(targetDir, ['init', '--quiet', '--template=']) },
+    { label: 'mark cache', args: gitArgs(targetDir, ['config', '--local', CACHE_MARKER_KEY, 'true']) },
     hasRemote
       ? { label: 'remote set-url', args: gitArgs(targetDir, ['remote', 'set-url', 'origin', config.repoUrl]) }
       : { label: 'remote add', args: gitArgs(targetDir, ['remote', 'add', 'origin', config.repoUrl]) },
@@ -183,6 +189,8 @@ export interface FetchDeps {
   /** Resolves symlinks of an existing path. */
   realpath: (p: string) => string;
   exists: (p: string) => boolean;
+  /** True when the existing directory has no entries. */
+  isEmptyDir: (dir: string) => boolean;
   readText: (p: string) => string;
   log: (message: string) => void;
 }
@@ -199,9 +207,20 @@ export const nodeFetchDeps: FetchDeps = {
   ensureDir: (dir) => mkdirSync(dir, { recursive: true }),
   realpath: (p) => realpathSync(p),
   exists: (p) => existsSync(p),
+  isEmptyDir: (dir) => readdirSync(dir).length === 0,
   readText: (p) => readFileSync(p, 'utf8'),
   log: (message) => process.stderr.write(`[d4data] ${message}\n`),
 };
+
+/** True when the repository in `targetDir` carries the cache marker. */
+function isManagedCache(deps: FetchDeps, targetDir: string, env: Record<string, string>): boolean {
+  try {
+    return deps.runGit(gitArgs(targetDir, ['config', '--local', '--get', CACHE_MARKER_KEY]), env).trim() === 'true';
+  } catch {
+    // `git config --get` exits non-zero when the key is missing.
+    return false;
+  }
+}
 
 /**
  * Fetches (or refreshes) the pinned checkout in `targetDir` and returns the
@@ -223,8 +242,18 @@ export function fetchD4data(options: FetchOptions): string {
   const hasGitDir = deps.exists(path.join(targetDir, '.git'));
   let hasRemote = false;
   if (hasGitDir) {
+    // The steps below reset `origin` and force a checkout, which would discard
+    // the work tree of an unrelated repository: reuse only our own cache.
+    if (!isManagedCache(deps, targetDir, env)) {
+      throw new Error(
+        `Refusing d4data directory ${targetDir}: it holds a git repository without the ${CACHE_MARKER_KEY} marker, ` +
+          `so it was not created by this script. Point D4DATA_DIR at a new or empty directory.`,
+      );
+    }
     const remotes = deps.runGit(gitArgs(targetDir, ['remote']), env);
     hasRemote = remotes.split('\n').some((line) => line.trim() === 'origin');
+  } else if (!deps.isEmptyDir(targetDir)) {
+    throw new Error(`Refusing d4data directory ${targetDir}: it is not empty and is not a d4data cache. Point D4DATA_DIR at a new or empty directory.`);
   }
 
   const steps = buildGitSteps(config, targetDir, forbiddenRoots, hasRemote);

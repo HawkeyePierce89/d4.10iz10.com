@@ -17,10 +17,14 @@
 // expected consumption never changes the verdict or the route; it only adds
 // a non-blocking shortfall warning.
 //
+// The graph is explored with the prisms at hand first; the graph with every
+// prism is explored only when that is not safe, so prisms the player lacks
+// cannot push a safe solve over the state cap.
+//
 // The possibility assumptions (`families`, `chaoticDestination`) are
 // re-solved with their alternative value; when the verdict or the next step
-// changes, or the re-solve fails (hits the state cap, say), the result
-// depends on them.
+// changes, or the re-solve hits the state cap, the result depends on them.
+// Any other error of the re-solve is a bug and propagates.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import type { RulesContext } from '../rules/actions.ts';
@@ -30,7 +34,7 @@ import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { buildContext, toAbstract, type AbstractContext } from './abstract.ts';
 import { evaluatePolicy, planSafe, type SafePlan } from './cost.ts';
-import { explore, restrictGraph, type ExploredGraph } from './explore.ts';
+import { ExplorationCapError, explore, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
 import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
 import type { ExpectedMaterials, NextStep, PrismShortfall, RiskyRoute, SolveReason, SolveResult } from './types.ts';
@@ -185,17 +189,19 @@ function solveCore(index: GameIndex, state: ItemState, target: Target, assumptio
   const actx = buildContext(rules, state, target, all);
   const start = toAbstract(actx, state);
   if (start === null) throw new Error('the current item does not match its own context');
-  const full = explore(actx, start, cap);
-  const withPrisms = (prisms: readonly string[]): ExploredGraph => {
-    if (prisms.length === all.length) return full;
+  const usable = (prisms: readonly string[]) => {
     const set = new Set(prisms);
-    return restrictGraph(full, (a) => a.prism === null || set.has(a.prism));
+    return (a: { prism: string | null }) => a.prism === null || set.has(a.prism);
   };
   const core: Core = { actx, state, inventory };
 
-  const atHand = withPrisms(available);
+  const atHand = explore(actx, start, cap, missing.length === 0 ? undefined : usable(available));
   const safeAtHand = planSafe(atHand);
   if (safeAtHand.win.win[atHand.start] === true) return safeResult(core, atHand, safeAtHand);
+
+  // Not safe with the prisms at hand: the farming analysis needs every prism.
+  const full = missing.length === 0 ? atHand : explore(actx, start, cap);
+  const withPrisms = (prisms: readonly string[]): ExploredGraph => (prisms.length === all.length ? full : restrictGraph(full, usable(prisms)));
 
   const riskyAtHand = planRisky(atHand);
   if (missing.length > 0 && planSafe(full).win.win[full.start] === true) {
@@ -260,10 +266,11 @@ export function solve(state: ItemState, target: Target, assumptions: Assumptions
       let other: SolveResult;
       try {
         other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options.cap);
-      } catch {
+      } catch (error) {
         // The alternative can explore more states than the main solve (and hit
         // the cap). The main result stands; independence is not shown, so the
-        // result is marked as depending on the rule.
+        // result is marked as depending on the rule. Anything else is a bug.
+        if (!(error instanceof ExplorationCapError)) throw error;
         dependsOn.push(id);
         continue;
       }

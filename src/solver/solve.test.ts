@@ -186,6 +186,26 @@ describe('verdict: safe if you farm a prism', () => {
   });
 });
 
+describe('exploration with the prisms at hand first', () => {
+  // A alone strips J and adds T or J, which is safe in 4 states. The missing
+  // B rerolls J into the B-only K and L, which only the full graph explores.
+  const index = syntheticIndex(
+    ['A', 'B'],
+    [{ name: 'X' }, { name: 'J', prisms: ['A', 'B'] }, { name: 'T', prisms: ['A'] }, { name: 'K', prisms: ['B'] }, { name: 'L', prisms: ['B'], category: 2 }, { name: 'Y', category: 1 }],
+    [recipe('removeAffix', 'A'), recipe('addAffix', 'A'), recipe('chaoticReroll', 'B')],
+  );
+  const state = item(THING, ['X+ga', 'J', 'Y+ench+prot']);
+  const t = target('X+ga', 'T');
+
+  it('finds a safe route under a cap that the graph with every prism exceeds', () => {
+    const cap = 4;
+    expect(() => run(state, t, {}, {}, { index, cap, checkDependence: false })).toThrow(ExplorationCapError);
+    const r = run(state, t, { B: 0 }, {}, { index, cap });
+    expect(r.verdict).toBe('safe');
+    expect(routeOf(r)).toEqual(routeOf(run(state, t, { B: 0 }, {}, { index })));
+  });
+});
+
 // Two missing prisms that each complete the route alone. The Occultist slot
 // is taken by a protected row, so only the Cube can change J.
 const FARM_TARGET = target('X+ga', 'T');

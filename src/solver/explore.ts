@@ -1,7 +1,8 @@
 // Forward exploration of the abstract state graph from the current state.
 //
 // Every legal action is expanded, safe or not, so the same graph serves the
-// safe fixpoint and the risky search. Outcomes that change a protected row
+// safe fixpoint and the risky search. An optional filter (the prisms at hand,
+// say) drops actions before their outcomes are explored. Outcomes that change a protected row
 // go to FAIL. Goal states are absorbing and are not expanded. The number of
 // states is capped; hitting the cap throws, it never drops states silently.
 
@@ -73,7 +74,17 @@ function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], held: Re
   };
 }
 
-export function explore(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP): ExploredGraph {
+/**
+ * Explores from `start`. With `keep`, only the kept actions are expanded: the
+ * result equals `restrictGraph` of the unfiltered graph with the same filter,
+ * without visiting the states only the dropped actions reach.
+ */
+export function explore(
+  actx: AbstractContext,
+  start: AbstractState,
+  cap: number = DEFAULT_STATE_CAP,
+  keep?: (a: AbstractActionAnalysis) => boolean,
+): ExploredGraph {
   const states: AbstractState[] = [];
   const keys: string[] = [];
   const ids = new Map<string, number>();
@@ -106,6 +117,7 @@ export function explore(actx: AbstractContext, start: AbstractState, cap: number
     if (s !== undefined && goal[id] !== true) {
       const nothingToKeep = abstractRows(actx, s).every((r) => !r.protected && !r.ready);
       for (const a of enumerateAbstractActions(actx, s)) {
+        if (keep !== undefined && !keep(a)) continue;
         const byTarget = new Map<number, number>();
         for (const o of a.outcomes) {
           const to = o.next === null ? FAIL : intern(o.next);

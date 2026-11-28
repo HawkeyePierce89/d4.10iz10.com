@@ -3,7 +3,7 @@ import { gameIndex } from '../data/gameData.ts';
 import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
 import type { ItemState, Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
-import { ExplorationCapError, explore, type ExploredGraph } from './explore.ts';
+import { ExplorationCapError, explore, restrictGraph, type ExploredGraph } from './explore.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL } from './mdp.ts';
 
 const ALL_PRISMS = gameIndex.prisms.map((p) => p.id);
@@ -37,6 +37,20 @@ describe('exploration', () => {
     }
     const full = graphOf(axe, goal);
     expect(graphOf(axe, goal, full.states.length).states.length).toBe(full.states.length);
+  });
+
+  it('expands only the kept actions, exactly as restricting the full graph', () => {
+    const state = item('Axe', ['Strength+ga', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
+    const actx = buildContext(ctxWith(), state, goal, ALL_PRISMS);
+    const start = toAbstract(actx, state);
+    if (start === null) throw new Error('no start');
+    const keep = (a: { prism: string | null }): boolean => a.prism === null;
+    const filtered = explore(actx, start, undefined, keep);
+    const restricted = restrictGraph(explore(actx, start), keep);
+    expect(filtered.keys).toEqual(restricted.keys);
+    expect(filtered.goal).toEqual(restricted.goal);
+    expect(filtered.actions).toEqual(restricted.actions);
+    expect(filtered.analyses.flat().every(keep)).toBe(true);
   });
 
   it('does not expand goal states', () => {

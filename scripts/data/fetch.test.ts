@@ -12,6 +12,7 @@ import {
 import {
   assertTargetOutsideRepo,
   buildGitSteps,
+  CACHE_MARKER_KEY,
   fetchD4data,
   fetchPinnedD4data,
   gitEnv,
@@ -109,10 +110,11 @@ describe('assertTargetOutsideRepo', () => {
 });
 
 describe('buildGitSteps', () => {
-  it('runs init, remote add, fetch, sparse-checkout, checkout in order', () => {
-    expect(stepsFor().map((s) => s.label)).toEqual(['init', 'remote add', 'fetch', 'sparse-checkout', 'checkout']);
+  it('runs init, mark cache, remote add, fetch, sparse-checkout, checkout in order', () => {
+    expect(stepsFor().map((s) => s.label)).toEqual(['init', 'mark cache', 'remote add', 'fetch', 'sparse-checkout', 'checkout']);
     expect(stepsFor(CACHE, true).map((s) => s.label)).toEqual([
       'init',
+      'mark cache',
       'remote set-url',
       'fetch',
       'sparse-checkout',
@@ -144,7 +146,8 @@ describe('buildGitSteps', () => {
     expect(sub.at(-1)).toBe(D4DATA_COMMIT);
     expect(sub).toContain('--no-recurse-submodules');
 
-    const remote = subcommand(stepsFor()[1]!.args);
+    expect(subcommand(stepsFor()[1]!.args)).toEqual(['config', '--local', CACHE_MARKER_KEY, 'true']);
+    const remote = subcommand(stepsFor()[2]!.args);
     expect(remote).toEqual(['remote', 'add', 'origin', D4DATA_REPO_URL]);
   });
 
@@ -217,6 +220,9 @@ interface FakeRepo {
 
 function fakeRepo(opts: {
   hasGitDir?: boolean;
+  /** Value of the cache marker in an existing repository; `null` when it is missing. Defaults to `true`. */
+  marker?: string | null;
+  emptyDir?: boolean;
   remotes?: string;
   head?: string;
   build?: string;
@@ -230,6 +236,11 @@ function fakeRepo(opts: {
       const sub = subcommand(args);
       calls.push(sub);
       if (sub[0] === 'remote' && sub.length === 1) return opts.remotes ?? '';
+      if (sub[0] === 'config' && sub[2] === '--get') {
+        const marker = opts.marker === undefined ? 'true' : opts.marker;
+        if (marker === null) throw new Error('git config exited with 1');
+        return `${marker}\n`;
+      }
       if (sub[0] === 'rev-parse' && sub[1] === '--show-toplevel') return `${opts.topLevel ?? CACHE}\n`;
       if (sub[0] === 'rev-parse' && sub[1] === 'HEAD') return `${opts.head ?? D4DATA_COMMIT}\n`;
       return '';
@@ -237,6 +248,7 @@ function fakeRepo(opts: {
     ensureDir: (dir) => ensured.push(dir),
     realpath: opts.realpath ?? ((p) => p),
     exists: (p) => (p === path.join(CACHE, '.git') ? (opts.hasGitDir ?? false) : true),
+    isEmptyDir: () => opts.emptyDir ?? true,
     readText: () => `${opts.build ?? D4DATA_EXPECTED_BUILD}\n`,
     log: () => {},
   };
@@ -251,6 +263,7 @@ describe('fetchD4data', () => {
     expect(repo.calls.map((c) => c.slice(0, 2).join(' '))).toEqual([
       'init --quiet',
       'rev-parse --show-toplevel',
+      `config --local`,
       'remote add',
       'fetch --depth',
       'sparse-checkout set',
@@ -263,7 +276,8 @@ describe('fetchD4data', () => {
     const repo = fakeRepo({ hasGitDir: true, remotes: 'origin\n' });
     fetchD4data({ targetDir: CACHE, forbiddenRoots: ROOTS, env: {}, deps: repo.deps });
     const subs = repo.calls.map((c) => c.slice(0, 2).join(' '));
-    expect(subs[0]).toBe('remote');
+    expect(repo.calls[0]).toEqual(['config', '--local', '--get', CACHE_MARKER_KEY]);
+    expect(subs[1]).toBe('remote');
     expect(subs).toContain('remote set-url');
     expect(subs).not.toContain('remote add');
   });
@@ -272,6 +286,22 @@ describe('fetchD4data', () => {
     const repo = fakeRepo({ hasGitDir: true, remotes: 'upstream\n' });
     fetchD4data({ targetDir: CACHE, forbiddenRoots: ROOTS, env: {}, deps: repo.deps });
     expect(repo.calls.map((c) => c.slice(0, 2).join(' '))).toContain('remote add');
+  });
+
+  it('refuses an existing repository without the cache marker before changing it', () => {
+    for (const marker of [null, 'false']) {
+      const repo = fakeRepo({ hasGitDir: true, remotes: 'origin\n', marker });
+      expect(() => fetchD4data({ targetDir: CACHE, forbiddenRoots: ROOTS, env: {}, deps: repo.deps })).toThrow(
+        /without the d4cubeplanner\.managed marker/,
+      );
+      expect(repo.calls).toEqual([['config', '--local', '--get', CACHE_MARKER_KEY]]);
+    }
+  });
+
+  it('refuses a non-empty directory that is not a cache before running git', () => {
+    const repo = fakeRepo({ emptyDir: false });
+    expect(() => fetchD4data({ targetDir: CACHE, forbiddenRoots: ROOTS, env: {}, deps: repo.deps })).toThrow(/not empty/);
+    expect(repo.calls).toEqual([]);
   });
 
   it('fails when HEAD is not the pinned SHA', () => {
@@ -336,6 +366,8 @@ describe('nodeFetchDeps', () => {
       nodeFetchDeps.ensureDir(nested);
       expect(nodeFetchDeps.exists(nested)).toBe(true);
       expect(nodeFetchDeps.exists(path.join(dir, 'missing'))).toBe(false);
+      expect(nodeFetchDeps.isEmptyDir(nested)).toBe(true);
+      expect(nodeFetchDeps.isEmptyDir(dir)).toBe(false);
       writeFileSync(path.join(nested, 'buildVersion.txt'), '3.2.4.74043\n');
       expect(nodeFetchDeps.readText(path.join(nested, 'buildVersion.txt'))).toBe('3.2.4.74043\n');
       expect(path.isAbsolute(nodeFetchDeps.realpath(nested))).toBe(true);
