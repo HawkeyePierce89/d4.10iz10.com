@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { gameIndex } from '../data/gameData.ts';
+import { ctxWith, item, target } from '../rules/testUtil.ts';
+import type { ItemState, Target } from '../rules/types.ts';
+import { buildContext, toAbstract } from './abstract.ts';
+import { evaluatePolicy, lexicographicSsp, planSafe } from './cost.ts';
+import { explore } from './explore.ts';
+import { FAIL } from './mdp.ts';
+import { act, mdp } from './testMdp.ts';
+import { policyReachable, policyReachesGoalSurely } from './winning.ts';
+
+const ALL_PRISMS = gameIndex.prisms.map((p) => p.id);
+
+describe('lexicographic stochastic shortest path', () => {
+  it('folds a self-loop into the expected cost', () => {
+    const m = mdp([false, true], [[act([[0, 0.9], [1, 0.1]])], []]);
+    const r = lexicographicSsp(m, [[0], []]);
+    expect(r.operations[0]).toBeCloseTo(10, 9);
+    expect(r.policy).toEqual([0, -1]);
+    expect(r.operations[1]).toBe(0);
+  });
+
+  it('minimises operations first', () => {
+    // a: one operation, one prism; b: two operations, no prism.
+    const m = mdp([false, true, false], [[act([[1, 1]], { prisms: 1, materials: { cube: 1, p1: 1 } }), act([[2, 1]])], [], [act([[1, 1]])]]);
+    const r = lexicographicSsp(m, [[0, 1], [], [0]]);
+    expect(r.policy[0]).toBe(0);
+    expect(r.operations[0]).toBe(1);
+    expect(r.prisms[0]).toBe(1);
+  });
+
+  it('breaks ties on operations by prisms', () => {
+    const m = mdp([false, true], [[act([[1, 1]], { prisms: 1, materials: { cube: 1, p1: 1 } }), act([[1, 1]])], []]);
+    const r = lexicographicSsp(m, [[0, 1], []]);
+    expect(r.policy[0]).toBe(1);
+    expect(r.prisms[0]).toBe(0);
+  });
+
+  it('handles cycles between states', () => {
+    // 0 -> goal with 0.5, else 1; 1 -> 0 with certainty.
+    const m = mdp([false, false, true], [[act([[2, 0.5], [1, 0.5]])], [act([[0, 1]])], []]);
+    const r = lexicographicSsp(m, [[0], [0], []]);
+    // V0 = 1 + 0.5 V1, V1 = 1 + V0  =>  V0 = 3, V1 = 4.
+    expect(r.operations[0]).toBeCloseTo(3, 8);
+    expect(r.operations[1]).toBeCloseTo(4, 8);
+  });
+
+  it('leaves states without allowed actions out of reach', () => {
+    const m = mdp([false, true, false], [[act([[1, 1]])], [], [act([[1, 1]])]]);
+    const r = lexicographicSsp(m, [[0], [], []]);
+    expect(r.policy[2]).toBe(-1);
+    expect(r.operations[2]).toBe(Infinity);
+  });
+
+  it('refuses to cost an action that can fail', () => {
+    const m = mdp([false, true], [[act([[1, 0.5], [FAIL, 0.5]])], []]);
+    expect(() => lexicographicSsp(m, [[0], []])).toThrow(/can fail/);
+  });
+});
+
+describe('policy evaluation', () => {
+  it('counts each material along the policy, including each prism kind', () => {
+    // 0: Cube craft with prism p1, success 0.5 (else self-loop) -> 1; 1: Occultist, 2.5 enchants -> goal.
+    const m = mdp(
+      [false, false, true],
+      [
+        [act([[0, 0.5], [1, 0.5]], { prisms: 1, materials: { cube: 1, p1: 1 } })],
+        [act([[2, 1]], { operations: 2.5, materials: { occultist: 2.5 } })],
+        [],
+      ],
+    );
+    const use = evaluatePolicy(m, [0, 0, -1], 0);
+    expect(use.operations).toBeCloseTo(4.5, 9);
+    expect(use.prisms).toBeCloseTo(2, 9);
+    expect(use.materials).toEqual({ cube: expect.closeTo(2, 9), occultist: expect.closeTo(2.5, 9), p1: expect.closeTo(2, 9) });
+  });
+
+  it('gives zero at the goal', () => {
+    const use = evaluatePolicy(mdp([true], [[]]), [-1], 0);
+    expect(use).toEqual({ operations: 0, prisms: 0, materials: {} });
+  });
+});
+
+describe('safe plan', () => {
+  it('prefers clean actions where a clean route exists and falls back to safe ones elsewhere', () => {
+    // 0: a hits a ready row (cheap), b is clean (dearer); 3: only a ready-row action.
+    const m = mdp(
+      [false, true, false, false],
+      [[act([[1, 1]], { hitsReady: true }), act([[2, 1]])], [], [act([[1, 1]])], [act([[1, 1]], { hitsReady: true })]],
+    );
+    const plan = planSafe(m);
+    expect(plan.clean.win).toEqual([true, true, true, false]);
+    expect(plan.win.win).toEqual([true, true, true, true]);
+    expect(plan.ssp.policy[0]).toBe(1);
+    expect(plan.ssp.policy[3]).toBe(0);
+    expect(plan.allowed[0]).toEqual([1]);
+  });
+
+  it('never uses an unsafe action', () => {
+    const m = mdp([false, true], [[act([[1, 1]], { safe: false })], []]);
+    const plan = planSafe(m);
+    expect(plan.win.win[0]).toBe(false);
+    expect(plan.ssp.policy[0]).toBe(-1);
+  });
+
+  it('plans nothing at the goal', () => {
+    const plan = planSafe(mdp([true], [[]]));
+    expect(plan.win.win).toEqual([true]);
+    expect(plan.ssp.policy).toEqual([-1]);
+  });
+});
+
+describe('computed policy on real items', () => {
+  const cases: [string, ItemState, Target][] = [
+    ['Axe with a GA Strength', item('Axe', ['Strength+ga', 'Life On Hit']), target('Strength+ga', 'Weapon Damage', 'Maximum Life')],
+    ['Boots with a GA Strength', item('Boots', ['Strength+ga', 'Maximum Life', 'Armor']), target('Strength+ga', 'Movement Speed', 'Maximum Life')],
+    ['full Legendary Axe', item('Axe', ['Strength+ga', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target('Strength+ga', 'Weapon Damage')],
+  ];
+
+  for (const [name, state, t] of cases) {
+    it(`is proper and safe for the ${name}`, () => {
+      const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
+      const start = toAbstract(actx, state);
+      if (start === null) throw new Error('no start');
+      const g = explore(actx, start);
+      const plan = planSafe(g);
+      expect(plan.win.win[g.start]).toBe(true);
+      const { policy } = plan.ssp;
+      expect(policyReachesGoalSurely(g, policy, g.start)).toBe(true);
+      for (const s of policyReachable(g, policy, g.start)) {
+        if (g.goal[s] === true) continue;
+        const a = g.actions[s]?.[policy[s] ?? -1];
+        expect(a?.safe).toBe(true);
+        if (plan.clean.win[s] === true) expect(a?.hitsReady).toBe(false);
+        expect(plan.win.win[s]).toBe(true);
+      }
+      const use = evaluatePolicy(g, policy, g.start);
+      expect(use.operations).toBeCloseTo(plan.ssp.operations[g.start] ?? NaN, 6);
+      expect(use.prisms).toBeCloseTo(plan.ssp.prisms[g.start] ?? NaN, 6);
+      const prismSum = Object.entries(use.materials)
+        .filter(([k]) => ALL_PRISMS.includes(k))
+        .reduce((n, [, v]) => n + v, 0);
+      expect(prismSum).toBeCloseTo(use.prisms, 6);
+      expect((use.materials.cube ?? 0) + (use.materials.occultist ?? 0)).toBeCloseTo(use.operations, 6);
+    });
+  }
+});

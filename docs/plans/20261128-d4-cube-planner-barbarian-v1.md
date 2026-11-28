@@ -296,14 +296,14 @@ The concrete version lives in `src/rules`; the solver mirrors it on abstract sta
 
 **Files:**
 - Create: `src/solver/abstract.ts`, `src/solver/explore.ts`, `src/solver/winning.ts`, `src/solver/cost.ts`, `src/solver/*.test.ts`
-- [ ] Write the abstract state and junk classes as described in the solver design, with mappings both ways: from a concrete state to its abstract state, and from an abstract action to a concrete action.
-- [ ] Explore forward from the current state with a state-count cap. Hitting the cap is reported as an error, never as silently dropped states.
-- [ ] Implement the almost-sure winning-set fixpoint for W and W_clean.
-- [ ] Implement the lexicographic stochastic shortest path search (operations, then prisms) and evaluate per-material expected counts, including each prism kind, under the chosen policy.
-- [ ] Test the possibility sets: for random concrete states, the possibility set of each abstract action equals that of the matching concrete actions.
-- [ ] Test the fixpoint on small synthetic MDPs: one with a trap, one with a self-loop and one already at the goal.
-- [ ] Test that the computed policy is proper (reaches the goal with certainty).
-- [ ] Run the project test suite; it must pass before task 7.
+- [x] Write the abstract state and junk classes as described in the solver design, with mappings both ways: from a concrete state to its abstract state, and from an abstract action to a concrete action.
+- [x] Explore forward from the current state with a state-count cap. Hitting the cap is reported as an error, never as silently dropped states.
+- [x] Implement the almost-sure winning-set fixpoint for W and W_clean.
+- [x] Implement the lexicographic stochastic shortest path search (operations, then prisms) and evaluate per-material expected counts, including each prism kind, under the chosen policy.
+- [x] Test the possibility sets: for random concrete states, the possibility set of each abstract action equals that of the matching concrete actions.
+- [x] Test the fixpoint on small synthetic MDPs: one with a trap, one with a self-loop and one already at the goal.
+- [x] Test that the computed policy is proper (reaches the goal with certainty).
+- [x] Run the project test suite; it must pass before task 7.
 
 ### Task 7: Risky mode, prism inventory, assumption dependence and verdict assembly
 
