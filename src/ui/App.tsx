@@ -10,7 +10,7 @@ import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
 import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer, runningRequest } from './planFlow.ts';
-import { errorMessage, type ReportOutcomeAction } from './viewModel.ts';
+import { errorMessage, PROGRESS_DETAIL_DELAY_MS, type ReportOutcomeAction } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -25,15 +25,23 @@ const ELAPSED_TICK_MS = 250;
 
 /**
  * Milliseconds since `key` (the running request) became current, updated
- * every `ELAPSED_TICK_MS`; 0 at the start of each request and while none runs.
+ * every `ELAPSED_TICK_MS` and once more at `PROGRESS_DETAIL_DELAY_MS`, so the
+ * progress detail and Cancel appear on time rather than at the next tick;
+ * 0 at the start of each request and while none runs.
  */
 function useElapsed(key: object | null): number {
   const [elapsed, setElapsed] = useState<{ key: object | null; ms: number }>({ key: null, ms: 0 });
   useEffect(() => {
     if (key === null) return;
     const start = performance.now();
-    const timer = setInterval(() => setElapsed({ key, ms: performance.now() - start }), ELAPSED_TICK_MS);
-    return () => clearInterval(timer);
+    const tick = (atLeast: number): void => setElapsed({ key, ms: Math.max(atLeast, performance.now() - start) });
+    // A timer may fire a fraction of a millisecond early by performance.now().
+    const detail = setTimeout(() => tick(PROGRESS_DETAIL_DELAY_MS), PROGRESS_DETAIL_DELAY_MS);
+    const timer = setInterval(() => tick(0), ELAPSED_TICK_MS);
+    return () => {
+      clearTimeout(detail);
+      clearInterval(timer);
+    };
   }, [key]);
   return key !== null && elapsed.key === key ? elapsed.ms : 0;
 }

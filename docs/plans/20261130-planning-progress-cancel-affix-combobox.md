@@ -180,7 +180,7 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - [x] `resultView` takes `dependenceCancelled`. It then shows the not-checked notice, with no depends list and no badge. It never reads an empty `dependsOn` as independence unless `dependenceChecked` is true.
 - [x] App:
   - feed `onProgress` from both request effects as `progress` events, sent only while the controller has not aborted;
-  - add a small elapsed timer keyed on the active request object, ticking every 250 ms and starting from 0 for each request;
+  - add a small elapsed timer keyed on the active request object, ticking every 250 ms, with one extra update at the 300 ms detail delay so the detail and Cancel are not held to the 500 ms tick, and starting from 0 for each request;
   - pass `onCancel`, `onRetry` and `onRetryDependence`, which send the flow events. App only runs requests and feeds events back.
 - [x] Markup:
   - the solving and dependence-running blocks have a polite live region (`role="status"`) holding only the short text or the stage name and alternative, so a stage change is announced;
