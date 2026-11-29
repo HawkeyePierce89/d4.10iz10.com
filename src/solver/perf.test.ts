@@ -1,5 +1,7 @@
 // The performance test: the main result of every regression case and probe
-// (the dependence check off), timed in Node and held to the plan's targets,
+// (the dependence check off), timed in Node on the page's path (reporting
+// progress to a no-op sink behind the worker's throttle) and held to the
+// plan's targets,
 // and `followPlan`, which runs on the page's main thread, along seeded walks
 // of every case and probe with a followable verdict. The deferred
 // dependence check is timed for every case and probe and logged only.
@@ -25,6 +27,8 @@ import { isGoalMet } from '../rules/target.ts';
 import { makeRng } from '../test/prng.ts';
 import { followPlan, type FollowedPlan } from './follow.ts';
 import { ALL_CASES, ALL_PROBES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
+import { throttleSink } from './progress.ts';
+import { defaultClock } from './protocol.ts';
 import { checkDependence, profileSolve, SOLVE_PHASES, type PhaseTimes } from './solve.ts';
 import { drawOutcome } from './testFollow.ts';
 import type { SolveResult } from './types.ts';
@@ -75,7 +79,9 @@ function measure(c: RegressionCase): Figure {
   let best: Figure | null = null;
   for (let run = 0; run < RUNS; run++) {
     const t0 = performance.now();
-    const { result, phases } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
+    // As in the worker: the reports go through the throttle (one sink per request).
+    const progress = throttleSink(() => {}, defaultClock);
+    const { result, phases } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress });
     const ms = performance.now() - t0;
     mainResults.set(c.name, result);
     if (best === null || ms < best.ms) best = { verdict: result.verdict, ms, phases };

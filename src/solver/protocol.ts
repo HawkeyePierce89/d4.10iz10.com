@@ -5,9 +5,13 @@
 // `dependence` runs the dependence check against a main result the page
 // already has, so the page can show that result first. Every response
 // carries `elapsedMs`, the compute time measured where the request ran.
+// While a request runs, the worker may also post progress messages for it:
+// plain `{ id, progress }` snapshots, the first at once and then at most one
+// every `PROGRESS_INTERVAL_MS`.
 
 import type { AssumptionId, Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { ExplorationCapError } from './explore.ts';
+import { throttleSink, type ProgressSink, type SolveProgress } from './progress.ts';
 import { checkDependence, solve, type DependenceMain } from './solve.ts';
 import type { SolveResult } from './types.ts';
 
@@ -47,8 +51,14 @@ export type SolveResponse =
   | { id: number; ok: true; kind: 'dependence'; dependsOn: AssumptionId[]; elapsedMs: number }
   | { id: number; ok: false; error: SolveError; elapsedMs: number };
 
-/** What the worker sends: `ready` once it has loaded, then one response per request. */
-export type WorkerMessage = SolveResponse | { ready: true };
+/** A progress report of the request `id` while it runs; plain data. */
+export interface ProgressMessage {
+  id: number;
+  progress: SolveProgress;
+}
+
+/** What the worker sends: `ready` once it has loaded, then per request its progress reports and one response. */
+export type WorkerMessage = SolveResponse | ProgressMessage | { ready: true };
 
 /** The solver functions a request runs; replaceable in tests. */
 export interface SolverFns {
@@ -72,23 +82,38 @@ function errorOf(e: unknown): SolveError {
 /** What a request computes. */
 export type RequestValue = { kind: 'solve'; result: SolveResult } | { kind: 'dependence'; dependsOn: AssumptionId[] };
 
-/** Run one request on the calling thread; errors propagate. */
-export function runRequest(request: SolveRequest, fns: Partial<SolverFns> = {}): RequestValue {
+/**
+ * Run one request on the calling thread; errors propagate. `progress`, when
+ * given, receives the solver's progress reports as they come (unthrottled).
+ */
+export function runRequest(request: SolveRequest, fns: Partial<SolverFns> = {}, progress?: ProgressSink): RequestValue {
   const { solve: solveFn, checkDependence: checkFn } = { ...DEFAULT_FNS, ...fns };
   const { state, target, assumptions, inventory, options } = request;
+  const sink = progress === undefined ? {} : { progress };
   if (request.kind === 'dependence') {
     const main = request.main;
     const { checkDependence: _check, ...rest } = options;
-    return { kind: 'dependence', dependsOn: checkFn(state, target, assumptions, inventory, main, rest) };
+    return { kind: 'dependence', dependsOn: checkFn(state, target, assumptions, inventory, main, { ...rest, ...sink }) };
   }
-  return { kind: 'solve', result: solveFn(state, target, assumptions, inventory, options) };
+  return { kind: 'solve', result: solveFn(state, target, assumptions, inventory, { ...options, ...sink }) };
 }
 
-/** Run one request; errors become an error response instead of escaping. */
-export function handleSolveRequest(request: SolveRequest, fns: Partial<SolverFns> = {}, clock: Clock = defaultClock): SolveResponse {
+/**
+ * Run one request; errors become an error response instead of escaping.
+ * With `onProgress`, the request's progress reports are passed on as
+ * progress messages tagged with its id, throttled on `clock`: the first at
+ * once, then at most one every `PROGRESS_INTERVAL_MS`.
+ */
+export function handleSolveRequest(
+  request: SolveRequest,
+  fns: Partial<SolverFns> = {},
+  clock: Clock = defaultClock,
+  onProgress?: (message: ProgressMessage) => void,
+): SolveResponse {
   const started = clock();
+  const progress = onProgress === undefined ? undefined : throttleSink((p) => onProgress({ id: request.id, progress: p }), clock);
   try {
-    const value = runRequest(request, fns);
+    const value = runRequest(request, fns, progress);
     return { id: request.id, ok: true, ...value, elapsedMs: clock() - started };
   } catch (e) {
     return { id: request.id, ok: false, error: errorOf(e), elapsedMs: clock() - started };

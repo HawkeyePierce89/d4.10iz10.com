@@ -113,23 +113,23 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - Modify: `src/solver/protocol.ts`, `src/solver/solve.worker.ts`, `src/solver/client.ts`
 - Modify: `src/solver/client.test.ts`, `src/solver/exactness.split.test.ts`, `src/solver/perf.test.ts`
 
-- [ ] In `protocol.ts`, add `ProgressMessage = { id: number; progress: SolveProgress }` to `WorkerMessage`. `handleSolveRequest(request, fns, clock, onProgress?)` builds the throttled reporter on `clock` and passes it to `runRequest`, then into `solve` or `checkDependence` options. Progress messages carry only plain data.
-- [ ] The worker passes `(progress) => postMessage({ id: request.id, progress })`.
-- [ ] Client:
+- [x] In `protocol.ts`, add `ProgressMessage = { id: number; progress: SolveProgress }` to `WorkerMessage`. `handleSolveRequest(request, fns, clock, onProgress?)` builds the throttled reporter on `clock` and passes it to `runRequest`, then into `solve` or `checkDependence` options. Progress messages carry only plain data.
+- [x] The worker passes `(progress) => postMessage({ id: request.id, progress })`.
+- [x] Client:
   - `solve` and `dependence` take an optional `onProgress` after `signal` (local to the page, never posted);
   - `listen` forwards a progress message only when `port === current` and `running?.request.id === message.id`, and drops it otherwise (queued id, unknown id, cancelled, settled, or from a replaced worker);
   - a progress message counts as "loaded";
   - the cancel policy is unchanged: cancelling the running request replaces the worker, and cancelling a queued one keeps the warm worker;
   - the thread fallback reports nothing.
-- [ ] Client tests (fake port):
+- [x] Client tests (fake port):
   - progress for the running request reaches its callback;
   - progress for a queued id, an unknown id, or a request already settled or cancelled is dropped;
   - progress from a replaced worker after cancelling the running request is dropped and does not reach the next request;
   - cancelling a queued request still keeps the worker (the existing test stays).
-- [ ] Protocol tests: `handleSolveRequest` with a fake clock posts its first progress message immediately with the request id, throttles the rest, and returns the same response as without a sink.
-- [ ] `exactness.split.test.ts` runs the split path through `handleSolveRequest` with a recording progress sink, so the fixture comparison covers the reporting path.
-- [ ] `perf.test.ts` times the main result through `profileSolve` with a no-op sink behind the real throttled reporter. Targets, `PERF_MARGIN` and `KNOWN_OVER_TARGET` are unchanged.
-- [ ] Run `npx vitest run src/solver/client.test.ts src/solver/exactness.split.test.ts` and `npx vitest run src/solver/perf.test.ts`. They must pass before Task 3.
+- [x] Protocol tests: `handleSolveRequest` with a fake clock posts its first progress message immediately with the request id, throttles the rest, and returns the same response as without a sink.
+- [x] `exactness.split.test.ts` runs the split path through `handleSolveRequest` with a recording progress sink, so the fixture comparison covers the reporting path.
+- [x] `perf.test.ts` times the main result through `profileSolve` with a no-op sink behind the real throttled reporter. Targets, `PERF_MARGIN` and `KNOWN_OVER_TARGET` are unchanged.
+- [x] Run `npx vitest run src/solver/client.test.ts src/solver/exactness.split.test.ts` and `npx vitest run src/solver/perf.test.ts`. They must pass before Task 3.
 
 ### Task 3: Planning flow: progress, cancel and retry events
 
