@@ -36,7 +36,7 @@
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { checkItemState } from '../rules/state.ts';
 import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { buildContext, stateKey, toAbstract, type AbstractContext, type AbstractState } from './abstract.ts';
+import { buildContext, stateKey, toAbstract } from './abstract.ts';
 import { ExplorationCapError, explorePolicy, type ExploredGraph } from './explore.ts';
 import { buildSafeResult, costWarningFor, ESTIMATE_ASSUMPTIONS } from './solve.ts';
 import type { SolveResult } from './types.ts';
@@ -59,14 +59,6 @@ export interface FollowedPlan {
   result: SolveResult;
 }
 
-function mapped(actx: AbstractContext, state: ItemState): AbstractState | null {
-  try {
-    return toAbstract(actx, state);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The previous safe plan followed from `item`, the outcome of its next step
  * (or of any later step it can reach); null when it cannot be followed.
@@ -79,14 +71,10 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   const index = options.index ?? gameIndex;
   if (checkItemState(index, item).length > 0) return null;
 
-  let actx: AbstractContext;
-  try {
-    actx = buildContext({ index, assumptions }, policy.origin, target, index.prisms.map((p) => p.id));
-  } catch {
-    return null;
-  }
-  const start = mapped(actx, item);
-  if (start === null) return null;
+  // The item has the plan's item type and passed the state check, so it maps
+  // into the plan's context; a throw here is a bug and propagates.
+  const actx = buildContext({ index, assumptions }, policy.origin, target, index.prisms.map((p) => p.id));
+  const start = toAbstract(actx, item);
   if (policy.entries[stateKey(start)] === undefined) return null;
 
   const farm = new Set(result.prismsToFarm);

@@ -34,7 +34,7 @@ import {
   formatChance,
   formatEstimate,
   itemRowText,
-  outcomeGroups,
+  groupOutcomes,
   outcomeViews,
   parseCountInput,
   prismCountsView,
@@ -170,8 +170,7 @@ describe('verdict badges', () => {
     for (const [name, kind] of Object.entries(expected) as [CaseName, BadgeKind][]) {
       const v = view(name);
       expect(v.verdict).toBe(kind);
-      expect(v.badges[0]).toEqual({ kind, ...BADGE_TEXT[kind] });
-      expect(v.summary).toBe(STRINGS.verdict[kind as Exclude<BadgeKind, 'dependsOn'>]);
+      expect(v.line).toEqual(verdictLine(kind as Exclude<BadgeKind, 'dependsOn'>));
       const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
       expect(html).toContain(BADGE_TEXT[kind].glyph);
       expect(html).toContain(BADGE_TEXT[kind].label);
@@ -183,7 +182,8 @@ describe('dependence on an assumption', () => {
   it('adds a badge and names the rule', () => {
     const v = view('family');
     expect(result('family').dependsOn).toContain('families');
-    expect(v.badges.map((b) => b.kind)).toEqual(['impossible', 'dependsOn']);
+    expect(v.line.kind).toBe('impossible');
+    expect(v.dependsOnBadge).toEqual({ kind: 'dependsOn', ...BADGE_TEXT.dependsOn });
     expect(v.dependsOn).toContain(ASSUMPTION_TEXT.families.label);
     const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
     expect(html).toContain(BADGE_TEXT.dependsOn.label);
@@ -193,7 +193,8 @@ describe('dependence on an assumption', () => {
 
   it('shows no dependence badge when nothing depends on a rule', () => {
     const v = view('done');
-    expect(v.badges.map((b) => b.kind)).toEqual(['done']);
+    expect(v.line.kind).toBe('done');
+    expect(v.dependsOnBadge).toBeNull();
     expect(v.dependsOn).toEqual([]);
   });
 });
@@ -342,7 +343,8 @@ describe('prism over-consumption warning', () => {
     expect(expected).toBeGreaterThan(1);
     const v = view('shortOne');
     expect(v.verdict).toBe('safe');
-    expect(v.badges.map((b) => b.kind)).toEqual(['safe']);
+    expect(v.line.kind).toBe('safe');
+    expect(v.dependsOnBadge).toBeNull();
     expect(v.shortfalls).toHaveLength(1);
     const s = v.shortfalls[0];
     expect(s?.prism).toBe("Adept's Tuning Prism");
@@ -380,7 +382,8 @@ describe('cost warning', () => {
   it('states the estimate as an estimate and the best prisms to obtain, and the verdict stays safe', () => {
     const v = expensive('safe', CHEAPER);
     expect(v.verdict).toBe('safe');
-    expect(v.badges.map((b) => b.kind)).toEqual(['safe']);
+    expect(v.line.kind).toBe('safe');
+    expect(v.dependsOnBadge).toBeNull();
     expect(v.costWarning?.text).toBe(STRINGS.verdict.costWarning(formatEstimate(2849.27)));
     expect(v.costWarning?.text).toContain(STRINGS.estimate);
     expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningCheaper);
@@ -750,6 +753,7 @@ describe('affix lists (criterion 4)', () => {
     ]);
     expect(wanted.rows.every((r) => !r.enchanted)).toBe(true);
     expect(current.rows.map((r) => r.index)).toEqual([0, 1, 2]);
+    expect(wanted.rows.map((r) => r.index)).toEqual([0, 1, 2]);
     expect(new Set([...current.rows, ...wanted.rows].map((r) => r.key)).size).toBe(6);
   });
 
@@ -824,8 +828,8 @@ describe('the verdict line and the outcome buttons', () => {
   it('groups the outcomes by the row they change, each carrying the action that reports it', () => {
     const c = plannerState('risky');
     const next = must(result('risky').next);
-    const groups = outcomeGroups(c.item, c.target, next);
     const flat = outcomeViews(c.item, c.target, next);
+    const groups = groupOutcomes(flat);
     expect(groups.flatMap((g) => g.outcomes)).toEqual(flat);
     expect(new Set(groups.map((g) => g.key)).size).toBe(groups.length);
     for (const g of groups) {
@@ -843,7 +847,7 @@ describe('the verdict line and the outcome buttons', () => {
     const c = plannerState('safe');
     const next = must(result('safe').next);
     expect(next.action).toMatchObject({ kind: 'cube', operation: 'addAffix' });
-    const groups = outcomeGroups(c.item, c.target, next);
+    const groups = groupOutcomes(outcomeViews(c.item, c.target, next));
     expect(groups.map((g) => g.label)).toEqual([STRINGS.next.outcomesAdded]);
     expect(must(groups[0]).outcomes.every((o) => o.action.type === 'reportOutcome')).toBe(true);
   });

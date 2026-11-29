@@ -4,7 +4,7 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
 
 ## Commands
 
-- `npm test`: all tests.
+- `npm test`: all tests. It takes about 6 to 7 minutes, mostly the exactness suites re-solving the risky entries with the dependence check, so give it a long timeout or run it in the background; run single files with `npx vitest run <file>` while iterating.
 - `npm run test:coverage`: tests with coverage; the 80% threshold applies to `src/rules`, `src/solver` and `scripts/data`. It sets `PERF=off`, so the performance test logs its figures but skips its assertions: v8 instrumentation distorts the timings.
 - `npm run typecheck`: strict `tsc -b`. This is the lint step; there is no separate linter.
 - `npm run build`: typecheck, `vite build`, then `scripts/check-dist.ts`: the offline check of `dist/` and the build-settings check (minified chunks, one ES2020 solver worker chunk holding the game data, no chunk with the data twice).
@@ -23,7 +23,8 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
   - `SolveOptions.expensiveRouteOperations` (the cost-warning threshold) is for tests only; the page never sets it and it does not cross the worker.
   - `dependenceChecked: false` means `dependsOn` was not computed yet; never read an empty `dependsOn` as independence without it.
 - Versioning: bump `SCHEMA_VERSION` (`src/data/schema.ts`) on an incompatible change to the data file's shape, and `SESSION_FORMAT` (`src/ui/session.ts`) on any change to `PlannerState`. Saved sessions are keyed by data version and checked against the envelope format, so a mismatch is discarded.
-- UI logic lives in pure modules (`reducer.ts`, `viewModel.ts`, `planFlow.ts`). `planFlow.ts` is the planning state machine: it names the solve and dependence requests to run, and `App.tsx` only runs them and feeds the answers back as events (`editEvent`, `outcomeEvent` build the events it sends). Answers carry a ticket (the inputs' content key plus a run number); an answer for another ticket is ignored. Markup is smoke-tested with `react-dom/server`; there is no DOM test environment.
+- UI logic lives in pure modules (`reducer.ts`, `viewModel.ts`, `planFlow.ts`). `planFlow.ts` is the planning state machine: it names the solve and dependence requests to run, and `App.tsx` only runs them and feeds the answers back as events (`editEvent`, `outcomeEvent` build the events it sends). Answers carry a ticket (the inputs' content key plus a run number); an answer for another ticket is ignored. Markup is smoke-tested with `react-dom/server`; there is no DOM test environment. Handlers of hook-free component trees are tested by walking the element tree (`hostElements` in `components.test.ts`) and calling a host element's handler directly.
+- Page colours are `--color-*` hex tokens in `styles.css`: light in the first `:root` block, dark in the `:root` inside `@media (prefers-color-scheme: dark)`. `styles.test.ts` parses only those and asserts WCAG contrast for the pairs it lists (4.5:1 for text, 3:1 for marks), so write no colour literal outside the tokens and add a new text/background pair to its lists. It reads the CSS through `node:fs`, because Vitest returns an empty string for a `?raw` CSS import.
 - Interface text is Russian and lives in `src/ui/strings.ru.ts`. Affix, prism, recipe and operation names stay in English, exactly as the game client shows them. Item types are the one exception: they get a Russian label from `ITEM_TYPE_LABELS` (`strings.ru.ts`), keyed by the data file's item-type id, with the English name as fallback.
 
 ## Solver performance and exactness

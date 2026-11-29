@@ -12,7 +12,7 @@ import type { GameIndex } from '../data/gameData.ts';
 import type { OperationId } from '../data/schema.ts';
 import type { ActionAnalysis, Outcome } from '../rules/actions.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
-import { classifyRows } from '../rules/classify.ts';
+import { classifyRow, classifyRows } from '../rules/classify.ts';
 import { MAX_ROWS, type AssumptionId, type Assumptions, type ItemState, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
 import type { ExpectedMaterials, NextStep, RiskyRoute, RouteStep, SolveReason, SolveResult, StepAction, StepRow, VerdictKind } from '../solver/types.ts';
@@ -69,12 +69,11 @@ export function stepRowText(row: StepRow): string {
 export function itemRowText(item: ItemState, target: Target, index: number): string {
   const row = item.rows[index];
   if (row === undefined) return STRINGS.row.indexed(index + 1, '?');
-  const c = classifyRows(item, target)[index];
   return stepRowText({
     index,
     affix: row.affix,
     candidates: [row.affix],
-    kept: c?.kept ?? false,
+    kept: classifyRow(row, target).kept,
     enchanted: row.enchanted,
   });
 }
@@ -119,16 +118,6 @@ export function verdictLine(verdict: VerdictKind): VerdictLineView {
   return { kind: verdict, ...BADGE_TEXT[verdict], text: STRINGS.verdict[verdict] };
 }
 
-/**
- * The verdict badge, then a "depends on an unverified rule" badge when the
- * result depends on one. While the dependence check is pending there is no
- * dependence badge: an empty or stale list says nothing yet.
- */
-export function verdictBadges(result: SolveResult, dependencePending = false): BadgeView[] {
-  const badges = [badge(result.verdict)];
-  if (!dependencePending && result.dependsOn.length > 0) badges.push(badge('dependsOn'));
-  return badges;
-}
 
 // --- Next action ------------------------------------------------------------
 
@@ -217,11 +206,6 @@ export function outcomeViews(item: ItemState, target: Target, next: NextStep): O
   );
   views.sort((a, b) => a.row - b.row || b.probability - a.probability || a.text.localeCompare(b.text));
   return views.map(({ row: _row, ...v }) => v);
-}
-
-/** The outcomes of the next step grouped for buttons: one group per row it can change, in row order. */
-export function outcomeGroups(item: ItemState, target: Target, next: NextStep): OutcomeGroupView[] {
-  return groupOutcomes(outcomeViews(item, target, next));
 }
 
 /** Outcome views, in their order, grouped by the row they change. */
@@ -371,8 +355,12 @@ export interface CostWarningView {
 export interface ResultView {
   verdict: VerdictKind;
   line: VerdictLineView;
-  badges: readonly BadgeView[];
-  summary: string;
+  /**
+   * The "depends on an unverified rule" badge when the result depends on one;
+   * null otherwise, and while the dependence check is pending (an empty or
+   * stale list says nothing yet).
+   */
+  dependsOnBadge: BadgeView | null;
   /** Risky only: the chance the recommended route reaches the goal without a loss. */
   successChance: string | null;
   reasons: readonly string[];
@@ -429,8 +417,7 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
   return {
     verdict: result.verdict,
     line: verdictLine(result.verdict),
-    badges: verdictBadges(result, pending),
-    summary: STRINGS.verdict[result.verdict],
+    dependsOnBadge: !pending && result.dependsOn.length > 0 ? badge('dependsOn') : null,
     successChance: result.verdict === 'risky' ? `${STRINGS.verdict.successChance}: ${formatChance(result.successChance)}` : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),

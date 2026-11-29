@@ -105,8 +105,12 @@ describe('session persistence', () => {
     storage.setItem(sessionKey(gameIndex), JSON.stringify(old));
     expect(loadSession(storage, gameIndex)).toBeNull();
     expect(storage.map.has(sessionKey(gameIndex))).toBe(false);
-    // Even with the current format number, the old shapes do not parse.
+    // Even with the current format number, the old target shape ({ affix, ga }
+    // entries) does not parse. Old rows alone would: their extra flags are
+    // dropped, so the format number is what discards them.
     expect(parseSession(gameIndex, JSON.stringify({ ...old, format: SESSION_FORMAT }))).toBeNull();
+    const oldRowsOnly = { ...old, format: SESSION_FORMAT, state: { ...old.state, target: { affixes: ['Movement Speed'] } } };
+    expect(parseSession(gameIndex, JSON.stringify(oldRowsOnly))?.item.rows).toEqual([{ affix: 'Movement Speed', enchanted: false }]);
 
     // The page then starts from the initial state, without error.
     storage.setItem(sessionKey(gameIndex), JSON.stringify(old));

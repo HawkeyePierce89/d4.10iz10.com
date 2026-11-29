@@ -4,7 +4,11 @@ import { KeptMark } from './KeptMark.tsx';
 
 export interface OutcomeButtonsProps {
   next: ActionView;
-  /** One click on an outcome's button reports it. */
+  /**
+   * One click on an outcome's button reports it. The second click of a
+   * double-click is ignored: a followed step renders at once, so it would
+   * land on the next step's buttons and report an outcome nobody saw.
+   */
   onOutcome: (action: ReportOutcomeAction) => void;
 }
 
@@ -19,7 +23,15 @@ export function OutcomeButtons({ next, onOutcome }: OutcomeButtonsProps) {
           <p className="outcome-group-label">{g.label}</p>
           <div className="outcome-buttons">
             {g.outcomes.map((o) => (
-              <button key={o.key} type="button" className="outcome" onClick={() => onOutcome(o.action)}>
+              <button
+                key={o.key}
+                type="button"
+                className="outcome"
+                onClick={(e) => {
+                  if (e.detail > 1) return;
+                  onOutcome(o.action);
+                }}
+              >
                 <span className="outcome-text">{o.text}</span> <span className="outcome-chance">{o.chance}</span>
               </button>
             ))}

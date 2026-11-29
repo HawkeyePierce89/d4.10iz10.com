@@ -43,7 +43,7 @@ The page reads top to bottom:
 - a header with the title and the reset button;
 - one line with the item type and the rarity;
 - two columns: the current affixes on the left and the wanted affixes on the right (one column below about 640 px). Each affix is one compact row with a remove button; a kept affix carries a lock mark and its own colour in both lists. A current row also has a small toggle for "enchanted at the Occultist" (at most one row). Affixes are added with a search box that lists only the affixes legal on the item type and not yet in the list; an affix is never changed in place, it is removed and another added;
-- the plan: one verdict line, then the next step as the main card. The card names the recipe and the prism, lists the rows the step can change (kept ones marked), and has one button per outcome, grouped by row, each with its estimated chance. One click reports the outcome. Expected cost, the full route and the risky alternatives sit in collapsed sections below. The card also shows the shortfall and cost warnings, the prisms to farm, and a badge while the dependence on unverified rules is being checked;
+- the plan: one verdict line, followed by what belongs to the verdict (the reasons, the success chance of a risky route, the prisms to farm, the shortfall and cost warnings, and a note while the dependence on unverified rules is being checked); then the next step as the main card. The card names the recipe and the prism, lists the rows the step can change (kept ones marked), and has one button per outcome, grouped by row, each with its estimated chance. One click reports the outcome; the second click of a double-click is ignored, so it cannot report an outcome of the step that appears under the pointer. Expected cost, the full route and the risky alternatives sit in collapsed sections below;
 - a collapsed **"Дополнительно"** (Advanced) section with the prism counts, the unverified rules and the data footer. Its header stays plain while everything is at its default. When a rule is changed or a prism count is entered, it shows a short notice, for example "изменено: 1 правило, заданы запасы 2 призм", so a setting that changes the plan is never hidden.
 
 Every chance and every expected count is labelled as an estimate. The styles have light and dark colour schemes (`prefers-color-scheme`) with text contrast of at least 4.5:1 (checked by `src/ui/styles.test.ts`) and visible focus outlines.
@@ -63,7 +63,7 @@ Requires Node 24.2 or newer (`scripts/data/fetch.ts` uses `import.meta.main`). T
 ```sh
 npm install
 npm run dev            # Vite dev server
-npm test               # all tests (Vitest, node environment); PERF=off npm test skips the timing assertions
+npm test               # all tests (Vitest, node environment), about 6 to 7 minutes; PERF=off npm test skips the timing assertions
 npm run test:coverage  # tests with coverage; 80% threshold on src/rules, src/solver, scripts/data
 npm run typecheck      # strict TypeScript check (tsc -b); this is the project's lint step
 npm run build          # typecheck, vite build, then the offline and build-settings checks of dist/
@@ -242,7 +242,7 @@ Figures in Chrome, measured on `npm run build && npm run preview` in a normal se
 
 Earlier plans took about five times as long in the browser as in Node. The project-side causes found and fixed:
 
-- The solver client replaced the worker on every cancel, even of a request the worker had not started yet. Every edit while a plan was pending, and React StrictMode's double effect in `npm run dev`, made the next plan run on a new, cold worker. A cold first solve of case 5 takes about 35% longer than a warm one (852 to 877 ms against 621 to 643 ms for the built bundle in Node). Now the worker holds one request at a time and the others wait in the client. Cancelling a request that was not posted keeps the loaded worker warm; only cancelling the running request replaces it, because a synchronous solve cannot be interrupted.
+- The solver client replaced the worker on every cancel, even of a request the worker had not started yet. Every edit while a plan was pending, and React StrictMode's double effect in `npm run dev`, made the next plan run on a new, cold worker. A cold first solve takes about 35% longer than a warm one (measured before the kept-row model, when case 5 was safe: 852 to 877 ms against 621 to 643 ms for case 5 with the built bundle in Node). Now the worker holds one request at a time and the others wait in the client. Cancelling a request that was not posted keeps the loaded worker warm; only cancelling the running request replaces it, because a synchronous solve cannot be interrupted.
 - The dependence check ran inside every solve and tripled its time. It now runs after the main result is shown.
 - After every reported outcome the page solved from scratch. It now shows the followed step at once.
 

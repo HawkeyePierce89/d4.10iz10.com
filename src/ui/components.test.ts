@@ -14,7 +14,7 @@ import { ItemBasics, ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Advanced } from './components/Settings.tsx';
 import { TargetEditor } from './components/TargetEditor.tsx';
-import { initialState, type PlannerState } from './reducer.ts';
+import { initialState, type PlannerAction, type PlannerState } from './reducer.ts';
 import { saveSession } from './session.ts';
 import { MemoryStorage } from './testStorage.ts';
 import { BADGE_TEXT, ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.ru.ts';
@@ -120,6 +120,41 @@ describe('affix lists', () => {
     expect(full).toContain('role="alert"');
   });
 
+  it('dispatches the row of the clicked remove button and enchanted toggle, in both lists', () => {
+    // Full lists render no add picker, so the tree is hook-free and its handlers can be called.
+    const affixes = ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'];
+    const it4 = item('Boots', affixes);
+    const t4 = target(...[...affixes].reverse());
+    const sent: PlannerAction[] = [];
+    const dispatch = (a: PlannerAction): void => {
+      sent.push(a);
+    };
+    const call = (e: ReactElement<Record<string, unknown>> | undefined, prop: string): void => {
+      const handler = e?.props[prop];
+      if (typeof handler !== 'function') throw new Error(`no ${prop}`);
+      (handler as () => void)();
+    };
+    const removes = (node: ReactNode) => hostElements(node).filter((e) => e.type === 'button' && e.props.className === 'remove');
+
+    const left = createElement(ItemEditor, { index: gameIndex, item: it4, target: t4, dispatch });
+    const leftRemoves = removes(left);
+    const toggles = hostElements(left).filter((e) => e.type === 'input' && e.props.type === 'checkbox');
+    expect(leftRemoves.map((e) => e.props['aria-label'])).toEqual(affixes.map((a) => STRINGS.item.removeRowLabel(a)));
+    expect(toggles).toHaveLength(affixes.length);
+    call(leftRemoves[2], 'onClick');
+    call(toggles[1], 'onChange');
+    expect(sent).toEqual([
+      { type: 'removeRow', index: 2 },
+      { type: 'toggleEnchanted', index: 1 },
+    ]);
+
+    sent.length = 0;
+    const rightRemoves = removes(createElement(TargetEditor, { index: gameIndex, item: it4, target: t4, dispatch }));
+    expect(rightRemoves.map((e) => e.props['aria-label'])).toEqual(t4.affixes.map((a) => STRINGS.target.removeAffixLabel(a)));
+    call(rightRemoves[3], 'onClick');
+    expect(sent).toEqual([{ type: 'removeTargetAffix', index: 3 }]);
+  });
+
   it('renders the wanted list with remove buttons and no toggle', () => {
     const html = renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, item: item('Boots', []), target: target('Movement Speed', 'Strength'), dispatch: noop }));
     expect(html).toContain(STRINGS.target.heading);
@@ -218,15 +253,26 @@ describe('the plan panel', () => {
     expectNoRemovedControls(html);
   });
 
-  it('reports exactly the clicked outcome, exactly once', () => {
+  it('reports exactly the clicked outcome, once per single click or key press', () => {
     const reported: ReportOutcomeAction[] = [];
     const buttons = hostElements(panel((a) => reported.push(a))).filter((e) => e.type === 'button' && e.props.className === 'outcome');
     expect(buttons).toHaveLength(outcomes.length);
     const pick = outcomes.length - 1;
     const onClick = buttons[pick]?.props.onClick;
     if (typeof onClick !== 'function') throw new Error('no onClick');
-    (onClick as () => void)();
-    expect(reported).toEqual([outcomes[pick]?.action]);
+    // A keyboard activation has detail 0, a mouse click 1.
+    (onClick as (e: { detail: number }) => void)({ detail: 0 });
+    (onClick as (e: { detail: number }) => void)({ detail: 1 });
+    expect(reported).toEqual([outcomes[pick]?.action, outcomes[pick]?.action]);
+  });
+
+  it('ignores the second click of a double-click, which would land on the next step', () => {
+    const reported: ReportOutcomeAction[] = [];
+    const buttons = hostElements(panel((a) => reported.push(a))).filter((e) => e.type === 'button' && e.props.className === 'outcome');
+    const onClick = buttons[0]?.props.onClick;
+    if (typeof onClick !== 'function') throw new Error('no onClick');
+    (onClick as (e: { detail: number }) => void)({ detail: 2 });
+    expect(reported).toEqual([]);
   });
 
   it('keeps the route and the expected cost in collapsed details', () => {
