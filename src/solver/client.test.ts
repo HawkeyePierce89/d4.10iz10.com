@@ -514,14 +514,14 @@ describe('worker protocol', () => {
   });
 
   it('carries the plan origin of a confirming solve through a worker', async () => {
-    const pants = CASES.pants;
-    const first = solve(pants.state, pants.target, DEFAULT_ASSUMPTIONS, pants.inventory, noDependence);
+    const boots = CASES.boots;
+    const first = solve(boots.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence);
     const o = first.next?.analysis.outcomes[0];
     if (o === undefined) throw new Error('no outcome');
     const client = makeClient(() => fakePort());
-    const confirmed = await client.solve(o.state, pants.target, DEFAULT_ASSUMPTIONS, pants.inventory, { ...noDependence, planOrigin: pants.state });
-    expect(confirmed.policy?.origin).toEqual(pants.state);
-    expect(confirmed).toEqual(solve(o.state, pants.target, DEFAULT_ASSUMPTIONS, pants.inventory, { ...noDependence, planOrigin: pants.state }));
+    const confirmed = await client.solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, { ...noDependence, planOrigin: boots.state });
+    expect(confirmed.policy?.origin).toEqual(boots.state);
+    expect(confirmed).toEqual(solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, { ...noDependence, planOrigin: boots.state }));
     client.dispose();
   });
 

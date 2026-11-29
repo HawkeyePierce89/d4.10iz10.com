@@ -86,38 +86,34 @@ describe('policy evaluation', () => {
 });
 
 describe('safe plan', () => {
-  it('prefers clean actions where a clean route exists and falls back to safe ones elsewhere', () => {
-    // 0: a hits a ready row (cheap), b is clean (dearer); 3: only a ready-row action.
+  it('chooses among every safe action of the winning set, by cost alone', () => {
+    // 0: a cheap safe step, a dearer safe step and a cheaper unsafe one; 3 has no safe route.
     const m = mdp(
       [false, true, false, false],
-      [[act([[1, 1]], { hitsReady: true }), act([[2, 1]])], [], [act([[1, 1]])], [act([[1, 1]], { hitsReady: true })]],
+      [
+        [act([[1, 1]]), act([[2, 1]]), act([[1, 1]], { safe: false, operations: 0.5 })],
+        [],
+        [act([[1, 1]])],
+        [act([[1, 0.5], [FAIL, 0.5]], { safe: false })],
+      ],
     );
     const plan = planSafe(m);
-    expect(plan.clean.win).toEqual([true, true, true, false]);
-    expect(plan.win.win).toEqual([true, true, true, true]);
-    expect(plan.ssp.policy[0]).toBe(1);
-    expect(plan.ssp.policy[3]).toBe(0);
-    expect(plan.allowed[0]).toEqual([1]);
-  });
-
-  it('prefers leaving the rows ready at the start alone where no clean route exists', () => {
-    // 0: a hits a held row (cheap), b hits only a row obtained later (dearer); neither is clean.
-    const m = mdp(
-      [false, true, false],
-      [[act([[1, 1]], { hitsReady: true, hitsHeld: true }), act([[2, 1]], { hitsReady: true })], [], [act([[1, 1]], { hitsReady: true })]],
-    );
-    const plan = planSafe(m);
-    expect(plan.clean.win).toEqual([false, true, false]);
-    expect(plan.held.win).toEqual([true, true, true]);
-    expect(plan.allowed[0]).toEqual([1]);
-    expect(plan.ssp.policy[0]).toBe(1);
-  });
-
-  it('falls back to a step that hits a held row when nothing else finishes', () => {
-    const m = mdp([false, true], [[act([[1, 1]], { hitsReady: true, hitsHeld: true })], []]);
-    const plan = planSafe(m);
-    expect(plan.held.win[0]).toBe(false);
+    expect(plan.win.win).toEqual([true, true, true, false]);
+    expect(plan.allowed[0]).toEqual([0, 1]);
+    expect(plan.allowed[3]).toEqual([]);
     expect(plan.ssp.policy[0]).toBe(0);
+    expect(plan.ssp.policy[3]).toBe(-1);
+    expect(plan).not.toHaveProperty('clean');
+    expect(plan).not.toHaveProperty('held');
+  });
+
+  it('keeps only the safe actions that stay inside the winning set', () => {
+    // 0: one safe step can land in 2, which has no way out; the other always reaches the goal.
+    const m = mdp([false, true, false], [[act([[1, 0.5], [2, 0.5]]), act([[1, 1]], { operations: 3 })], [], []]);
+    const plan = planSafe(m);
+    expect(plan.win.win).toEqual([true, true, false]);
+    expect(plan.allowed[0]).toEqual([1]);
+    expect(plan.ssp.policy[0]).toBe(1);
   });
 
   it('strips an item with nothing to keep even when another step is cheaper', () => {
@@ -125,6 +121,16 @@ describe('safe plan', () => {
     const m = mdp([false, true, false], [[act([[1, 1]]), act([[2, 1]], { strip: true })], [], [act([[1, 1]])]]);
     const plan = planSafe(m);
     expect(plan.allowed[0]).toEqual([1]);
+    expect(plan.ssp.policy[0]).toBe(1);
+    expect(policyReachesGoalSurely(m, plan.ssp.policy, 0)).toBe(true);
+  });
+
+  it('drops a strip override that would close a loop with no way out', () => {
+    // 0: a strip to 2, or a step to the goal; 2 can only come back to 0 (an add that misses the target).
+    const m = mdp([false, true, false], [[act([[2, 1]], { strip: true }), act([[1, 1]], { operations: 5 })], [], [act([[0, 1]])]]);
+    const plan = planSafe(m);
+    expect(plan.win.win).toEqual([true, true, true]);
+    expect(plan.allowed[0]).toEqual([0, 1]);
     expect(plan.ssp.policy[0]).toBe(1);
     expect(policyReachesGoalSurely(m, plan.ssp.policy, 0)).toBe(true);
   });
@@ -184,7 +190,6 @@ describe('safe operations from a start', () => {
     const c = CASES.junkBoots;
     const actx = buildContext(ctxWith(), c.state, c.target, ALL_PRISMS);
     const start = toAbstract(actx, c.state);
-    if (start === null) throw new Error('no start');
     const g = explore(actx, start, undefined, (a) => a.safe);
     const expected = planSafe(g).ssp.operations[g.start] ?? Infinity;
     expect(safeOperationsFrom(g, g.start)).toBeCloseTo(expected, 6);
@@ -193,16 +198,15 @@ describe('safe operations from a start', () => {
 
 describe('computed policy on real items', () => {
   const cases: [string, ItemState, Target][] = [
-    ['Axe with a GA Strength', item('Axe', ['Strength+ga', 'Life On Hit']), target('Strength+ga', 'Weapon Damage', 'Maximum Life')],
-    ['Boots with a GA Strength', item('Boots', ['Strength+ga', 'Maximum Life', 'Armor']), target('Strength+ga', 'Movement Speed', 'Maximum Life')],
-    ['full Legendary Axe', item('Axe', ['Strength+ga', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target('Strength+ga', 'Weapon Damage')],
+    ['Axe with a kept Strength', item('Axe', ['Strength', 'Life On Hit']), target('Strength', 'Weapon Damage', 'Maximum Life')],
+    ['Boots with a kept Strength', item('Boots', ['Strength', 'Maximum Life', 'Armor']), target('Strength', 'Movement Speed', 'Maximum Life')],
+    ['full Legendary Axe', item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target('Strength', 'Weapon Damage')],
   ];
 
   for (const [name, state, t] of cases) {
     it(`is proper and safe for the ${name}`, () => {
       const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
       const start = toAbstract(actx, state);
-      if (start === null) throw new Error('no start');
       const g = explore(actx, start);
       const plan = planSafe(g);
       expect(plan.win.win[g.start]).toBe(true);
@@ -212,8 +216,8 @@ describe('computed policy on real items', () => {
         if (g.goal[s] === true) continue;
         const a = g.actions[s]?.[policy[s] ?? -1];
         expect(a?.safe).toBe(true);
-        if (plan.clean.win[s] === true && a?.strip !== true) expect(a?.hitsReady).toBe(false);
-        if (plan.held.win[s] === true && a?.strip !== true) expect(a?.hitsHeld).toBe(false);
+        // A safe step changes no kept row: none of its outcomes fails.
+        expect(a?.outcomes.every((o) => o.to !== FAIL)).toBe(true);
         expect(plan.win.win[s]).toBe(true);
       }
       const use = evaluatePolicy(g, policy, g.start);
@@ -273,7 +277,6 @@ describe('value iteration against the v1 sweeps', () => {
       const available = ALL_PRISMS.filter((p) => isPrismAvailable(c.inventory, p));
       const actx = buildContext(ctxWith(), c.state, c.target, available);
       const start = toAbstract(actx, c.state);
-      if (start === null) throw new Error('no start');
       const g = explore(actx, start);
       const plan = planSafe(g);
       expect(plan.ssp).toEqual(referenceLexicographicSsp(g, plan.allowed));

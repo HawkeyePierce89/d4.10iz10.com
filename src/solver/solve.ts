@@ -4,7 +4,8 @@
 // - Done: the target is already met.
 // - Impossible: the item or target fails a check up front, or no sequence of
 //   legal actions reaches the goal even with every prism.
-// - Safe: a route that never changes a protected row reaches the goal with
+// - Safe: a route that never changes a kept row (a row whose affix is in the
+//   target, including one obtained along the way) reaches the goal with
 //   certainty, using the prisms at hand.
 // - Safe if you farm: such a route exists only with prisms the player does
 //   not have. The verdict names the smallest set of missing prisms (singles
@@ -34,8 +35,8 @@
 // A safe result carries its policy as plain data (`policy`), so the page can
 // follow it after an anticipated outcome (`followPlan`). The solve that
 // confirms a followed step passes the plan's origin (`planOrigin`): it builds
-// the context and the held set from the origin, as the followed plan did, so
-// the two agree; it is otherwise a full fresh solve from the new item.
+// the context from the origin, as the followed plan did; it is otherwise a
+// full fresh solve from the new item.
 //
 // A safe route whose estimated operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
 // carries a cost warning: the verdict stays safe, and the warning names the
@@ -63,8 +64,8 @@ export interface SolveOptions {
   checkDependence?: boolean;
   /**
    * The origin of the plan this solve continues (`PlanPolicy.origin`): the
-   * context and the held set are built from it and the item is mapped into
-   * it, so the result agrees with the followed plan. When the item does not
+   * context is built from it and the item is mapped into it, so the result
+   * agrees with the followed plan. When the item does not
    * map into the origin's context, the item itself is the origin. Only the
    * solve confirming a followed step passes it.
    */
@@ -332,9 +333,8 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
 }
 
 /**
- * The context built on a plan origin, the item mapped into it and the
- * origin's held state; null when the item does not map (a protected row of
- * the origin is gone, a new one appeared, or the item type differs).
+ * The context built on a plan origin and the item mapped into it; null when
+ * the item does not map (the item type differs).
  */
 function mapIntoOrigin(
   rules: RulesContext,
@@ -342,12 +342,10 @@ function mapIntoOrigin(
   state: ItemState,
   target: Target,
   prisms: readonly string[],
-): { actx: AbstractContext; start: AbstractState; held: AbstractState; origin: ItemState } | null {
+): { actx: AbstractContext; start: AbstractState; origin: ItemState } | null {
   try {
     const actx = buildContext(rules, origin, target, prisms);
-    const start = toAbstract(actx, state);
-    const held = toAbstract(actx, origin);
-    return start === null || held === null ? null : { actx, start, held, origin };
+    return { actx, start: toAbstract(actx, state), origin };
   } catch {
     return null;
   }
@@ -375,7 +373,6 @@ function solveCore(
   const fromOrigin = options.planOrigin === undefined ? null : mapIntoOrigin(rules, options.planOrigin, state, target, all);
   const actx = fromOrigin?.actx ?? buildContext(rules, state, target, all);
   const start = fromOrigin?.start ?? toAbstract(actx, state);
-  if (start === null) throw new Error('the current item does not match its own context');
   const usable = (prisms: readonly string[]) => {
     const set = new Set(prisms);
     return (a: { prism: string | null }) => a.prism === null || set.has(a.prism);
@@ -385,7 +382,7 @@ function solveCore(
   // Every graph comes from one explorer, so each extends the states and
   // actions the earlier ones built. `planSafe` only uses safe actions, so it
   // runs on graphs explored through safe actions alone.
-  const explorer = new GraphExplorer(actx, start, options.cap, fromOrigin?.held ?? start);
+  const explorer = new GraphExplorer(actx, start, options.cap);
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
 

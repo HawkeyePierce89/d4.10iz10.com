@@ -16,22 +16,17 @@ export function ctxWith(overrides: Partial<Assumptions> = {}): RulesContext {
   return { index: gameIndex, assumptions: { ...DEFAULT_ASSUMPTIONS, ...overrides } };
 }
 
-/** A row spec: an affix name, optionally with `+ga`, `+ench` and `+prot` suffixes. */
+/** A row spec: an affix name, optionally with the `+ench` suffix. */
 export function row(spec: string): Row {
   const [affix = '', ...flags] = spec.split('+');
-  return makeRow(affix, { ga: flags.includes('ga'), enchanted: flags.includes('ench'), manualProtect: flags.includes('prot') });
+  return makeRow(affix, { enchanted: flags.includes('ench') });
 }
 
 export function item(itemType: string, rows: string[], rarity?: Rarity): ItemState {
   return { itemType, rarity: rarity ?? (rows.length >= 4 ? 'legendary' : 'nonLegendary'), rows: rows.map(row) };
 }
 
-/** A target spec: affix names, `+ga` for must-be-GA. */
-export function target(...specs: string[]): Target {
-  return {
-    affixes: specs.map((s) => {
-      const [affix = '', flag] = s.split('+');
-      return { affix, ga: flag === 'ga' };
-    }),
-  };
+/** A target: the wanted affix names. */
+export function target(...affixes: string[]): Target {
+  return { affixes };
 }

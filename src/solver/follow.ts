@@ -77,15 +77,14 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
     return null;
   }
   const start = mapped(actx, item);
-  const held = mapped(actx, policy.origin);
-  if (start === null || held === null) return null;
+  if (start === null) return null;
   if (policy.entries[stateKey(start)] === undefined) return null;
 
   const farm = new Set(result.prismsToFarm);
   const usable = (prism: string | null) => prism === null || farm.has(prism) || isPrismAvailable(inventory, prism);
   let g: ExploredGraph;
   try {
-    g = explorePolicy(actx, start, (key) => policy.entries[key], { heldFrom: held, keep: (a) => usable(a.prism) });
+    g = explorePolicy(actx, start, (key) => policy.entries[key], { keep: (a) => usable(a.prism) });
   } catch (error) {
     // The policy reaches no more states than the solve that made it explored,
     // so the default cap is not expected here; if it is hit, the normal solve

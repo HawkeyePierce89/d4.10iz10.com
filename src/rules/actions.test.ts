@@ -85,13 +85,13 @@ describe('Add Affix', () => {
     const a = must(analyze(BOOTS, 'addAffix', null));
     expect(a.sourceRows).toEqual([]);
     expect(a.safe).toBe(true);
-    expect(a.protectedHits).toEqual([]);
+    expect(a.keptHits).toEqual([]);
     for (const o of a.outcomes) {
       expect(o.sourceRow).toBeNull();
       expect(o.state.rows).toHaveLength(4);
       expect(o.state.rarity).toBe('legendary');
       expect(rowsOf(o.state).slice(0, 3)).toEqual(rowsOf(BOOTS));
-      expect(o.state.rows[3]?.ga).toBe(false);
+      expect(o.state.rows[3]?.enchanted).toBe(false);
     }
     expect(probSum(a)).toBeCloseTo(1, 12);
     expect(analyze(item('Boots', ['Strength', 'Maximum Life', 'Armor', 'Movement Speed']), 'addAffix', null)).toBeNull();
@@ -178,16 +178,14 @@ describe('Focused Reroll', () => {
     expect(probSum(a)).toBeCloseTo(1, 12);
   });
 
-  it('a reroll that hits a GA row loses the GA, even when the same affix returns', () => {
-    const a = must(analyze(item('Boots', ['Strength+ga', 'Maximum Life']), 'focusedReroll', ADEPT));
+  it('a reroll that returns the same affix is still an outcome that hits the row', () => {
+    const a = must(analyze(item('Boots', ['Strength', 'Maximum Life']), 'focusedReroll', ADEPT, target('Strength')));
     const same = must(a.outcomes.find((o) => o.affix === 'Strength'));
-    expect(same.state.rows[0]).toEqual({ affix: 'Strength', ga: false, enchanted: false, manualProtect: false });
-    expect(a.outcomes.every((o) => o.state.rows.every((r) => !r.ga))).toBe(true);
-  });
-
-  it('no operation creates a GA', () => {
-    const s = item('Boots', ['Strength', 'Maximum Life', 'Armor'], 'nonLegendary');
-    for (const a of enumerateActions(ctxWith(), s, NO_TARGET)) for (const o of a.outcomes) expect(o.state.rows.some((r) => r.ga)).toBe(false);
+    expect(same.sourceRow).toBe(0);
+    expect(same.state.rows[0]).toEqual({ affix: 'Strength', enchanted: false });
+    // Its values are rolled again, so a kept row in the source set makes the reroll unsafe.
+    expect(a.safe).toBe(false);
+    expect(a.keptHits).toEqual([{ row: 0, chance: 1 }]);
   });
 });
 
@@ -262,42 +260,42 @@ describe('Chaotic Reroll', () => {
   });
 });
 
-describe('safety, protected rows and ready rows', () => {
-  const t = target('Strength+ga', 'Maximum Life');
-  const s = item('Boots', ['Strength+ga', 'Maximum Life', 'Armor'], 'nonLegendary');
+describe('safety and kept rows', () => {
+  const t = target('Strength', 'Maximum Life');
+  const s = item('Boots', ['Strength', 'Maximum Life', 'Armor'], 'nonLegendary');
 
-  it('an action whose source set holds a protected row is not safe', () => {
+  it('an action whose source set holds a kept row is not safe, and names every kept row it can change', () => {
     const a = must(analyze(s, 'chaoticReroll', null, t));
     expect(a.safe).toBe(false);
-    expect(a.protectedHits).toEqual([{ row: 0, chance: 1 / 3 }]);
-    // The protected GA row is reported once, as protected.
-    expect(a.readyHits).toEqual([{ row: 1, chance: 1 / 3 }]);
+    expect(a.keptHits).toEqual([
+      { row: 0, chance: 1 / 3 },
+      { row: 1, chance: 1 / 3 },
+    ]);
   });
 
-  it('an action that avoids protected rows is safe but can still hit a ready row', () => {
-    const a = must(analyze(s, 'removeAffix', PROTECTOR, t));
+  it('an action whose source set holds only expendable rows is safe', () => {
+    // Protector's matches Maximum Life and Armor; with only Strength kept, the step is safe.
+    const a = must(analyze(s, 'removeAffix', PROTECTOR, target('Strength')));
     expect(a.sourceRows).toEqual([1, 2]);
     expect(a.safe).toBe(true);
-    expect(a.readyHits).toEqual([{ row: 1, chance: 0.5 }]);
+    expect(a.keptHits).toEqual([]);
   });
 
-  it('manual protection makes a row protected without making it ready', () => {
-    const m = item('Boots', ['Strength+ga', 'Maximum Life', 'Armor+prot'], 'nonLegendary');
-    const a = must(analyze(m, 'removeAffix', PROTECTOR, t));
+  it('a row is kept by its affix alone: with Maximum Life wanted, the same step is not safe', () => {
+    const a = must(analyze(s, 'removeAffix', PROTECTOR, t));
     expect(a.safe).toBe(false);
-    expect(a.protectedHits).toEqual([{ row: 2, chance: 0.5 }]);
-    expect(a.readyHits).toEqual([{ row: 1, chance: 0.5 }]);
+    expect(a.keptHits).toEqual([{ row: 1, chance: 0.5 }]);
   });
 
-  it('worstCase reports every possible row hit as certain', () => {
+  it('worstCase reports every possible kept-row hit as certain', () => {
     const a = must(analyze(s, 'removeAffix', PROTECTOR, t, ctxWith({ sourceRowProbability: 'worstCase' })));
-    expect(a.readyHits).toEqual([{ row: 1, chance: 1 }]);
+    expect(a.keptHits).toEqual([{ row: 1, chance: 1 }]);
     expect(probSum(a)).toBeCloseTo(1, 12);
   });
 });
 
 describe('Occultist', () => {
-  const s = item('Boots', ['Strength+ga', 'Maximum Life', 'Armor'], 'nonLegendary');
+  const s = item('Boots', ['Strength', 'Maximum Life', 'Armor'], 'nonLegendary');
   const occ = (st: ItemState, r: number, affix: string, t: Target = NO_TARGET, ctx = ctxWith()): ActionAnalysis | null =>
     analyzeAction(ctx, st, t, { kind: 'occultist', row: r, affix });
 
@@ -313,28 +311,29 @@ describe('Occultist', () => {
     expect(occ(e, 0, 'Strength')).toBeNull();
     expect(occ(e, 2, 'Movement Speed')).toBeNull();
     const again = must(occ(e, 1, 'Movement Speed'));
-    expect(must(again.outcomes[0]).state.rows[1]).toEqual({ affix: 'Movement Speed', ga: false, enchanted: true, manualProtect: false });
+    expect(must(again.outcomes[0]).state.rows[1]).toEqual({ affix: 'Movement Speed', enchanted: true });
   });
 
-  it('keep locks the row, keeps its GA and is safe on a protected row', () => {
-    const t = target('Strength+ga');
+  it('keep locks the row and is safe on a kept row', () => {
+    const t = target('Strength');
     const a = must(occ(s, 0, 'Strength', t));
     expect(a.safe).toBe(true);
-    expect(a.protectedHits).toEqual([]);
+    expect(a.keptHits).toEqual([]);
     expect(a.expectedOperations).toBe(1);
     expect(a.outcomes).toHaveLength(1);
     const next = must(a.outcomes[0]).state;
-    expect(next.rows[0]).toEqual({ affix: 'Strength', ga: true, enchanted: true, manualProtect: false });
+    expect(next.rows[0]).toEqual({ affix: 'Strength', enchanted: true });
     // Locked: the Cube now skips it.
     expect(cubeSourceRows(ctxWith(), next, AGGRESSIVE)).toEqual([]);
   });
 
-  it('replacing a GA row drops the GA and is not safe on a protected row', () => {
-    const t = target('Strength+ga');
+  it('replacing a kept row is not safe; replacing an expendable one is', () => {
+    const t = target('Strength');
     const a = must(occ(s, 0, 'Movement Speed', t));
     expect(a.safe).toBe(false);
-    expect(a.protectedHits).toEqual([{ row: 0, chance: 1 }]);
-    expect(must(a.outcomes[0]).state.rows[0]).toEqual({ affix: 'Movement Speed', ga: false, enchanted: true, manualProtect: false });
+    expect(a.keptHits).toEqual([{ row: 0, chance: 1 }]);
+    expect(must(a.outcomes[0]).state.rows[0]).toEqual({ affix: 'Movement Speed', enchanted: true });
+    expect(must(occ(s, 2, 'Movement Speed', t)).safe).toBe(true);
     expect(a.assumptions).toEqual(expect.arrayContaining(['occultistOffer', 'weights']));
   });
 
@@ -363,7 +362,7 @@ describe('Occultist', () => {
     expect(k3.expectedOperations).toBeLessThan(k2.expectedOperations);
   });
 
-  it('"not offered": the row keeps its affix and GA and takes the slot (AC6)', () => {
+  it('"not offered": the row keeps its affix and takes the slot (AC6)', () => {
     const missed = must(occultistNotOffered(s, 0, 0.75));
     expect(missed.offered).toBe(false);
     expect(missed.probability).toBe(0.75);

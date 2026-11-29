@@ -16,9 +16,7 @@ export interface ItemEditorProps {
 const RARITIES: readonly Rarity[] = ['nonLegendary', 'legendary'];
 
 const FLAGS: readonly { flag: RowFlag; label: string; title: string }[] = [
-  { flag: 'ga', label: STRINGS.item.ga, title: STRINGS.item.gaTitle },
   { flag: 'enchanted', label: STRINGS.item.enchanted, title: STRINGS.item.enchantedTitle },
-  { flag: 'manualProtect', label: STRINGS.item.protect, title: STRINGS.item.protectTitle },
 ];
 
 /** The left column: item type, rarity and the item's rows. */

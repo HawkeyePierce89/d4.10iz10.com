@@ -13,9 +13,9 @@ export interface TargetEditorProps {
   dispatch: Dispatch<PlannerAction>;
 }
 
-/** The right column: the target affixes, each with a "must be GA" toggle. */
+/** The right column: the target affixes. */
 export function TargetEditor({ index, itemType, target, dispatch }: TargetEditorProps) {
-  const used = target.affixes.map((t) => t.affix);
+  const used = target.affixes;
   const full = target.affixes.length >= MAX_ROWS;
 
   return (
@@ -25,19 +25,15 @@ export function TargetEditor({ index, itemType, target, dispatch }: TargetEditor
 
       {target.affixes.length === 0 && <p className="empty">{STRINGS.target.noAffixes}</p>}
       <ol className="rows">
-        {target.affixes.map((entry, i) => (
-          <li key={`${i}-${entry.affix}`} className="row">
+        {target.affixes.map((affix, i) => (
+          <li key={`${i}-${affix}`} className="row">
             <AffixPicker
               label={`${STRINGS.target.heading} ${i + 1}`}
-              options={legalAffixNames(index, itemType, used.filter((a) => a !== entry.affix))}
-              value={entry.affix}
-              onChange={(affix) => dispatch({ type: 'setTargetAffix', index: i, affix })}
+              options={legalAffixNames(index, itemType, used.filter((a) => a !== affix))}
+              value={affix}
+              onChange={(next) => dispatch({ type: 'setTargetAffix', index: i, affix: next })}
             />
             <div className="row-flags">
-              <label title={STRINGS.target.mustBeGaTitle} className="toggle">
-                <input type="checkbox" checked={entry.ga} onChange={() => dispatch({ type: 'toggleTargetGa', index: i })} />
-                {STRINGS.target.mustBeGa}
-              </label>
               <button type="button" onClick={() => dispatch({ type: 'removeTargetAffix', index: i })}>
                 {STRINGS.target.removeAffix}
               </button>

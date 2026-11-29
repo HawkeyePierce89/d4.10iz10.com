@@ -1,7 +1,20 @@
 // The ticket's solver regressions 1–7, built from the project owner's real
-// items. Route-wide assertions inspect `policySteps`: the step the
-// recommended policy takes at every state it can reach, whatever the
+// items, under the kept-row model: a row whose affix is in the target is
+// kept, from the start or from the step that rolls it, and a safe step never
+// changes a kept row. Route-wide assertions inspect `policySteps`: the step
+// the recommended policy takes at every state it can reach, whatever the
 // outcomes, not just the most likely path.
+//
+// Expected verdicts, each justified where the case is tested:
+// - cases 1, 2 (Adept's at hand), 2 (no Adept's) and 6: safe;
+// - case 2 with another row enchanted and no Adept's: not safe (safe if you
+//   farm Adept's);
+// - case 3: impossible;
+// - cases 4 and 5: risky (both were safe under the previous model, which let
+//   a safe step hit a target affix obtained along the way, with a warning);
+// - case 7: impossible under families, and not rejected on that ground with
+//   the assumption off;
+// - the strip test: still safe.
 
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
@@ -41,14 +54,17 @@ function cubeOf(step: RouteStep): { operation: OperationId; prism: string | null
   return step.action.kind === 'cube' ? { operation: step.action.operation, prism: step.action.prism } : null;
 }
 
-/** Every row a step can change, protected or ready. */
+/** Every kept row a step can change. */
 function hitAffixes(step: RouteStep): string[] {
-  return [...step.protectedHits, ...step.readyHits].flatMap((h) => h.row.candidates);
+  return step.protectedHits.flatMap((h) => h.row.candidates);
 }
 
-describe('regression 1: magic boots, GA Movement Speed and Life Regeneration', () => {
+describe('regression 1: magic boots, Movement Speed (kept) and Life Regeneration', () => {
   const c = CASES.boots;
 
+  // Safe: Movement Speed is the only kept row, and Remove Affix with
+  // Protector's matches Life Regeneration alone; the other three target
+  // affixes are then added, which touches no existing row.
   it('is safe and starts with Remove Affix with Protector’s', () => {
     const r = run(c);
     expect(r.verdict).toBe('safe');
@@ -57,11 +73,11 @@ describe('regression 1: magic boots, GA Movement Speed and Life Regeneration', (
     expect(r.next?.analysis.sourceRows).toEqual([1]);
   });
 
-  it('reports Remove Affix with Pragmatic as able to hit the GA row', () => {
+  it('reports Remove Affix with Pragmatic as able to hit the kept row', () => {
     const a = analyzeRecipe(c.state, c.target, 'removeAffix', PRISM.pragmatic);
     expect(a.safe).toBe(false);
-    expect(a.protectedHits.map((h) => h.row)).toEqual([0]);
-    expect(c.state.rows[0]).toMatchObject({ affix: 'Movement Speed', ga: true });
+    expect(a.keptHits.map((h) => h.row)).toEqual([0]);
+    expect(c.state.rows[0]).toMatchObject({ affix: 'Movement Speed' });
   });
 
   it('never uses the Pragmatic prism anywhere on the route', () => {
@@ -74,7 +90,10 @@ describe('regression 1: magic boots, GA Movement Speed and Life Regeneration', (
   });
 });
 
-describe('regression 2: rare two-handed axe with three GA rows, plus Strength', () => {
+describe('regression 2: rare two-handed axe with three kept rows, plus Strength', () => {
+  // Safe in both inventories: the three target rows are kept and the fourth
+  // affix is added, which touches no existing row; without Adept's the new
+  // row is enchanted into Strength at the Occultist when the add misses.
   it('adds Strength with Adept’s when Adept’s prisms are at hand', () => {
     const r = run(CASES.axe);
     expect(r.verdict).toBe('safe');
@@ -94,9 +113,9 @@ describe('regression 2: rare two-handed axe with three GA rows, plus Strength', 
     for (const step of rest) {
       expect(step.action.kind).toBe('occultist');
       if (step.action.kind !== 'occultist') continue;
-      // The new row: not protected and not yet enchanted, turned into Strength.
+      // The new row: not kept and not yet enchanted, turned into Strength.
       expect(step.action.row.protected).toBe(false);
-      expect(step.action.row.ga).not.toBe(true);
+      expect(step.action.row.enchanted).toBe(false);
       expect(step.action.into).not.toBe('keep');
       if (step.action.into !== 'keep') expect(step.action.into.affix).toBe('Strength');
     }
@@ -111,16 +130,19 @@ describe('regression 2: rare two-handed axe with three GA rows, plus Strength', 
     });
   }
 
-  it('reports Focused Reroll, Chaotic Reroll and Remove Affix with Aggressive as able to hit two GA rows', () => {
+  it('reports Focused Reroll, Chaotic Reroll and Remove Affix with Aggressive as able to hit two kept rows', () => {
     const c = CASES.axe;
     for (const operation of ['focusedReroll', 'chaoticReroll', 'removeAffix'] as const) {
       const a = analyzeRecipe(c.state, c.target, operation, PRISM.aggressive);
       expect(a.safe).toBe(false);
-      expect(a.protectedHits.map((h) => h.row)).toEqual([0, 2]);
-      for (const h of a.protectedHits) expect(c.state.rows[h.row]?.ga).toBe(true);
+      expect(a.keptHits.map((h) => h.row)).toEqual([0, 2]);
+      for (const h of a.keptHits) expect(c.target.affixes).toContain(c.state.rows[h.row]?.affix);
     }
   });
 
+  // Not safe: the slot is on Maximum Life, so the Occultist cannot turn an
+  // added row into Strength, and an add without Adept's may miss it; every
+  // reroll or removal of the miss can hit a kept row.
   it('calls no route safe when another row is already enchanted and there are no Adept’s prisms', () => {
     const r = run(CASES.axeEnchantedNoAdept);
     expect(r.verdict).not.toBe('safe');
@@ -135,6 +157,7 @@ describe('regression 2: rare two-handed axe with three GA rows, plus Strength', 
 });
 
 describe('regression 3: rare amulet with Resource Generation in the target', () => {
+  // Impossible: settled by the target check before any route is searched.
   it('is impossible and names Resource Generation as not legal on an amulet', () => {
     const r = run(CASES.amulet);
     expect(r.verdict).toBe('impossible');
@@ -146,8 +169,19 @@ describe('regression 3: rare amulet with Resource Generation in the target', () 
 describe('regression 4: legendary pants', () => {
   const c = CASES.pants;
 
-  it('is safe', () => {
-    expect(run(c).verdict).toBe('safe');
+  // Risky (safe under the previous model). Strength is kept from the start and
+  // the pants are full, so every change is a reroll or an Occultist enchant.
+  // Only one row can be enchanted; the other target affixes come from
+  // rerolls, and a reroll whose source set can hold a target affix obtained
+  // earlier is not safe now.
+  it('is risky', () => {
+    const r = run(c);
+    expect(r.verdict).toBe('risky');
+    expect(r.successChance).toBeGreaterThan(0);
+    expect(r.successChance).toBeLessThan(1);
+    expect(r.routes.length).toBeGreaterThan(0);
+    // The risk is a kept row being changed somewhere on the policy.
+    expect(r.policySteps.some((step) => step.failChance > 0 && step.protectedHits.length > 0)).toBe(true);
   });
 
   it('never proposes Remove Affix or Add Affix', () => {
@@ -165,17 +199,15 @@ describe('regression 4: legendary pants', () => {
     }
   });
 
-  it('has no recommended step that can hit the Strength row', () => {
+  it('recommends a first step that cannot hit the Strength row', () => {
     const r = run(c);
     expect(r.next?.analysis.sourceRows).not.toContain(0);
-    expect(r.policySteps.length).toBeGreaterThan(1);
-    for (const step of r.policySteps) {
-      expect(hitAffixes(step)).not.toContain('Strength');
-      // Strength stays on the item in every state the route can reach.
-      expect(step.rows.some((row) => row.affix === 'Strength')).toBe(true);
-    }
+    expect(r.next?.analysis.keptHits).toEqual([]);
+    expect(hitAffixes(r.policySteps[0] as RouteStep)).not.toContain('Strength');
   });
 
+  // Safe: three rows are kept and only "to Bash" has to change; the
+  // Occultist turns it into a junk class first, then into the missing affix.
   it('enchants a junk row into any member of the class the plan accepts, at the class-level cost', () => {
     const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']);
     const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
@@ -210,11 +242,23 @@ describe('regression 4: legendary pants', () => {
 describe('regression 5: rare ring', () => {
   const c = CASES.ring;
 
-  it('is safe', () => {
-    expect(run(c).verdict).toBe('safe');
+  // Risky (safe under the previous model, whose route carried ready-row
+  // warnings on steps that can knock out an obtained target affix). None of
+  // the ring's affixes is wanted, so nothing is kept at the start; but every
+  // target affix obtained along the way is kept, and the route cannot finish
+  // without a step that can hit one.
+  it('is risky', () => {
+    const r = run(c);
+    expect(r.verdict).toBe('risky');
+    expect(r.successChance).toBeGreaterThan(0);
+    expect(r.successChance).toBeLessThan(1);
+    expect(classifyRows(c.state, c.target).every((k) => !k.kept)).toBe(true);
+    // The first step is safe; the loss comes from a later step that can hit a target affix obtained earlier.
+    expect(r.next?.analysis.keptHits).toEqual([]);
+    expect(r.policySteps.some((step) => step.failChance > 0 && step.protectedHits.length > 0)).toBe(true);
   });
 
-  it('does every removal before the fourth affix', () => {
+  it('does its removals before the fourth affix', () => {
     const r = run(c);
     const removals = r.policySteps.filter((s) => cubeOf(s)?.operation === 'removeAffix');
     expect(removals.length).toBeGreaterThan(0);
@@ -222,42 +266,28 @@ describe('regression 5: rare ring', () => {
       expect(step.legendary).toBe(false);
       expect(step.rows.length).toBeLessThan(4);
     }
-    // Along the most likely path the removals come first.
-    const firstNonRemoval = r.steps.findIndex((s) => cubeOf(s)?.operation !== 'removeAffix');
-    expect(r.steps.slice(firstNonRemoval).some((s) => cubeOf(s)?.operation === 'removeAffix')).toBe(false);
-  });
-
-  it('puts the ready-row warning on every step that can knock out an obtained target affix', () => {
-    const r = run(c);
-    const hitting = r.policySteps.filter((s) => s.readyHits.length > 0);
-    expect(hitting.length).toBeGreaterThan(0);
-    expect(r.readyRowWarnings.map((w) => w.step)).toEqual(hitting);
-    for (const w of r.readyRowWarnings) {
-      for (const h of w.step.readyHits) {
-        expect(h.row.ready).toBe(true);
-        expect(h.chance).toBeGreaterThan(0);
-      }
-    }
   });
 });
 
 describe('regression 6: rare boots with three unwanted affixes', () => {
   const c = CASES.junkBoots;
 
+  // Safe: nothing is kept at the start, so the item is stripped with Remove
+  // Affix and no prism, and the target affixes are added one by one.
   it('strips the item with Remove Affix and no prism', () => {
     const r = run(c);
     expect(r.verdict).toBe('safe');
-    expect(classifyRows(c.state, c.target).every((k) => !k.protected && !k.ready)).toBe(true);
+    expect(classifyRows(c.state, c.target).every((k) => !k.kept)).toBe(true);
     expect(r.next?.action).toMatchObject({ kind: 'cube', operation: 'removeAffix', prism: null });
     expect(r.steps.slice(0, 3).map(cubeOf)).toEqual([
       { operation: 'removeAffix', prism: null },
       { operation: 'removeAffix', prism: null },
       { operation: 'removeAffix', prism: null },
     ]);
-    // Wherever the item has nothing to keep (the start, every partly
-    // stripped item, and an item whose only added row missed), the route
-    // strips without a prism.
-    const strip = r.policySteps.filter((s) => s.rows.length > 0 && s.rows.every((row) => !row.protected && !row.ready));
+    // Wherever the item has no kept row (the start, every partly stripped
+    // item, and an item whose only added row missed), the route strips
+    // without a prism.
+    const strip = r.policySteps.filter((s) => s.rows.length > 0 && s.rows.every((row) => !row.protected));
     expect(strip.length).toBeGreaterThanOrEqual(3);
     for (const step of strip) expect(cubeOf(step)).toEqual({ operation: 'removeAffix', prism: null });
   });
@@ -266,6 +296,8 @@ describe('regression 6: rare boots with three unwanted affixes', () => {
 describe('regression 7: a target with two skill-rank affixes', () => {
   const c = CASES.skillRanks;
 
+  // Impossible: two skill ranks share a family, which the target check
+  // rejects under the families assumption; with it off, the target passes.
   it('is impossible under the families assumption and names it', () => {
     const r = run(c, {}, true);
     expect(r.verdict).toBe('impossible');
@@ -281,12 +313,12 @@ describe('regression 7: a target with two skill-rank affixes', () => {
 });
 
 describe('stripping never cuts the safe route off', () => {
-  // Only Aggressive and Chromatic prisms at hand. On the empty item the only
-  // clean step is an Aggressive add, which always misses this target; the
-  // one-row item it leaves has nothing to keep. Forcing the strip there would
-  // loop back to the empty item for ever.
+  // Only Aggressive and Chromatic prisms at hand. On the empty item an
+  // Aggressive add always misses this target; the one-row item it leaves has
+  // no kept row. Forcing the strip there would loop back to the empty item
+  // for ever. Still safe: the override is dropped where it cuts the route off.
   const inventory: PrismInventory = { ...NO_PRISMS, [PRISM.aggressive]: null, [PRISM.chromatic]: null };
-  const state = item('ChestArmor', ['Physical Resistance+ga', 'Impairment Reduction+ga', 'Life on Kill']);
+  const state = item('ChestArmor', ['Physical Resistance', 'Impairment Reduction', 'Life on Kill']);
   const goal = target('Life Regeneration', 'Lightning Resistance', 'Armor');
 
   it('still finds a safe route with a finite expected cost', () => {

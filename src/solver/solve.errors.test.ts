@@ -15,8 +15,8 @@ describe('dependence check errors', () => {
       return original.call(this, keep);
     });
     try {
-      const state = item('Axe', ['Strength+ga', 'Life On Hit']);
-      const goal = target('Strength+ga', 'Weapon Damage', 'Maximum Life');
+      const state = item('Axe', ['Strength', 'Life On Hit']);
+      const goal = target('Strength', 'Weapon Damage', 'Maximum Life');
       expect(() => solve(state, goal, DEFAULT_ASSUMPTIONS, {})).toThrow('broken invariant');
       expect(calls).toBe(2);
     } finally {
@@ -25,8 +25,8 @@ describe('dependence check errors', () => {
   });
 
   it('propagates it from the separate check too', () => {
-    const state = item('Axe', ['Strength+ga', 'Life On Hit']);
-    const goal = target('Strength+ga', 'Weapon Damage', 'Maximum Life');
+    const state = item('Axe', ['Strength', 'Life On Hit']);
+    const goal = target('Strength', 'Weapon Damage', 'Maximum Life');
     const main = solve(state, goal, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
     const graph = vi.spyOn(GraphExplorer.prototype, 'graph').mockImplementation(() => {
       throw new TypeError('broken invariant');

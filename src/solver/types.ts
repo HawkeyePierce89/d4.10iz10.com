@@ -34,9 +34,11 @@ export interface StepRow {
   affix: string | null;
   /** Affixes the row may hold: the affix itself when known, else every member of its class. */
   candidates: readonly string[];
-  /** Greater Affix, or null when unknown. */
+  /** Always null: the planner no longer models Greater Affixes. */
   ga: boolean | null;
+  /** The row is kept: its affix is in the target. */
   protected: boolean;
+  /** Always false: the ready-row notion is gone. */
   ready: boolean;
   enchanted: boolean;
 }
@@ -65,10 +67,11 @@ export interface RouteStep {
   /** The item's rows before the step; for the next step, the current item's rows in order. */
   rows: readonly StepRow[];
   action: StepAction;
-  /** Protected rows the step can change; non-empty only on a risky route. */
+  /** Kept rows the step can change; non-empty only on a risky route. */
   protectedHits: readonly StepRowHit[];
+  /** Always empty: the ready-row notion is gone. */
   readyHits: readonly StepRowHit[];
-  /** Estimated chance the step changes a protected row. */
+  /** Estimated chance the step changes a kept row. */
   failChance: number;
   /** Estimated chance the step leaves the item as it was, so it is repeated. */
   repeatChance: number;

@@ -12,7 +12,7 @@
 import type { GameIndex } from '../data/gameData.ts';
 import { ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { makeRow } from '../rules/state.ts';
-import { MAX_ROWS, type AssumptionId, type Assumptions, type ItemState, type Rarity, type Row, type Target, type TargetAffix } from '../rules/types.ts';
+import { MAX_ROWS, type AssumptionId, type Assumptions, type ItemState, type Rarity, type Row, type Target } from '../rules/types.ts';
 
 /** Prism counts as the player entered them; null is "left blank". */
 export type InventoryInput = Readonly<Record<string, number | null>>;
@@ -24,7 +24,7 @@ export interface PlannerState {
   inventory: InventoryInput;
 }
 
-export type RowFlag = 'ga' | 'enchanted' | 'manualProtect';
+export type RowFlag = 'enchanted';
 
 export type PlannerAction =
   | { type: 'setItemType'; itemType: string }
@@ -36,7 +36,6 @@ export type PlannerAction =
   | { type: 'addTargetAffix'; affix: string }
   | { type: 'setTargetAffix'; index: number; affix: string }
   | { type: 'removeTargetAffix'; index: number }
-  | { type: 'toggleTargetGa'; index: number }
   | { type: 'setAssumption'; id: AssumptionId; value: Assumptions[AssumptionId] }
   | { type: 'setPrismCount'; prism: string; count: number | null }
   /** Replace the item outright: a restored state. */
@@ -103,11 +102,11 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
 
   const sanitizeTarget = (itemType: string, target: Target): Target => {
     const seen = new Set<string>();
-    const affixes: TargetAffix[] = [];
-    for (const t of target.affixes) {
-      if (affixes.length >= MAX_ROWS || seen.has(t.affix) || !legal(itemType, t.affix)) continue;
-      seen.add(t.affix);
-      affixes.push(t);
+    const affixes: string[] = [];
+    for (const affix of target.affixes) {
+      if (affixes.length >= MAX_ROWS || seen.has(affix) || !legal(itemType, affix)) continue;
+      seen.add(affix);
+      affixes.push(affix);
     }
     return { affixes };
   };
@@ -157,23 +156,17 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
       }
       case 'addTargetAffix': {
         if (target.affixes.length >= MAX_ROWS || !legal(item.itemType, action.affix)) return state;
-        if (target.affixes.some((t) => t.affix === action.affix)) return state;
-        return { ...state, target: { affixes: [...target.affixes, { affix: action.affix, ga: false }] } };
+        if (target.affixes.includes(action.affix)) return state;
+        return { ...state, target: { affixes: [...target.affixes, action.affix] } };
       }
       case 'setTargetAffix': {
-        const entry = target.affixes[action.index];
-        if (entry === undefined || !legal(item.itemType, action.affix)) return state;
-        if (target.affixes.some((t, i) => i !== action.index && t.affix === action.affix)) return state;
-        return { ...state, target: { affixes: replaceAt(target.affixes, action.index, { ...entry, affix: action.affix }) } };
+        if (!inRange(target.affixes, action.index) || !legal(item.itemType, action.affix)) return state;
+        if (target.affixes.some((t, i) => i !== action.index && t === action.affix)) return state;
+        return { ...state, target: { affixes: replaceAt(target.affixes, action.index, action.affix) } };
       }
       case 'removeTargetAffix': {
         if (!inRange(target.affixes, action.index)) return state;
         return { ...state, target: { affixes: removeAt(target.affixes, action.index) } };
-      }
-      case 'toggleTargetGa': {
-        const entry = target.affixes[action.index];
-        if (entry === undefined) return state;
-        return { ...state, target: { affixes: replaceAt(target.affixes, action.index, { ...entry, ga: !entry.ga }) } };
       }
       case 'setAssumption': {
         const def = ASSUMPTIONS[action.id] as { choices: readonly { value: unknown }[] } | undefined;

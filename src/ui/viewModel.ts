@@ -59,7 +59,6 @@ export function stepRowText(row: StepRow): string {
         ? STRINGS.row.known(row.affix)
         : STRINGS.row.anyOf(quoted(row.candidates.slice(0, 3)), row.candidates.length);
   const flags: string[] = [];
-  if (row.ga === true) flags.push(STRINGS.row.ga);
   if (row.protected) flags.push(STRINGS.row.protected);
   if (row.ready) flags.push(STRINGS.row.ready);
   if (row.enchanted) flags.push(STRINGS.row.enchanted);
@@ -75,9 +74,9 @@ export function itemRowText(item: ItemState, target: Target, index: number): str
     index,
     affix: row.affix,
     candidates: [row.affix],
-    ga: row.ga,
-    protected: c?.protected ?? false,
-    ready: c?.ready ?? false,
+    ga: null,
+    protected: c?.kept ?? false,
+    ready: false,
     enchanted: row.enchanted,
   });
 }
@@ -142,10 +141,8 @@ export interface ActionView {
   touches: readonly string[];
   outcomes: readonly OutcomeView[];
   safe: boolean;
-  /** Why the action is or is not safe: the reason, then each protected row it can hit. */
+  /** Why the action is or is not safe: the reason, then each kept row it can hit. */
   safety: readonly string[];
-  /** Ready rows the action can hit. */
-  readyWarnings: readonly string[];
   /** Occultist only: the estimated number of enchants. */
   expectedEnchants: string | null;
 }
@@ -189,7 +186,7 @@ export function outcomeViews(item: ItemState, target: Target, analysis: ActionAn
 
 export function actionView(index: GameIndex, item: ItemState, target: Target, next: NextStep): ActionView {
   const { action, analysis } = next;
-  // The same chance the protected and ready warnings carry, so the two lists agree under every assumption.
+  // The same chance the kept-row hits carry, so the two lists agree under every assumption.
   const touches = analysis.sourceRows.map((r) => `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`);
   const hitLine = (h: { row: number; chance: number }): string => `${itemRowText(item, target, h.row)}: ${formatChance(h.chance)}`;
 
@@ -209,7 +206,7 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
         ? STRINGS.next.occultistIntoAny(row, quoted(next.anyOf))
         : STRINGS.next.occultistInto(row, action.affix);
   }
-  const safety = analysis.safe ? [keep ? STRINGS.next.safeKeep : STRINGS.next.safe] : [STRINGS.next.unsafe, ...analysis.protectedHits.map(hitLine)];
+  const safety = analysis.safe ? [keep ? STRINGS.next.safeKeep : STRINGS.next.safe] : [STRINGS.next.unsafe, ...analysis.keptHits.map(hitLine)];
   return {
     kind: action.kind,
     title,
@@ -218,7 +215,6 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
     outcomes: outcomeViews(item, target, analysis),
     safe: analysis.safe,
     safety,
-    readyWarnings: analysis.readyHits.map(hitLine),
     expectedEnchants: action.kind === 'occultist' && !keep ? formatEstimate(analysis.expectedOperations) : null,
   };
 }
@@ -255,7 +251,7 @@ export function materialLines(index: GameIndex, m: ExpectedMaterials): MaterialL
 
 export interface StepView {
   text: string;
-  /** Protected rows the step can change, with chances. */
+  /** Kept rows the step can change, with chances. */
   protectedHits: readonly string[];
   readyHits: readonly string[];
   /** The step is repeated until its outcome comes. */

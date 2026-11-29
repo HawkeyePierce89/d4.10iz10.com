@@ -17,8 +17,8 @@ class BrokenStorage extends MemoryStorage {
 function sample(): PlannerState {
   const base = initialState(gameIndex);
   return {
-    item: item('Boots', ['Movement Speed+ga', 'Strength+ench', 'Armor+prot']),
-    target: target('Movement Speed+ga', 'Strength', 'to War Cry'),
+    item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor']),
+    target: target('Movement Speed', 'Strength', 'to War Cry'),
     assumptions: { ...base.assumptions, families: false, occultistOffer: 3 },
     inventory: { ...base.inventory, [prismId("Adept's Tuning Prism")]: 4, [prismId('Aggressive Tuning Prism')]: 0 },
   };
@@ -42,14 +42,14 @@ describe('session persistence', () => {
   it('keeps a prism count decremented by a reported outcome', () => {
     const adept = prismId("Adept's Tuning Prism");
     const reduce = makeReducer(gameIndex);
-    const after = reduce(sample(), { type: 'reportOutcome', item: item('Boots', ['Movement Speed+ga', 'Strength+ench', 'Armor+prot', 'Maximum Life']), prism: adept });
+    const after = reduce(sample(), { type: 'reportOutcome', item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor', 'Maximum Life']), prism: adept });
     expect(after.inventory[adept]).toBe(3);
     const storage = new MemoryStorage();
     saveSession(storage, gameIndex, after);
     const loaded = loadSession(storage, gameIndex);
     expect(loaded).toEqual(after);
     expect(loaded?.inventory[adept]).toBe(3);
-    expect(SESSION_FORMAT).toBe(1);
+    expect(SESSION_FORMAT).toBe(2);
   });
 
   it('versions the key with the data version', () => {
@@ -87,6 +87,30 @@ describe('session persistence', () => {
     expect(storage.map.has(sessionKey(gameIndex))).toBe(false);
   });
 
+  it('discards a format-1 session (Greater Affix and protection flags) and starts fresh', () => {
+    const storage = new MemoryStorage();
+    const old = {
+      format: 1,
+      dataVersion: gameIndex.dataVersion,
+      state: {
+        ...sample(),
+        item: { itemType: 'Boots', rarity: 'nonLegendary', rows: [{ affix: 'Movement Speed', ga: true, enchanted: false, manualProtect: true }] },
+        target: { affixes: [{ affix: 'Movement Speed', ga: true }] },
+      },
+    };
+    storage.setItem(sessionKey(gameIndex), JSON.stringify(old));
+    expect(loadSession(storage, gameIndex)).toBeNull();
+    expect(storage.map.has(sessionKey(gameIndex))).toBe(false);
+    // Even with the current format number, the old shapes do not parse.
+    expect(parseSession(gameIndex, JSON.stringify({ ...old, format: SESSION_FORMAT }))).toBeNull();
+  });
+
+  it('saves no Greater Affix or protection key', () => {
+    const text = serializeSession(gameIndex, sample());
+    expect(text).not.toContain('"ga"');
+    expect(text).not.toContain('manualProtect');
+  });
+
   it('rejects envelopes of another format or data version', () => {
     const text = serializeSession(gameIndex, sample());
     const env = JSON.parse(text) as Record<string, unknown>;
@@ -103,29 +127,29 @@ describe('session persistence', () => {
     ['an unknown rarity', (s) => ((s.item as Record<string, unknown>).rarity = 'mythic')],
     ['rows that are not a list', (s) => ((s.item as Record<string, unknown>).rows = 'x')],
     ['a row without flags', (s) => ((s.item as Record<string, unknown>).rows = [{ affix: 'Strength' }])],
-    ['an affix illegal on the item type', (s) => ((s.item as Record<string, unknown>).rows = [{ affix: 'Weapon Damage', ga: false, enchanted: false, manualProtect: false }])],
+    ['an affix illegal on the item type', (s) => ((s.item as Record<string, unknown>).rows = [{ affix: 'Weapon Damage', enchanted: false }])],
     ['a duplicate row', (s) => {
-      const r = { affix: 'Strength', ga: false, enchanted: false, manualProtect: false };
+      const r = { affix: 'Strength', enchanted: false };
       (s.item as Record<string, unknown>).rows = [r, r];
     }],
     ['two enchanted rows', (s) => {
       (s.item as Record<string, unknown>).rows = [
-        { affix: 'Strength', ga: false, enchanted: true, manualProtect: false },
-        { affix: 'Armor', ga: false, enchanted: true, manualProtect: false },
+        { affix: 'Strength', enchanted: true },
+        { affix: 'Armor', enchanted: true },
       ];
     }],
     ['five rows', (s) => {
-      (s.item as Record<string, unknown>).rows = ['Strength', 'Armor', 'Movement Speed', 'Fire Resistance', 'Cold Resistance'].map((affix) => ({ affix, ga: false, enchanted: false, manualProtect: false }));
+      (s.item as Record<string, unknown>).rows = ['Strength', 'Armor', 'Movement Speed', 'Fire Resistance', 'Cold Resistance'].map((affix) => ({ affix, enchanted: false }));
     }],
     ['four rows on a non-Legendary item', (s) => {
       const i = s.item as Record<string, unknown>;
       i.rarity = 'nonLegendary';
-      i.rows = ['Strength', 'Armor', 'Movement Speed', 'Fire Resistance'].map((affix) => ({ affix, ga: false, enchanted: false, manualProtect: false }));
+      i.rows = ['Strength', 'Armor', 'Movement Speed', 'Fire Resistance'].map((affix) => ({ affix, enchanted: false }));
     }],
     ['a missing target', (s) => delete s.target],
-    ['an illegal target affix', (s) => (s.target = { affixes: [{ affix: 'Weapon Damage', ga: false }] })],
-    ['a duplicate target affix', (s) => (s.target = { affixes: [{ affix: 'Strength', ga: false }, { affix: 'Strength', ga: true }] })],
-    ['a target entry without a GA flag', (s) => (s.target = { affixes: [{ affix: 'Strength' }] })],
+    ['an illegal target affix', (s) => (s.target = { affixes: ['Weapon Damage'] })],
+    ['a duplicate target affix', (s) => (s.target = { affixes: ['Strength', 'Strength'] })],
+    ['a target entry that is not an affix name', (s) => (s.target = { affixes: [{ affix: 'Strength' }] })],
     ['a negative prism count', (s) => ((s.inventory as Record<string, unknown>)[prismId("Adept's Tuning Prism")] = -1)],
     ['a fractional prism count', (s) => ((s.inventory as Record<string, unknown>)[prismId("Adept's Tuning Prism")] = 1.5)],
     ['a text prism count', (s) => ((s.inventory as Record<string, unknown>)[prismId("Adept's Tuning Prism")] = '3')],

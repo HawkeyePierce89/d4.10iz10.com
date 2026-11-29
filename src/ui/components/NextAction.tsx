@@ -47,20 +47,6 @@ export function NextAction({ view }: { view: ResultView }) {
         )}
       </div>
 
-      {next.readyWarnings.length > 0 && (
-        <div className="warning ready-warning" role="status">
-          <p>
-            <span aria-hidden="true">⚠ </span>
-            {STRINGS.next.readyHeading}:
-          </p>
-          <ul>
-            {next.readyWarnings.map((t, i) => (
-              <li key={i}>{t}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       <details className="outcomes">
         <summary>
           {STRINGS.next.outcomesHeading} ({next.outcomes.length})

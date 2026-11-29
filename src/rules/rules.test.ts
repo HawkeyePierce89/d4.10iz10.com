@@ -54,40 +54,29 @@ describe('prism inventory', () => {
 });
 
 describe('row classification', () => {
-  const t = target('Strength+ga', 'Maximum Life', 'Armor+ga');
+  const t = target('Strength', 'Maximum Life');
 
-  it('a GA row of a target affix is protected, and so not reported as ready', () => {
-    expect(classifyRow(row('Strength+ga'), t)).toEqual({ protected: true, protectionReasons: ['gaTarget'], ready: false, inTarget: true });
+  it('a row whose affix is in the target is kept, enchanted or not', () => {
+    expect(classifyRow(row('Strength'), t)).toEqual({ kept: true });
+    expect(classifyRow(row('Maximum Life+ench'), t)).toEqual({ kept: true });
   });
 
-  it('a non-GA target row is ready when the target does not need GA, and not protected', () => {
-    expect(classifyRow(row('Maximum Life'), t)).toEqual({ protected: false, protectionReasons: [], ready: true, inTarget: true });
-    expect(classifyRow(row('Maximum Life+ga'), t).protected).toBe(true);
+  it('every other row is expendable', () => {
+    expect(classifyRow(row('Armor'), t)).toEqual({ kept: false });
+    expect(classifyRow(row('Armor'), target())).toEqual({ kept: false });
   });
 
-  it('a non-GA row of a must-be-GA affix is neither ready nor protected', () => {
-    expect(classifyRow(row('Armor'), t)).toEqual({ protected: false, protectionReasons: [], ready: false, inTarget: true });
-  });
-
-  it('manual protection marks a row protected but never ready', () => {
-    expect(classifyRow(row('Movement Speed+prot'), t)).toEqual({ protected: true, protectionReasons: ['manual'], ready: false, inTarget: false });
-    expect(classifyRow(row('Movement Speed+ga+prot'), t).ready).toBe(false);
-    expect(classifyRow(row('Strength+ga+prot'), t).protectionReasons).toEqual(['gaTarget', 'manual']);
-    expect(classifyRow(row('Movement Speed+ga'), t).protected).toBe(false);
-  });
-
-  it('lists the protected and ready rows of a state', () => {
-    const s = item('Boots', ['Strength+ga', 'Maximum Life', 'Armor', 'Movement Speed+prot']);
+  it('lists the kept rows of a state', () => {
+    const s = item('Boots', ['Strength', 'Armor', 'Maximum Life', 'Movement Speed']);
     const classes = classifyRows(s, t);
     expect(classes).toHaveLength(4);
-    expect(classes.flatMap((c, i) => (c.protected ? [i] : []))).toEqual([0, 3]);
-    expect(classes.flatMap((c, i) => (c.ready ? [i] : []))).toEqual([1]);
+    expect(classes.flatMap((c, i) => (c.kept ? [i] : []))).toEqual([0, 2]);
   });
 });
 
 describe('item state', () => {
   it('accepts a consistent item', () => {
-    expect(checkItemState(gameIndex, item('Boots', ['Strength+ga', 'Maximum Life+ench']))).toEqual([]);
+    expect(checkItemState(gameIndex, item('Boots', ['Strength', 'Maximum Life+ench']))).toEqual([]);
     expect(enchantedRow(item('Boots', ['Strength', 'Maximum Life+ench']))).toBe(1);
     expect(enchantedRow(item('Boots', ['Strength']))).toBeNull();
   });
@@ -106,39 +95,31 @@ describe('item state', () => {
   });
 
   it('gives equal states equal keys and different states different keys', () => {
-    const a = item('Boots', ['Strength+ga', 'Armor']);
-    expect(stateKey(a)).toBe(stateKey(item('Boots', ['Strength+ga', 'Armor'])));
+    const a = item('Boots', ['Strength+ench', 'Armor']);
+    expect(stateKey(a)).toBe(stateKey(item('Boots', ['Strength+ench', 'Armor'])));
     expect(stateKey(a)).not.toBe(stateKey(item('Boots', ['Strength', 'Armor'])));
-    expect(stateKey(a)).not.toBe(stateKey(item('Boots', ['Strength+ga', 'Armor'], 'legendary')));
-    expect(makeRow('Armor')).toEqual({ affix: 'Armor', ga: false, enchanted: false, manualProtect: false });
+    expect(stateKey(a)).not.toBe(stateKey(item('Boots', ['Strength+ench', 'Armor'], 'legendary')));
+    expect(makeRow('Armor')).toEqual({ affix: 'Armor', enchanted: false });
+    expect(makeRow('Armor', { enchanted: true })).toEqual({ affix: 'Armor', enchanted: true });
   });
 });
 
 describe('target checks', () => {
-  it('the goal is met when every target affix is present with GA where required', () => {
-    const t = target('Strength+ga', 'Maximum Life');
-    expect(isGoalMet(item('Boots', ['Maximum Life', 'Armor', 'Strength+ga']), t)).toBe(true);
-    expect(isGoalMet(item('Boots', ['Maximum Life', 'Strength']), t)).toBe(false);
-    expect(isGoalMet(item('Boots', ['Strength+ga']), t)).toBe(false);
+  it('the goal is met when every target affix is present', () => {
+    const t = target('Strength', 'Maximum Life');
+    expect(isGoalMet(item('Boots', ['Maximum Life', 'Armor', 'Strength']), t)).toBe(true);
+    expect(isGoalMet(item('Boots', ['Maximum Life+ench', 'Strength']), t)).toBe(true);
+    expect(isGoalMet(item('Boots', ['Strength']), t)).toBe(false);
     expect(isGoalMet(item('Boots', ['Armor']), target())).toBe(true);
   });
 
   it('a reachable target has no reasons', () => {
-    expect(checkTarget(gameIndex, item('Boots', ['Strength+ga']), target('Strength+ga', 'to War Cry', 'Maximum Life'), DEFAULT_ASSUMPTIONS)).toEqual([]);
+    expect(checkTarget(gameIndex, item('Boots', ['Strength']), target('Strength', 'to War Cry', 'Maximum Life'), DEFAULT_ASSUMPTIONS)).toEqual([]);
   });
 
   it('an affix not legal on the item type', () => {
     expect(checkTarget(gameIndex, item('Boots', []), target('Critical Strike Chance'), DEFAULT_ASSUMPTIONS)).toEqual([
       { kind: 'notLegal', affix: 'Critical Strike Chance', itemType: 'Boots' },
-    ]);
-  });
-
-  it('a must-be-GA affix without an existing GA row', () => {
-    expect(checkTarget(gameIndex, item('Boots', ['Strength']), target('Strength+ga'), DEFAULT_ASSUMPTIONS)).toEqual([
-      { kind: 'gaMissing', affix: 'Strength' },
-    ]);
-    expect(checkTarget(gameIndex, item('Boots', ['Armor+ga']), target('Strength+ga'), DEFAULT_ASSUMPTIONS)).toEqual([
-      { kind: 'gaMissing', affix: 'Strength' },
     ]);
   });
 
@@ -150,21 +131,17 @@ describe('target checks', () => {
     expect(checkTarget(gameIndex, item('Boots', []), t, { ...DEFAULT_ASSUMPTIONS, families: false })).toEqual([]);
   });
 
-  it('a protected row that breaks the families assumption with the target', () => {
-    const s = item('Boots', ['to Kick+prot']);
-    expect(checkTarget(gameIndex, s, target('to War Cry'), DEFAULT_ASSUMPTIONS)).toEqual([
-      { kind: 'familyConflict', affixes: ['to War Cry', 'to Kick'], family: 'S04_SkillRankBonus', assumption: 'families' },
-    ]);
-    // Unprotected, the row can be rerolled away.
+  it('a row outside the target never rules the target out: it is expendable', () => {
+    // A row of the same family as a target affix can be rerolled away.
     expect(checkTarget(gameIndex, item('Boots', ['to Kick']), target('to War Cry'), DEFAULT_ASSUMPTIONS)).toEqual([]);
+    // Four rows outside a four-affix target are expendable too.
+    const full = item('Boots', ['Armor', 'Dodge Chance', 'Fire Resistance', 'Cold Resistance']);
+    expect(checkTarget(gameIndex, full, target('Strength', 'Maximum Life', 'Movement Speed', 'to War Cry'), DEFAULT_ASSUMPTIONS)).toEqual([]);
   });
 
-  it('more than four affixes, counting protected rows outside the target', () => {
-    const s = item('Boots', ['Armor+prot', 'Dodge Chance+ga+prot']);
-    expect(checkTarget(gameIndex, s, target('Strength', 'Maximum Life', 'Movement Speed'), DEFAULT_ASSUMPTIONS)).toEqual([
-      { kind: 'tooManyAffixes', count: 5, max: 4 },
-    ]);
-    expect(checkTarget(gameIndex, s, target('Strength', 'Maximum Life'), DEFAULT_ASSUMPTIONS)).toEqual([]);
+  it('more than four target affixes', () => {
+    const t = target('Strength', 'Maximum Life', 'Movement Speed', 'Armor', 'Dodge Chance');
+    expect(checkTarget(gameIndex, item('Boots', []), t, DEFAULT_ASSUMPTIONS)).toEqual([{ kind: 'tooManyAffixes', count: 5, max: 4 }]);
   });
 
   it('a target affix listed twice', () => {

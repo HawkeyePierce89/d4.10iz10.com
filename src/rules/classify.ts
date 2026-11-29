@@ -1,46 +1,22 @@
 // Row classification against the target.
 //
-// - Protected: a GA row whose affix is in the target, or a row the player
-//   marked by hand. A safe route never changes a protected row.
-// - Ready: an unprotected row that already satisfies its target entry (the
-//   affix is in the target, with GA when the target requires it). Hitting a
-//   ready row is not a loss of the target outright, but it throws away
-//   progress, so the solver avoids it when it can and warns when it cannot.
-//
-// The two never overlap: a protected row is reported as protected only, so
-// a GA target row (protected) is never also a ready row. Manual protection
-// only marks a row as protected; it never makes it ready.
+// A row is kept when its affix is in the target; every other row is
+// expendable. A safe route never changes a kept row, and that includes a row
+// that becomes kept along the way, when a step rolls a target affix.
 
-import type { ItemState, Row, Target, TargetAffix } from './types.ts';
-
-export type ProtectionReason = 'gaTarget' | 'manual';
+import type { ItemState, Row, Target } from './types.ts';
 
 export interface RowClass {
-  protected: boolean;
-  /** Why the row is protected; both reasons can hold. */
-  protectionReasons: readonly ProtectionReason[];
-  ready: boolean;
-  /** The row's affix is one of the target affixes. */
-  inTarget: boolean;
+  /** The row's affix is one of the target affixes, so no safe step may change it. */
+  kept: boolean;
 }
 
-export function targetEntry(target: Target, affix: string): TargetAffix | undefined {
-  return target.affixes.find((t) => t.affix === affix);
+export function inTarget(target: Target, affix: string): boolean {
+  return target.affixes.includes(affix);
 }
 
 export function classifyRow(row: Row, target: Target): RowClass {
-  const entry = targetEntry(target, row.affix);
-  const inTarget = entry !== undefined;
-  const reasons: ProtectionReason[] = [];
-  if (inTarget && row.ga) reasons.push('gaTarget');
-  if (row.manualProtect) reasons.push('manual');
-  const isProtected = reasons.length > 0;
-  return {
-    protected: isProtected,
-    protectionReasons: reasons,
-    ready: !isProtected && entry !== undefined && (!entry.ga || row.ga),
-    inTarget,
-  };
+  return { kept: inTarget(target, row.affix) };
 }
 
 export function classifyRows(state: ItemState, target: Target): RowClass[] {

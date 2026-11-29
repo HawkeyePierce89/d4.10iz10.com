@@ -15,12 +15,8 @@ export const MAX_ROWS = 4;
 export interface Row {
   /** Affix display name. */
   affix: string;
-  /** Greater Affix. */
-  ga: boolean;
   /** The row holds the item's Occultist slot. The Cube skips it. */
   enchanted: boolean;
-  /** Marked by the player as a row that must not change. */
-  manualProtect: boolean;
 }
 
 export interface ItemState {
@@ -30,15 +26,12 @@ export interface ItemState {
   rows: readonly Row[];
 }
 
-export interface TargetAffix {
-  /** Affix display name. */
-  affix: string;
-  /** The affix must be a Greater Affix. */
-  ga: boolean;
-}
-
+/**
+ * The wanted affixes, by display name. A row whose affix is in the target is
+ * kept: no safe step may change it.
+ */
 export interface Target {
-  affixes: readonly TargetAffix[];
+  affixes: readonly string[];
 }
 
 /**

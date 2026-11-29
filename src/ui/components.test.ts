@@ -38,13 +38,13 @@ describe('component smoke renders', () => {
   });
 
   it('renders the item editor with rows, toggles and an add-row picker', () => {
-    const html = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed+ga', 'Strength+ench']), dispatch: noop }));
+    const html = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength+ench']), dispatch: noop }));
     expect(html).toContain(STRINGS.item.heading);
     expect(html).toContain(ITEM_TYPE_LABELS.Boots);
     expect(html).toContain(RARITY_LABELS.nonLegendary);
-    expect(html).toContain(STRINGS.item.ga);
     expect(html).toContain(STRINGS.item.enchanted);
-    expect(html).toContain(STRINGS.item.protect);
+    // No Greater Affix or protection control.
+    expect(html).not.toContain('GA');
     expect(html).toContain(STRINGS.item.addRow);
     expect(html).not.toContain('Weapon Damage');
     expect(html).not.toContain('role="alert"');
@@ -56,10 +56,10 @@ describe('component smoke renders', () => {
     expect(full).toContain('role="alert"');
   });
 
-  it('renders the target editor with must-be-GA toggles', () => {
-    const html = renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, itemType: 'Boots', target: target('Movement Speed+ga', 'Strength'), dispatch: noop }));
+  it('renders the target editor without a GA toggle', () => {
+    const html = renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, itemType: 'Boots', target: target('Movement Speed', 'Strength'), dispatch: noop }));
     expect(html).toContain(STRINGS.target.heading);
-    expect(html).toContain(STRINGS.target.mustBeGa);
+    expect(html).not.toContain('type="checkbox"');
     expect(html).toContain(STRINGS.target.addAffix);
     expect(renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, itemType: 'Boots', target: target(), dispatch: noop }))).toContain(STRINGS.target.noAffixes);
   });
@@ -76,7 +76,7 @@ describe('component smoke renders', () => {
   });
 
   describe('the plan panel in the planning flow', () => {
-    const state: PlannerState = { ...initialState(gameIndex), item: item('Axe', ['Strength+ga', 'Life On Hit']), target: target('Strength+ga', 'Weapon Damage', 'Maximum Life') };
+    const state: PlannerState = { ...initialState(gameIndex), item: item('Axe', ['Strength', 'Life On Hit']), target: target('Strength', 'Weapon Damage', 'Maximum Life') };
     const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
     const render = (flags: { confirming: boolean; changed: boolean; dependencePending: boolean }) =>
       renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...flags }, onOutcome: noop }));

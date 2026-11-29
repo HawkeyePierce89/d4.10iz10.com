@@ -48,23 +48,17 @@ export const STRINGS = {
     addRow: 'Добавить свойство',
     removeRow: 'Убрать',
     noRows: 'Свойств пока нет.',
-    ga: 'GA',
-    gaTitle: 'Великое свойство (Greater Affix)',
     enchanted: 'Зачаровано',
     enchantedTitle: 'Это свойство уже изменено у Оккультиста; куб его не трогает.',
-    protect: 'Защитить',
-    protectTitle: 'Это свойство нельзя менять: безопасный маршрут его не заденет.',
     full: 'На предмете уже четыре свойства.',
   },
 
   target: {
     heading: 'Желаемый предмет',
-    hint: 'Цель достигнута, когда на предмете есть все выбранные свойства (с GA, где это отмечено). Остальные строки — «всё равно».',
+    hint: 'Цель достигнута, когда на предмете есть все выбранные свойства. Строки с этими свойствами безопасный маршрут не трогает; остальные — «всё равно».',
     addAffix: 'Добавить свойство цели',
     removeAffix: 'Убрать',
     noAffixes: 'Цель пока пуста.',
-    mustBeGa: 'Должно быть GA',
-    mustBeGaTitle: 'Свойство должно быть великим. Куб и Оккультист GA не создают.',
     full: 'В цели уже четыре свойства.',
   },
 
@@ -127,10 +121,9 @@ export const STRINGS = {
     touchesHeading: 'Какие строки может изменить',
     touchesNone: 'Ни одну: свойство добавится в свободную строку.',
     outcomesHeading: 'Возможные исходы',
-    safe: 'Безопасно: шаг не может изменить ни одну защищённую строку.',
+    safe: 'Безопасно: шаг не может изменить ни одну нужную строку.',
     safeKeep: 'Безопасно: сохранение у Оккультиста строку не меняет.',
-    unsafe: 'Небезопасно: шаг может изменить защищённую строку.',
-    readyHeading: 'Внимание: шаг может задеть готовую строку',
+    unsafe: 'Небезопасно: шаг может изменить нужную строку.',
     laterReadyHeading: 'Дальше маршрут может задеть готовые строки',
     materialsHeading: 'Ожидаемый расход на весь маршрут',
     operations: 'Операций всего',
@@ -145,8 +138,7 @@ export const STRINGS = {
     indexed: (n: number, affix: string) => `строка ${n} «${affix}»`,
     known: (affix: string) => `«${affix}»`,
     anyOf: (names: string, total: number) => `одно из свойств: ${names}${total > 3 ? '…' : ''} (всего ${total})`,
-    ga: 'GA',
-    protected: 'защищена',
+    protected: 'нужная',
     ready: 'готова',
     enchanted: 'зачарована',
   },
@@ -155,7 +147,7 @@ export const STRINGS = {
     added: (affix: string) => `Добавилось «${affix}»`,
     removed: (row: string) => `Убрана ${row}`,
     rerolled: (row: string, affix: string) => `${row} → «${affix}»`,
-    rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились, GA пропадает)`,
+    rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились)`,
     enchanted: (row: string, affix: string) => `${row} стала «${affix}» (зачарована)`,
     kept: (row: string) => `${row} сохранена и закреплена`,
     notOffered: (row: string) => `Нужное свойство не предложено: ${row} осталась прежней и теперь зачарована`,
@@ -273,8 +265,6 @@ export function solveReasonText(reason: Exclude<SolveReason, { kind: 'invalidIte
   switch (reason.kind) {
     case 'notLegal':
       return `Свойство «${reason.affix}» не встречается на типе предмета «${itemTypeLabel}».`;
-    case 'gaMissing':
-      return `«${reason.affix}» должно быть GA, а GA-строки с ним на предмете нет. Куб и Оккультист GA не создают.`;
     case 'familyConflict':
       return `«${reason.affixes[0]}» и «${reason.affixes[1]}» из одного семейства и не могут быть на предмете одновременно (правило «${ASSUMPTION_TEXT[reason.assumption].label}»).`;
     case 'tooManyAffixes':

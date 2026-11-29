@@ -15,13 +15,12 @@ const ALL_PRISMS = gameIndex.prisms.map((p) => p.id);
 function graphOf(state: ItemState, t: Target, cap?: number): ExploredGraph {
   const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
   const start = toAbstract(actx, state);
-  if (start === null) throw new Error('no start');
   return explore(actx, start, cap);
 }
 
 describe('exploration', () => {
-  const axe = item('Axe', ['Strength+ga', 'Life On Hit']);
-  const goal = target('Strength+ga', 'Weapon Damage', 'Maximum Life');
+  const axe = item('Axe', ['Strength', 'Life On Hit']);
+  const goal = target('Strength', 'Weapon Damage', 'Maximum Life');
 
   it('starts from the current state and gives each state one key', () => {
     const g = graphOf(axe, goal);
@@ -44,10 +43,9 @@ describe('exploration', () => {
   });
 
   it('expands only the kept actions, exactly as restricting the full graph', () => {
-    const state = item('Axe', ['Strength+ga', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
+    const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
     const actx = buildContext(ctxWith(), state, goal, ALL_PRISMS);
     const start = toAbstract(actx, state);
-    if (start === null) throw new Error('no start');
     const keep = (a: { prism: string | null }): boolean => a.prism === null;
     const filtered = explore(actx, start, undefined, keep);
     const restricted = restrictGraph(explore(actx, start), keep);
@@ -63,7 +61,7 @@ describe('exploration', () => {
     g.goal.forEach((isGoal, s) => {
       if (isGoal) expect(g.actions[s]).toEqual([]);
     });
-    const done = graphOf(item('Axe', ['Strength+ga', 'Weapon Damage', 'Maximum Life']), goal);
+    const done = graphOf(item('Axe', ['Strength', 'Weapon Damage', 'Maximum Life']), goal);
     expect(done.states.length).toBe(1);
     expect(done.goal[0]).toBe(true);
   });
@@ -100,7 +98,7 @@ describe('exploration', () => {
           expect(a.operations).toBeGreaterThanOrEqual(1);
           expect(a.prisms).toBe(0);
         }
-        expect(a.hitsReady).toBe(an.readyHits.length > 0);
+        expect(a.safe).toBe(an.keptHits.length === 0);
       }),
     );
     expect(g.analyses.flat().some((an) => an.prism === aggressive)).toBe(true);
@@ -108,25 +106,27 @@ describe('exploration', () => {
 });
 
 describe('action flags for the safe plan', () => {
-  it('marks steps that can hit a row ready at the start as hitting a held row', () => {
-    // Strength is ready at the start; Armor only becomes ready along the way.
-    const g = graphOf(item('Legs', ['Strength', 'Maximum Life', 'Life on Kill']), target('Strength', 'Armor'));
+  it('marks a step unsafe exactly when it can change a kept row, including one obtained along the way', () => {
+    // Strength is kept from the start; Armor becomes kept once a step rolls it.
+    const g = graphOf(item('Legs', ['Strength', 'Maximum Life', 'Life on Kill']), target('Strength', 'Armor', 'Fury Regeneration'));
     const strength = g.context.tokenOf.get('Strength');
-    let held = 0;
-    let readyOnly = 0;
+    const armor = g.context.tokenOf.get('Armor');
+    const hit = new Set<number | undefined>();
     g.analyses.forEach((list, s) =>
       list.forEach((an, i) => {
         const a = g.actions[s]?.[i];
-        const hitsStrength = an.readyHits.some((h) => h.row.kind === 'live' && h.row.token === strength);
-        expect(a?.hitsHeld).toBe(hitsStrength);
-        if (a?.hitsHeld === true) {
-          expect(a.hitsReady).toBe(true);
-          held++;
-        } else if (a?.hitsReady === true) readyOnly++;
+        expect(a?.safe).toBe(an.keptHits.length === 0);
+        for (const h of an.keptHits) {
+          expect(g.context.tokens[h.row.token]?.kept).toBe(true);
+          hit.add(h.row.token);
+        }
+        // A safe step never fails; a step that can change a kept row fails with its chance.
+        const fail = a?.outcomes.reduce((n, o) => n + (o.to === FAIL ? o.probability : 0), 0) ?? 0;
+        if (a?.safe === true) expect(fail).toBe(0);
       }),
     );
-    expect(held).toBeGreaterThan(0);
-    expect(readyOnly).toBeGreaterThan(0);
+    expect(hit.has(strength)).toBe(true);
+    expect(hit.has(armor)).toBe(true);
   });
 
   it('marks Remove Affix without a prism as a strip only where the item has nothing to keep', () => {
@@ -137,13 +137,12 @@ describe('action flags for the safe plan', () => {
       list.forEach((an, i) => {
         if (g.actions[s]?.[i]?.strip !== true) return;
         expect(an.action.kind === 'cube' && an.action.recipe.operation === 'removeAffix' && an.prism === null).toBe(true);
-        expect(an.readyHits).toEqual([]);
-        expect(an.protectedHits).toEqual([]);
+        expect(an.keptHits).toEqual([]);
       }),
     );
-    // Once a target affix is on the item, nothing strips.
-    const withReady = graphOf(item('Boots', ['Armor', 'Movement Speed']), target('Movement Speed', 'Strength'));
-    expect((withReady.actions[withReady.start] ?? []).some((a) => a.strip)).toBe(false);
+    // Once a target affix is on the item, a row is kept and nothing strips.
+    const withKept = graphOf(item('Boots', ['Armor', 'Movement Speed']), target('Movement Speed', 'Strength'));
+    expect((withKept.actions[withKept.start] ?? []).some((a) => a.strip)).toBe(false);
   });
 
   it('ranks removals before additions, rerolls and the Occultist', () => {
@@ -174,7 +173,6 @@ interface GraphCase {
 function explorerOf(c: GraphCase, cap?: number): GraphExplorer {
   const actx = buildContext({ ...ctxWith(), index: c.index }, c.state, c.target, c.index.prisms.map((p) => p.id));
   const start = toAbstract(actx, c.state);
-  if (start === null) throw new Error('no start');
   return new GraphExplorer(actx, start, cap);
 }
 
@@ -183,7 +181,7 @@ const noPrism = (a: AbstractActionAnalysis): boolean => a.prism === null;
 const analysisKey = (a: AbstractActionAnalysis | undefined): string | null => (a === undefined ? null : `${actionKey(a.action)}|${a.prism}`);
 
 const GRAPH_CASES: readonly GraphCase[] = [
-  // Synthetic: a protected enchanted row, a GA row to keep, and rows only the Cube can change.
+  // Synthetic: a kept enchanted row, a kept row the Cube can reach, and rows only the Cube can change.
   {
     name: 'synthetic: strip or reroll J',
     index: syntheticIndex(
@@ -191,8 +189,8 @@ const GRAPH_CASES: readonly GraphCase[] = [
       [{ name: 'X' }, { name: 'J', prisms: ['A', 'B'] }, { name: 'T', prisms: ['B'] }, { name: 'Z', prisms: ['A', 'B'] }, { name: 'Y', category: 1 }],
       [recipe('removeAffix', 'A'), recipe('focusedReroll', 'B'), recipe('addAffix', null)],
     ),
-    state: item(THING, ['X+ga', 'J', 'Y+ench+prot']),
-    target: target('X+ga', 'T'),
+    state: item(THING, ['X', 'J', 'Y+ench']),
+    target: target('X', 'T', 'Y'),
   },
   {
     name: 'synthetic: removals that can hit X',
@@ -201,15 +199,15 @@ const GRAPH_CASES: readonly GraphCase[] = [
       [{ name: 'X', prisms: ['A', 'B'] }, { name: 'J', prisms: ['A', 'B'] }, { name: 'K', prisms: ['A'] }, { name: 'T', prisms: ['C'] }, { name: 'Y', category: 1 }],
       [recipe('removeAffix', 'A'), recipe('removeAffix', 'B'), recipe('addAffix', 'C')],
     ),
-    state: item(THING, ['X+ga', 'J', 'K', 'Y+ench+prot']),
-    target: target('X+ga', 'T'),
+    state: item(THING, ['X', 'J', 'K', 'Y+ench']),
+    target: target('X', 'T', 'Y'),
   },
   ...[CASES.boots, CASES.axe, CASES.axeEnchantedNoAdept, CASES.pants].map((c) => ({ name: c.name, index: gameIndex, state: c.state, target: c.target })),
   {
-    name: 'Legendary axe with two GA rows to keep',
+    name: 'Legendary axe with two rows to keep',
     index: gameIndex,
-    state: item('Axe', ['Strength+ga', 'Life On Hit+ga', 'Fire Damage Multiplier', 'Life on Kill']),
-    target: target('Strength+ga', 'Life On Hit+ga', 'Weapon Damage', 'Maximum Life'),
+    state: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']),
+    target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'),
   },
 ];
 
@@ -227,8 +225,6 @@ describe('safe-only graphs', () => {
         const f = byKey.get(key);
         if (f === undefined) throw new Error(`state ${key} of the safe-only graph is missing from the full graph`);
         expect(safePlan.win.win[s], key).toBe(fullPlan.win.win[f]);
-        expect(safePlan.held.win[s], key).toBe(fullPlan.held.win[f]);
-        expect(safePlan.clean.win[s], key).toBe(fullPlan.clean.win[f]);
         expect(analysisKey(safeOnly.analyses[s]?.[safePlan.ssp.policy[s] ?? -1]), key).toBe(analysisKey(full.analyses[f]?.[fullPlan.ssp.policy[f] ?? -1]));
         for (const values of ['operations', 'prisms'] as const) {
           const x = safePlan.ssp[values][s] ?? NaN;
@@ -254,7 +250,6 @@ describe('graph extension', () => {
     it(`equals a fresh exploration (${c.name})`, () => {
       const ex = explorerOf(c);
       const start = toAbstract(ex.context, c.state);
-      if (start === null) throw new Error('no start');
       const safeNoPrism = ex.graph((a) => safe(a) && noPrism(a));
       expect(safeNoPrism).toEqual(explore(ex.context, start, undefined, (a) => safe(a) && noPrism(a)));
       // Unsafe actions without a prism, then every prism, safe only, then everything.
@@ -286,7 +281,6 @@ describe('the key-aware filter and policy exploration', () => {
   function safePolicyOf(state: ItemState, t: Target): { actx: ReturnType<typeof buildContext>; g: ExploredGraph; choose: Map<string, string> } {
     const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
     const start = toAbstract(actx, state);
-    if (start === null) throw new Error('no start');
     const g = new GraphExplorer(actx, start).graph((a) => a.safe);
     const plan = planSafe(g);
     const choose = new Map<string, string>();
@@ -301,7 +295,6 @@ describe('the key-aware filter and policy exploration', () => {
     const state = CASES.boots.state;
     const actx = buildContext(ctxWith(), state, CASES.boots.target, ALL_PRISMS);
     const start = toAbstract(actx, state);
-    if (start === null) throw new Error('no start');
     const seen = new Set<string>();
     const g = new GraphExplorer(actx, start).graph((a, key) => {
       seen.add(key);
@@ -319,12 +312,11 @@ describe('the key-aware filter and policy exploration', () => {
     ['6 rare boots', CASES.junkBoots],
   ] as const)('explores exactly the graph the filtered explorer builds for the same policy: %s', (_name, c) => {
     const { actx, g, choose } = safePolicyOf(c.state, c.target);
-    // From the start and from later states, with the start's held set.
-    const heldFrom = g.states[0];
+    // From the start and from later states.
     for (const from of g.states.slice(0, 4)) {
       const keep = (a: AbstractActionAnalysis, key: string) => choose.get(key) === actionKey(a.action);
-      const expected = new GraphExplorer(actx, from, undefined, heldFrom).graph(keep);
-      const actual = explorePolicy(actx, from, (key) => choose.get(key), heldFrom === undefined ? {} : { heldFrom });
+      const expected = new GraphExplorer(actx, from).graph(keep);
+      const actual = explorePolicy(actx, from, (key) => choose.get(key));
       expect(actual).toEqual(expected);
     }
   });
@@ -338,19 +330,5 @@ describe('the key-aware filter and policy exploration', () => {
     expect(none.actions[0]).toEqual([]);
     expect(() => explorePolicy(actx, start, (key) => choose.get(key), { cap: 1 })).toThrow(ExplorationCapError);
     expect(explorePolicy(actx, start, () => 'c:no such recipe').actions[0]).toEqual([]);
-  });
-
-  it('marks the start’s ready rows as held, or those of heldFrom', () => {
-    // Ready Strength on the start: a reroll of the item can hit it.
-    const state = item('Boots', ['Strength', 'Armor']);
-    const t = target('Strength', 'Movement Speed', 'Fury Regeneration');
-    const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
-    const start = toAbstract(actx, state);
-    if (start === null) throw new Error('no start');
-    const hitsHeld = (heldFrom?: typeof start) => new GraphExplorer(actx, start, undefined, heldFrom).graph().actions[0]?.some((a) => a.hitsHeld) ?? false;
-    expect(hitsHeld()).toBe(true);
-    const empty = toAbstract(actx, item('Boots', ['Armor']));
-    if (empty === null) throw new Error('no state');
-    expect(hitsHeld(empty)).toBe(false);
   });
 });

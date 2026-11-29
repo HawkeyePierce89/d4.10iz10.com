@@ -1,5 +1,5 @@
 // Risky mode: every legal action is allowed, and an outcome that changes a
-// protected row is an absorbing failure.
+// kept row is an absorbing failure.
 //
 // Stage one maximises the estimated probability of reaching the goal without
 // failure. Stage two minimises cost (operations, then prisms) over the
@@ -10,8 +10,8 @@
 // actions reaches the goal with the optimal probability.
 //
 // Routes are the legal first actions at the start, each followed by the
-// optimal policy. They are sorted by estimated chance of loss, then routes
-// whose first step cannot hit a ready row come first, then by cost.
+// optimal policy. They are sorted by estimated chance of loss, then by cost
+// (operations, then prisms).
 
 import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
 import type { ExploredGraph } from './explore.ts';
@@ -149,8 +149,6 @@ export interface RouteValue {
   first: number;
   successChance: number;
   lossChance: number;
-  /** The first action's source set holds a ready row. */
-  hitsReady: boolean;
   operations: number;
   prisms: number;
   /** Per material key, as in `Materials`. */
@@ -253,7 +251,6 @@ export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan): RouteValue[
       first,
       successChance: 1 - lossChance,
       lossChance,
-      hitsReady: a.hitsReady,
       operations: expect(a.operations, totals.operations),
       prisms: expect(a.prisms, totals.prisms),
       materials,
@@ -264,7 +261,6 @@ export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan): RouteValue[
     .filter((r) => r.successChance > 0)
     .sort((x, y) => {
       if (!close(x.lossChance, y.lossChance)) return x.lossChance - y.lossChance;
-      if (x.hitsReady !== y.hitsReady) return Number(x.hitsReady) - Number(y.hitsReady);
       if (!close(x.operations, y.operations)) return x.operations - y.operations;
       if (!close(x.prisms, y.prisms)) return x.prisms - y.prisms;
       return 0;

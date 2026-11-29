@@ -85,8 +85,8 @@ describe('worklist fixpoint', () => {
   const filters: readonly [string, ActionFilter][] = [
     ['every action', () => true],
     ['safe', (_, a) => a.safe],
-    ['safe, not hitting a held row', (_, a) => a.safe && !a.hitsHeld],
-    ['safe, not hitting a ready row', (_, a) => a.safe && !a.hitsReady],
+    ['safe, without a prism', (_, a) => a.safe && a.prisms === 0],
+    ['safe, not a strip', (_, a) => a.safe && !a.strip],
   ];
 
   it('equals the v1 fixpoint on random MDPs, with and without shared edges', () => {

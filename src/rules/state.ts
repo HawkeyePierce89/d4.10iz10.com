@@ -4,7 +4,7 @@ import type { GameIndex } from '../data/gameData.ts';
 import { MAX_ROWS, type ItemState, type Row } from './types.ts';
 
 export function makeRow(affix: string, flags: Partial<Omit<Row, 'affix'>> = {}): Row {
-  return { affix, ga: flags.ga ?? false, enchanted: flags.enchanted ?? false, manualProtect: flags.manualProtect ?? false };
+  return { affix, enchanted: flags.enchanted ?? false };
 }
 
 /** The Occultist slot: index of the enchanted row, or null when the slot is free. */
@@ -44,6 +44,6 @@ export function checkItemState(index: GameIndex, state: ItemState): StateProblem
 
 /** A canonical string for a state; equal states give equal keys. */
 export function stateKey(state: ItemState): string {
-  const rows = state.rows.map((r) => `${r.affix}|${r.ga ? 'g' : ''}${r.enchanted ? 'e' : ''}${r.manualProtect ? 'p' : ''}`);
+  const rows = state.rows.map((r) => `${r.affix}|${r.enchanted ? 'e' : ''}`);
   return `${state.itemType}#${state.rarity}#${rows.join(';')}`;
 }
