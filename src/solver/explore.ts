@@ -4,13 +4,14 @@
 // hand, or safe actions only) drops it before its outcomes are explored. A
 // `GraphExplorer` serves several filters from one start and reuses what it
 // has built, so the safe fixpoint can run on a safe-only graph and the risky
-// search on its extension. Outcomes that change a protected row go to FAIL.
+// search on its extension. Outcomes that change a kept row go to FAIL.
 // Goal states are absorbing and are not expanded. The number of states is
 // capped; hitting the cap throws, it never drops states silently.
 
 import {
   abstractActionByKey,
   enumerateAbstractActions,
+  hasKeptRow,
   isAbstractGoal,
   stateCode,
   stateCodeBits,
@@ -60,7 +61,7 @@ const OPERATION_PREFERENCE: Readonly<Record<OperationId, number>> = {
 };
 const OCCULTIST_PREFERENCE = 4;
 
-function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], held: ReadonlySet<number>, nothingToKeep: boolean): MdpAction {
+function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], nothingKept: boolean): MdpAction {
   const materials: Record<string, number> = {};
   if (a.action.kind === 'cube') {
     materials[CUBE_MATERIAL] = 1;
@@ -74,27 +75,9 @@ function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], held: Re
     prisms: a.prism === null ? 0 : 1,
     materials,
     safe: a.safe,
-    hitsReady: a.readyHits.length > 0,
-    hitsHeld: a.readyHits.some((h) => h.row.kind === 'live' && held.has(h.row.token)),
-    strip: nothingToKeep && a.action.kind === 'cube' && a.action.recipe.operation === 'removeAffix' && a.prism === null,
+    strip: nothingKept && a.action.kind === 'cube' && a.action.recipe.operation === 'removeAffix' && a.prism === null,
     preference: a.action.kind === 'cube' ? OPERATION_PREFERENCE[a.action.recipe.operation] : OCCULTIST_PREFERENCE,
   };
-}
-
-/** Ready live rows of a state: the held set when it is the start. */
-function heldTokens(actx: AbstractContext, s: AbstractState): ReadonlySet<number> {
-  return new Set([...s.live, ...(s.enchanted === null ? [] : [s.enchanted])].filter((t) => actx.tokens[t]?.ready === true));
-}
-
-function hasReadyRow(actx: AbstractContext, s: AbstractState): boolean {
-  const { tokens } = actx;
-  if (s.enchanted !== null && tokens[s.enchanted]?.ready === true) return true;
-  return s.live.some((t) => tokens[t]?.ready === true);
-}
-
-/** The item has nothing to keep: no protected row and no ready row. */
-function nothingToKeep(actx: AbstractContext, s: AbstractState): boolean {
-  return actx.protectedRows.length === 0 && !hasReadyRow(actx, s);
 }
 
 /** Outcomes into the same state summed, in the order the states first appear; `intern` numbers the states. */
@@ -116,7 +99,8 @@ interface Expansion {
   analyses: readonly AbstractActionAnalysis[];
   /** Outcomes numbered by the explorer's own state ids; undefined until kept. */
   actions: (MdpAction | undefined)[];
-  nothingToKeep: boolean;
+  /** The state has no kept row. */
+  nothingKept: boolean;
 }
 
 /**
@@ -141,24 +125,11 @@ export class GraphExplorer {
   private readonly bits: number;
   private readonly goal: boolean[] = [];
   private readonly expansions: (Expansion | undefined)[] = [];
-  /**
-   * Ready live rows of the start (or of `heldFrom`): the target affixes the
-   * player has now. A target token is one affix and an item holds no affix
-   * twice, so a live row with such a token is that row for as long as no
-   * step changes it.
-   */
-  private readonly held: ReadonlySet<number>;
 
-  /**
-   * `heldFrom` is the state whose ready rows form the held set, the start by
-   * default. A solve that continues a plan passes the plan's origin, so the
-   * held set, and with it the choice among safe actions, stays the plan's.
-   */
-  constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP, heldFrom: AbstractState = start) {
+  constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP) {
     this.context = actx;
     this.cap = cap;
     this.bits = stateCodeBits(actx);
-    this.held = heldTokens(actx, heldFrom);
     this.intern(start);
   }
 
@@ -184,7 +155,7 @@ export class GraphExplorer {
     const known = this.expansions[id];
     if (known !== undefined) return known;
     const s = this.states[id] as AbstractState;
-    // An action whose every outcome changes a protected row is kept: v1 lists
+    // An action whose every outcome changes a kept row is kept: v1 lists
     // it as a route when rounding leaves its loss sum just below 1, and the
     // risky search's tie tolerance can make it optimal where the chance of
     // success is that small, so dropping it would not be exact.
@@ -192,7 +163,7 @@ export class GraphExplorer {
     const e: Expansion = {
       analyses,
       actions: new Array<MdpAction | undefined>(analyses.length),
-      nothingToKeep: nothingToKeep(this.context, s),
+      nothingKept: !hasKeptRow(this.context, s),
     };
     this.expansions[id] = e;
     return e;
@@ -202,7 +173,7 @@ export class GraphExplorer {
     const known = e.actions[k];
     if (known !== undefined) return known;
     const a = e.analyses[k] as AbstractActionAnalysis;
-    const m = toMdpAction(a, mergedOutcomes(a, (s) => this.intern(s)), this.held, e.nothingToKeep);
+    const m = toMdpAction(a, mergedOutcomes(a, (s) => this.intern(s)), e.nothingKept);
     e.actions[k] = m;
     return m;
   }
@@ -284,17 +255,16 @@ export function explore(
  * action `choose` names by the state's key (an `actionKey`), when the state
  * has it and `keep` keeps it. Only that action is analysed, so the work is
  * one action per state. The graph equals
- * `new GraphExplorer(actx, start, cap, heldFrom).graph(filter)` with a filter
- * that keeps exactly those actions.
+ * `new GraphExplorer(actx, start, cap).graph(filter)` with a filter that
+ * keeps exactly those actions.
  */
 export function explorePolicy(
   actx: AbstractContext,
   start: AbstractState,
   choose: (key: string) => string | undefined,
-  options: { cap?: number; heldFrom?: AbstractState; keep?: ActionFilter } = {},
+  options: { cap?: number; keep?: ActionFilter } = {},
 ): ExploredGraph {
   const cap = options.cap ?? DEFAULT_STATE_CAP;
-  const held = heldTokens(actx, options.heldFrom ?? start);
   const bits = stateCodeBits(actx);
   const ids = new Map<number, number>();
   const states: AbstractState[] = [];
@@ -325,7 +295,7 @@ export function explorePolicy(
       analyses.push([]);
       continue;
     }
-    actions.push([toMdpAction(a, mergedOutcomes(a, intern), held, nothingToKeep(actx, s))]);
+    actions.push([toMdpAction(a, mergedOutcomes(a, intern), !hasKeptRow(actx, s))]);
     analyses.push([a]);
   }
   return { context: actx, start: 0, states, keys, analyses, goal, actions };

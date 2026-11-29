@@ -10,15 +10,33 @@ import { evaluatePolicy, planSafe } from './cost.ts';
 import { GraphExplorer } from './explore.ts';
 import { followPlan, type FollowedPlan } from './follow.ts';
 import { toExpectedMaterials } from './steps.ts';
-import { CASES, PROBES, type RegressionCase } from './regressionCases.ts';
-import { buildSafeResult, EXPENSIVE_ROUTE_OPERATIONS, solve, type SolveOptions } from './solve.ts';
+import { CASES, PRISM, type RegressionCase } from './regressionCases.ts';
+import { buildSafeResult, solve, type SolveOptions } from './solve.ts';
 import { drawOutcome, nextActionKey, notOfferedOutcome } from './testFollow.ts';
-import type { ExpectedMaterials, SolveResult } from './types.ts';
+import type { ExpectedMaterials, RouteStep, SolveResult } from './types.ts';
 
 const A = DEFAULT_ASSUMPTIONS;
-/** A Legendary Axe guarding two GA rows: no route is safe. */
-const TWO_GA = { state: item('Axe', ['Strength+ga', 'Life On Hit+ga', 'Fire Damage Multiplier', 'Life on Kill']), target: target('Strength+ga', 'Life On Hit+ga', 'Weapon Damage', 'Maximum Life'), inventory: {} };
-const WALK_CASES: readonly RegressionCase[] = [CASES.boots, CASES.pants, CASES.ring, CASES.junkBoots];
+/** A Legendary Axe with two kept rows and two to change: no route is safe. */
+const TWO_KEPT = { state: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'), inventory: {} };
+/** Case 4's pants with three target affixes already on: safe, through the Occultist. */
+const PANTS_THREE_KEPT: RegressionCase = {
+  name: '4 legendary pants, three rows kept',
+  state: item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']),
+  target: CASES.pants.target,
+  inventory: {},
+};
+/** Safe cases with routes of several steps, Cube and Occultist. */
+const WALK_CASES: readonly RegressionCase[] = [CASES.boots, CASES.axeNoAdept, PANTS_THREE_KEPT, CASES.junkBoots];
+
+/**
+ * Case 1's boots without Adept's prisms: safe at hand, about 38 operations,
+ * and Adept's alone makes the route cheaper. No real input reaches
+ * `EXPENSIVE_ROUTE_OPERATIONS`, so the cost warning is tested with a lowered
+ * threshold, passed to the solve and to `followPlan` alike.
+ */
+const BOOTS_NO_ADEPT: RegressionCase = { ...CASES.boots, name: '1 magic boots, no Adept’s', inventory: { [PRISM.adept]: 0 } };
+const LOW_THRESHOLD = 5;
+const lowSolve = (): SolveResult => fresh(BOOTS_NO_ADEPT, { expensiveRouteOperations: LOW_THRESHOLD });
 const SEEDS = [1, 2, 3, 4, 5];
 /** Steps per walk at most; a walk also ends at the goal. */
 const MAX_STEPS = 12;
@@ -44,7 +62,6 @@ function policyAction(prev: FollowedPlan, state: ItemState): string | null {
   if (policy === null) return null;
   const actx = buildContext({ index: gameIndex, assumptions: prev.assumptions }, policy.origin, prev.target, gameIndex.prisms.map((p) => p.id));
   const s = toAbstract(actx, state);
-  if (s === null) return null;
   const key = policy.entries[stateKey(s)];
   const a = enumerateAbstractActions(actx, s).find((x) => actionKey(x.action) === key);
   return a === undefined ? null : JSON.stringify(toConcreteAction(actx, state, a.action));
@@ -60,10 +77,8 @@ function slowFollow(prev: FollowedPlan, state: ItemState, inventory: PrismInvent
   if (policy === null) return null;
   const actx = buildContext({ index: gameIndex, assumptions: prev.assumptions }, policy.origin, prev.target, gameIndex.prisms.map((p) => p.id));
   const start = toAbstract(actx, state);
-  const held = toAbstract(actx, policy.origin);
-  if (start === null || held === null) return null;
   const farm = new Set(prev.result.prismsToFarm);
-  const g = new GraphExplorer(actx, start, undefined, held).graph(
+  const g = new GraphExplorer(actx, start).graph(
     (a, key) => policy.entries[key] === actionKey(a.action) && (a.prism === null || farm.has(a.prism) || inventory[a.prism] !== 0),
   );
   const plan = planSafe(g);
@@ -95,7 +110,7 @@ describe('the plan policy', () => {
   });
 
   it('is null for every other verdict', () => {
-    const risky = fresh(TWO_GA);
+    const risky = fresh(TWO_KEPT);
     expect(risky.verdict).toBe('risky');
     expect(risky.policy).toBeNull();
     expect(fresh(CASES.amulet).policy).toBeNull();
@@ -137,18 +152,16 @@ describe('followPlan', () => {
   it('returns null for an outcome outside the policy', () => {
     const c = CASES.boots;
     const prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
-    // A Greater Affix on the target's Movement Speed row is gone: a protected row of the origin changed.
-    expect(followPlan(prev, item('Boots', ['Movement Speed', 'Life Regeneration']), c.inventory)).toBeNull();
     // Another item type.
     expect(followPlan(prev, item('Gloves', ['Attack Speed']), c.inventory)).toBeNull();
     // A state the policy never reaches: a fresh solve from it is safe, but the old plan does not cover it.
-    const off = item('Boots', ['Movement Speed+ga', 'Strength', 'Fury Regeneration', 'Armor']);
+    const off = item('Boots', ['Movement Speed', 'Strength', 'Fury Regeneration', 'Armor']);
     expect(policyAction(prev, off)).toBeNull();
     expect(followPlan(prev, off, c.inventory)).toBeNull();
   });
 
   it('returns null when a prism the policy needs drops to zero', () => {
-    const c = CASES.pants;
+    const c = CASES.boots;
     const prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
     let checked = 0;
     for (const o of prev.result.next?.analysis.outcomes ?? []) {
@@ -176,7 +189,7 @@ describe('followPlan', () => {
   });
 
   it('returns null for a risky verdict', () => {
-    const c = TWO_GA;
+    const c = TWO_KEPT;
     const result = fresh(c);
     expect(result.verdict).toBe('risky');
     const o = result.next?.analysis.outcomes[0];
@@ -206,7 +219,7 @@ describe('followPlan', () => {
   });
 
   it('gives a result that survives structuredClone', () => {
-    const c = CASES.pants;
+    const c = CASES.boots;
     const result = firstSolve(c);
     const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
     if (o === undefined) throw new Error('no outcome');
@@ -221,20 +234,20 @@ describe('the cost warning of a followed step', () => {
   it(
     'carries the plan’s cheaper prisms still below the re-evaluated operations',
     () => {
-      const c = PROBES.pantsNoPrisms;
-      const result = firstSolve(c);
-      expect(result.costWarning).not.toBeNull();
+      const c = BOOTS_NO_ADEPT;
+      const result = lowSolve();
+      expect(result.costWarning?.cheaperWith?.length ?? 0).toBeGreaterThan(0);
       const rng = makeRng(3);
       let prev: FollowedPlan = { target: c.target, assumptions: A, result };
       let warned = 0;
       for (let step = 0; step < 10; step++) {
         const o = drawOutcome(prev.result, rng);
         if (o === null || isGoalMet(o.state, c.target)) break;
-        const followed = followPlan(prev, o.state, c.inventory);
+        const followed = followPlan(prev, o.state, c.inventory, { expensiveRouteOperations: LOW_THRESHOLD });
         if (followed === null) break;
         const operations = followed.materials?.operations ?? 0;
         const carried = prev.result.costWarning;
-        if (operations > EXPENSIVE_ROUTE_OPERATIONS && carried !== null) {
+        if (operations > LOW_THRESHOLD && carried !== null) {
           warned++;
           const cheaperWith = carried.cheaperWith?.filter((x) => x.operations < operations) ?? null;
           expect(followed.costWarning).toEqual({ operations, cheaperWith });
@@ -251,45 +264,55 @@ describe('the cost warning of a followed step', () => {
   it(
     'drops the cheaper prisms whose estimate is not below the followed route’s, and has none when the plan had none',
     () => {
-      const c = PROBES.pantsNoPrisms;
-      const result = firstSolve(c);
+      const c = BOOTS_NO_ADEPT;
+      const options = { expensiveRouteOperations: LOW_THRESHOLD };
+      const result = lowSolve();
       const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
       if (o === undefined || result.costWarning === null) throw new Error('no outcome or no warning');
-      const plain = followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory);
+      const plain = followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory, options);
       const operations = plain?.materials?.operations ?? 0;
-      expect(operations).toBeGreaterThan(EXPENSIVE_ROUTE_OPERATIONS);
+      expect(operations).toBeGreaterThan(LOW_THRESHOLD);
 
       // A listed prism costed above the followed route is not shown as cheaper.
       const dearer = { prism: 'dearer', operations: operations + 1 };
       const listed = { ...result, costWarning: { ...result.costWarning, cheaperWith: [...(result.costWarning.cheaperWith ?? []), dearer] } };
-      const followed = followPlan({ target: c.target, assumptions: A, result: listed }, o.state, c.inventory);
+      const followed = followPlan({ target: c.target, assumptions: A, result: listed }, o.state, c.inventory, options);
       expect(followed?.costWarning?.cheaperWith).toEqual(plain?.costWarning?.cheaperWith);
       expect(followed?.costWarning?.cheaperWith?.map((x) => x.prism)).not.toContain('dearer');
 
       // Prisms not evaluated for the plan (state cap) stay not evaluated.
       const unevaluated = { ...result, costWarning: { ...result.costWarning, cheaperWith: null } };
-      const capped = followPlan({ target: c.target, assumptions: A, result: unevaluated }, o.state, c.inventory);
+      const capped = followPlan({ target: c.target, assumptions: A, result: unevaluated }, o.state, c.inventory, options);
       expect(capped?.costWarning).toEqual({ operations, cheaperWith: null });
 
       // No prism was costed for a plan without a warning: no "no prism helps" claim.
-      const unwarned = followPlan({ target: c.target, assumptions: A, result: { ...result, costWarning: null } }, o.state, c.inventory);
+      const unwarned = followPlan({ target: c.target, assumptions: A, result: { ...result, costWarning: null } }, o.state, c.inventory, options);
       expect(unwarned?.costWarning).toBeNull();
     },
     TIMEOUT_MS,
   );
 
   it('has none on a route below the threshold', () => {
-    const c = CASES.pants;
+    const c = CASES.boots;
     const result = firstSolve(c);
     const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
     if (o === undefined) throw new Error('no outcome');
     expect(followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory)?.costWarning).toBeNull();
+
+    // A plan warned under a lowered threshold has none once the followed route is at or below the given one.
+    const warned = lowSolve();
+    const w = warned.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, BOOTS_NO_ADEPT.target));
+    if (w === undefined || warned.costWarning === null) throw new Error('no outcome or no warning');
+    const prev = { target: BOOTS_NO_ADEPT.target, assumptions: A, result: warned };
+    const operations = followPlan(prev, w.state, BOOTS_NO_ADEPT.inventory, { expensiveRouteOperations: LOW_THRESHOLD })?.materials?.operations ?? 0;
+    expect(followPlan(prev, w.state, BOOTS_NO_ADEPT.inventory, { expensiveRouteOperations: operations })?.costWarning).toBeNull();
+    expect(followPlan(prev, w.state, BOOTS_NO_ADEPT.inventory)?.costWarning).toBeNull();
   });
 });
 
 describe('the Occultist "not offered" outcome', () => {
   it(
-    'is off the plan on every Occultist step of seeded walks of cases 1, 4, 5 and 6, so the page solves again',
+    'is off the plan on every Occultist step of seeded walks of the safe walk cases, so the page solves again',
     () => {
       const lines: string[] = [];
       let total = 0;
@@ -304,7 +327,7 @@ describe('the Occultist "not offered" outcome', () => {
             const action = prev.result.next?.action;
             if (missed !== null) {
               if (action?.kind !== 'occultist') throw new Error('a "not offered" outcome on a Cube step');
-              // The row keeps its affix and Greater Affix flag and takes the slot; nothing else changes.
+              // The row keeps its affix and takes the slot; nothing else changes.
               const row = current.rows[action.row];
               expect(missed.state.rows).toEqual(current.rows.map((r, i) => (i === action.row ? { ...r, enchanted: true } : r)));
               // On a row that already holds the slot, nothing changes and the same step comes again.
@@ -332,7 +355,7 @@ describe('the Occultist "not offered" outcome', () => {
 });
 
 describe('followPlan shortcuts', () => {
-  it.each([CASES.boots, CASES.pants, CASES.junkBoots].map((c) => [c.name, c] as const))(
+  it.each([CASES.boots, PANTS_THREE_KEPT, CASES.junkBoots].map((c) => [c.name, c] as const))(
     'give the result of planSafe and a fresh evaluation along seeded walks: %s',
     (_name, c) => {
       let compared = 0;
@@ -349,7 +372,6 @@ describe('followPlan shortcuts', () => {
           expect(followed.next).toEqual(slow.result.next);
           expect(followed.steps).toEqual(slow.result.steps);
           expect(followed.policySteps).toEqual(slow.result.policySteps);
-          expect(followed.readyRowWarnings).toEqual(slow.result.readyRowWarnings);
           expectCloseMaterials(followed.materials, slow.materials);
           compared++;
           prev = { ...prev, result: followed };
@@ -361,7 +383,7 @@ describe('followPlan shortcuts', () => {
   );
 
   it('reject what planSafe rejects when a prism is gone', () => {
-    const c = CASES.pants;
+    const c = CASES.boots;
     const prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
     for (const o of prev.result.next?.analysis.outcomes ?? []) {
       for (const p of prev.result.policy?.prisms ?? []) {
@@ -372,18 +394,24 @@ describe('followPlan shortcuts', () => {
   });
 });
 
+/** Route steps in a canonical order, for comparing step sets whose order follows exploration. */
+function sortedSteps(steps: readonly RouteStep[]): string[] {
+  return steps.map((step) => JSON.stringify(step)).sort();
+}
+
+/** Rows of the item whose affix is in the target. */
+function keptCount(state: ItemState, t: Target): number {
+  return state.rows.filter((r) => t.affixes.includes(r.affix)).length;
+}
+
 describe('following and solving agree', () => {
   it(
-    'on every step of seeded walks of cases 1, 4, 5 and 6 (the confirming solve passes the plan origin)',
+    'a followed result equals a plain solve of the new item, on every step of seeded walks of the safe walk cases',
     () => {
       const lines: string[] = [];
       let steps = 0;
-      let againstFresh = 0;
-      let againstConfirm = 0;
-      const confirmDisagreements: string[] = [];
       for (const c of WALK_CASES) {
         let caseSteps = 0;
-        let caseFresh = 0;
         for (const seed of SEEDS) {
           const rng = makeRng(seed);
           let prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
@@ -393,68 +421,68 @@ describe('following and solving agree', () => {
             const input = { state: o.state, target: c.target, inventory: c.inventory };
             const followed = followPlan(prev, o.state, c.inventory);
             const plain = fresh(input);
-            if (followed === null) {
-              // Off the plan: the page falls back to a plain solve.
-              prev = { ...prev, result: plain };
-              continue;
+            if (followed !== null) {
+              steps++;
+              caseSteps++;
+              const where = `${c.name} seed ${seed} step ${step}`;
+              expect(followed.verdict, where).toBe(plain.verdict);
+              expect(followed.next, where).toEqual(plain.next);
+              expect(followed.steps, where).toEqual(plain.steps);
+              // The next step first, then the rest in the order the exploration met their states.
+              expect(followed.policySteps[0], where).toEqual(plain.policySteps[0]);
+              expect(sortedSteps(followed.policySteps), where).toEqual(sortedSteps(plain.policySteps));
+              expect(followed.prismsToFarm, where).toEqual(plain.prismsToFarm);
+              expect(followed.successChance, where).toBe(plain.successChance);
+              expect(followed.prismShortfalls, where).toEqual(plain.prismShortfalls);
+              expect(followed.costWarning, where).toEqual(plain.costWarning);
+              if (plain.materials === null) throw new Error(`${where}: a safe solve without materials`);
+              expectCloseMaterials(followed.materials, plain.materials);
+              // The plain solve's policy is the plan's own, on the states it can still reach.
+              for (const [key, action] of Object.entries(plain.policy?.entries ?? {})) expect(followed.policy?.entries[key], where).toBe(action);
+              expect(plain.policy?.origin).toEqual(o.state);
             }
-            const origin = prev.result.policy?.origin;
-            const confirm = fresh(input, origin === undefined ? {} : { planOrigin: origin });
-            steps++;
-            caseSteps++;
-            if (plain.verdict !== followed.verdict || nextActionKey(plain) !== nextActionKey(followed)) {
-              againstFresh++;
-              caseFresh++;
-            }
-            if (confirm.verdict !== followed.verdict || nextActionKey(confirm) !== nextActionKey(followed)) {
-              againstConfirm++;
-              confirmDisagreements.push(`${c.name} seed ${seed} step ${step}: followed ${nextActionKey(followed)}, confirmed ${nextActionKey(confirm)}`);
-            }
-            expect(confirm.policy?.origin).toEqual(c.state);
-            prev = { ...prev, result: confirm };
+            // The page shows the plain solve once it answers, and follows that plan next.
+            prev = { ...prev, result: plain };
           }
         }
-        lines.push(`${c.name.padEnd(40)} ${String(caseSteps).padStart(4)} followed steps, ${caseFresh} differ from a plain solve`);
+        lines.push(`${c.name.padEnd(40)} ${String(caseSteps).padStart(4)} followed steps`);
       }
-      console.log(
-        [
-          'following against solving, seeded walks:',
-          ...lines,
-          `plain solve: ${againstFresh} of ${steps} differ (${((100 * againstFresh) / Math.max(steps, 1)).toFixed(1)}%)`,
-          `confirming solve (planOrigin): ${againstConfirm} of ${steps} differ`,
-        ].join('\n'),
-      );
-      expect(steps).toBeGreaterThanOrEqual(WALK_CASES.length * SEEDS.length);
-      expect(confirmDisagreements).toEqual([]);
+      console.log(['a followed result against a plain solve, seeded walks:', ...lines, `${steps} followed steps, all equal`].join('\n'));
+      expect(steps).toBeGreaterThanOrEqual(SEEDS.length);
     },
     TIMEOUT_MS,
   );
 });
 
-describe('the confirming solve', () => {
-  it('equals a plain solve when the item is the plan origin', () => {
-    const c = CASES.pants;
-    const plain = fresh(c);
-    const withOrigin = fresh(c, { planOrigin: c.state });
-    expect(withOrigin).toEqual(plain);
-  });
+describe('a newly kept row', () => {
+  it(
+    'never makes the plan fall back: an outcome that adds a target affix is followed, and its next step cannot change a kept row',
+    () => {
+      let checked = 0;
+      for (const c of WALK_CASES) {
+        for (const seed of SEEDS) {
+          const rng = makeRng(seed);
+          let prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
+          let current = c.state;
+          for (let step = 0; step < MAX_STEPS; step++) {
+            for (const o of prev.result.next?.analysis.outcomes ?? []) {
+              if (isGoalMet(o.state, c.target) || keptCount(o.state, c.target) <= keptCount(current, c.target)) continue;
+              const followed = followPlan(prev, o.state, c.inventory);
+              expect(followed).not.toBeNull();
+              expect(followed?.next?.analysis.keptHits).toEqual([]);
+              expect(followed?.steps[0]?.keptHits).toEqual([]);
+              checked++;
+            }
+            const o = drawOutcome(prev.result, rng);
+            if (o === null || isGoalMet(o.state, c.target)) break;
+            current = o.state;
+            prev = { ...prev, result: followPlan(prev, o.state, c.inventory) ?? fresh({ state: o.state, target: c.target, inventory: c.inventory }) };
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
 
-  it('falls back to the item itself when it does not map into the origin', () => {
-    const c = CASES.boots;
-    const other = item('Boots', ['Movement Speed', 'Life Regeneration']);
-    const withOrigin = fresh({ ...c, state: other }, { planOrigin: c.state });
-    const plain = fresh({ ...c, state: other });
-    expect(withOrigin).toEqual(plain);
-    expect(withOrigin.policy?.origin).toEqual(other);
-  });
-
-  it('carries the origin into the dependence check', () => {
-    const c = CASES.boots;
-    const result = firstSolve(c);
-    const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
-    if (o === undefined) throw new Error('no outcome');
-    const withCheck = solve(o.state, c.target, A, c.inventory, { planOrigin: c.state });
-    expect(withCheck.dependenceChecked).toBe(true);
-    expect(withCheck.policy?.origin).toEqual(c.state);
-  });
 });

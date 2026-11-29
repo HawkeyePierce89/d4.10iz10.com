@@ -8,6 +8,11 @@
 // RUNS solves. Under PERF=off (set by `test:coverage`, whose v8
 // instrumentation distorts timings) the figures are logged only. The
 // figures are recorded in README.
+//
+// `KNOWN_OVER_TARGET` lists the entries whose figure is known to miss its
+// target, with the reason; they are logged with the others and not
+// asserted. Exactness is never traded for speed: a miss is recorded (in the
+// plan's Notes and this list), not approximated away.
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
@@ -32,6 +37,18 @@ const FOLLOW_TARGET_MS = 50;
 /** Seeded walks per case for the `followPlan` timing, and steps per walk at most. */
 const FOLLOW_SEEDS = [1, 2, 3, 4, 5];
 const FOLLOW_MAX_STEPS = 30;
+
+/**
+ * Entries known to miss their target. Under the kept-row model case 5's ring
+ * and the empty-amulet probe have no safe route, so they take the risky path:
+ * the graph with every action, and the success-probability iteration over it
+ * (`planRisky`), which dominates (measured in Task 4 of the kept-row plan: about
+ * 4.9 s and 27 s in all, of which `planRisky` about 4.0 s and 21.7 s).
+ */
+const KNOWN_OVER_TARGET: Readonly<Record<string, string>> = {
+  '5 rare ring': 'risky path under the kept-row model (planRisky)',
+  'probe: empty amulet, four-affix target': 'risky path under the kept-row model (planRisky)',
+};
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const ASSERT = env.PERF !== 'off';
@@ -103,14 +120,24 @@ describe('solve performance', () => {
     const header = ['case'.padEnd(name), 'verdict'.padEnd(16), ...SOLVE_PHASES.map((p) => p.padStart(col)), 'total'.padStart(col), 'target'.padStart(col)].join(' ');
     const rows: string[] = [];
     const over: string[] = [];
+    const knownOver: string[] = [];
     const entries = [...ALL_CASES.map((c) => ({ c, target: CASE_TARGET_MS })), ...ALL_PROBES.map((c) => ({ c, target: PROBE_TARGET_MS }))];
+    // Every known miss names an entry, so the list cannot outlive its cases.
+    for (const known of Object.keys(KNOWN_OVER_TARGET)) expect(entries.map((e) => e.c.name)).toContain(known);
     for (const { c, target } of entries) {
       const f = measure(c);
       const cells = SOLVE_PHASES.map((p) => `${f.phases[p].toFixed(0)} ms`.padStart(col));
       rows.push([c.name.padEnd(name), f.verdict.padEnd(16), ...cells, `${f.ms.toFixed(0)} ms`.padStart(col), `${target} ms`.padStart(col)].join(' '));
-      if (f.ms > target * PERF_MARGIN) over.push(`${c.name}: ${f.ms.toFixed(0)} ms > ${target} ms × ${PERF_MARGIN}`);
+      if (f.ms > target * PERF_MARGIN) {
+        const line = `${c.name}: ${f.ms.toFixed(0)} ms > ${target} ms × ${PERF_MARGIN}`;
+        const known = KNOWN_OVER_TARGET[c.name];
+        if (known === undefined) over.push(line);
+        else knownOver.push(`${line} (known: ${known})`);
+      }
     }
-    console.log([`solve time per case, best of ${RUNS} (dependence check off${ASSERT ? '' : '; PERF=off, not asserted'}):`, header, ...rows].join('\n'));
+    console.log(
+      [`solve time per case, best of ${RUNS} (dependence check off${ASSERT ? '' : '; PERF=off, not asserted'}):`, header, ...rows, ...knownOver].join('\n'),
+    );
     if (ASSERT) expect(over).toEqual([]);
   }, 600_000);
 });

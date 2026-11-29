@@ -35,6 +35,18 @@ export const RARITY_LABELS: Readonly<Record<Rarity, string>> = {
   legendary: 'Легендарный',
 };
 
+/**
+ * The Russian plural form for a count: `one` for 1, 21, 31…; `few` for 2–4,
+ * 22–24…; `many` for the rest (0, 5–20, 25…).
+ */
+export function ruPlural(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
 export const STRINGS = {
   appTitle: 'Diablo IV Cube Planner',
   appSubtitle: 'Самый безопасный путь от текущего предмета варвара к желаемому через Хорадрический куб и Оккультиста.',
@@ -44,34 +56,33 @@ export const STRINGS = {
     itemType: 'Тип предмета',
     rarity: 'Редкость',
     rarityHint: 'Магические и редкие предметы куб обрабатывает одинаково. Четвёртое свойство делает предмет легендарным.',
-    rowsHeading: 'Свойства',
     addRow: 'Добавить свойство',
-    removeRow: 'Убрать',
+    removeRowLabel: (affix: string) => `Убрать «${affix}» с предмета`,
     noRows: 'Свойств пока нет.',
-    ga: 'GA',
-    gaTitle: 'Великое свойство (Greater Affix)',
-    enchanted: 'Зачаровано',
-    enchantedTitle: 'Это свойство уже изменено у Оккультиста; куб его не трогает.',
-    protect: 'Защитить',
-    protectTitle: 'Это свойство нельзя менять: безопасный маршрут его не заденет.',
+    enchanted: 'Зачаровано у Оккультиста',
+    enchantedTitle: 'Это свойство уже изменено у Оккультиста; куб его не трогает, а зачаровать можно только его.',
     full: 'На предмете уже четыре свойства.',
   },
 
   target: {
     heading: 'Желаемый предмет',
-    hint: 'Цель достигнута, когда на предмете есть все выбранные свойства (с GA, где это отмечено). Остальные строки — «всё равно».',
+    hint: 'Цель достигнута, когда на предмете есть все выбранные свойства. Свойство, которое есть в обоих списках, сохраняется: безопасный маршрут его не трогает. Остальные строки можно менять.',
     addAffix: 'Добавить свойство цели',
-    removeAffix: 'Убрать',
+    removeAffixLabel: (affix: string) => `Убрать «${affix}» из цели`,
     noAffixes: 'Цель пока пуста.',
-    mustBeGa: 'Должно быть GA',
-    mustBeGaTitle: 'Свойство должно быть великим. Куб и Оккультист GA не создают.',
     full: 'В цели уже четыре свойства.',
+  },
+
+  /** Marks of an affix that is in both lists. */
+  lists: {
+    /** Visually hidden label of a kept row. */
+    kept: 'сохраняется',
+    keptTitle: 'Это свойство есть и на предмете, и в цели: безопасный маршрут его не меняет.',
   },
 
   picker: {
     search: 'Поиск свойства',
     searchPlaceholder: 'Начните вводить название…',
-    choose: '— выберите свойство —',
     noMatches: 'Ничего не найдено.',
   },
 
@@ -90,9 +101,9 @@ export const STRINGS = {
     error: 'Не удалось построить план:',
     capError: (cap: number) => `Слишком много состояний (больше ${cap}). Упростите цель или предмет.`,
     done: 'Цель уже достигнута: на предмете есть все нужные свойства.',
-    safe: 'Есть безопасный маршрут: он не задевает защищённые строки и доходит до цели наверняка.',
+    safe: 'Есть безопасный маршрут: он не меняет сохраняемые свойства и доходит до цели наверняка.',
     safeNeedsPrisms: 'Безопасный маршрут есть, но для него нужны призмы, которых у вас нет.',
-    risky: 'Безопасного маршрута нет. Любой путь может задеть защищённую строку.',
+    risky: 'Безопасного маршрута нет. Любой путь может изменить сохраняемое свойство.',
     impossible: 'Цель недостижима.',
     farmHeading: 'Добыть призмы:',
     farmAlternatives: 'Другие подходящие наборы призм:',
@@ -126,12 +137,14 @@ export const STRINGS = {
     enchantsExpected: 'Ожидаемое число зачарований',
     touchesHeading: 'Какие строки может изменить',
     touchesNone: 'Ни одну: свойство добавится в свободную строку.',
-    outcomesHeading: 'Возможные исходы',
-    safe: 'Безопасно: шаг не может изменить ни одну защищённую строку.',
+    touchesNoneKeep: 'Ни одну: строка только закрепится.',
+    outcomesHeading: 'Что получилось?',
+    outcomesHint: 'Нажмите исход, который выпал в игре: предмет обновится и план пересчитается. Если вышло что-то другое, исправьте списки свойств вручную.',
+    /** The group of outcomes that add a row rather than change one. */
+    outcomesAdded: 'новая строка',
+    safe: 'Безопасно: шаг не может изменить ни одну нужную строку.',
     safeKeep: 'Безопасно: сохранение у Оккультиста строку не меняет.',
-    unsafe: 'Небезопасно: шаг может изменить защищённую строку.',
-    readyHeading: 'Внимание: шаг может задеть готовую строку',
-    laterReadyHeading: 'Дальше маршрут может задеть готовые строки',
+    unsafe: 'Небезопасно: шаг может изменить нужную строку.',
     materialsHeading: 'Ожидаемый расход на весь маршрут',
     operations: 'Операций всего',
     cubeCrafts: 'Крафтов в кубе',
@@ -145,9 +158,7 @@ export const STRINGS = {
     indexed: (n: number, affix: string) => `строка ${n} «${affix}»`,
     known: (affix: string) => `«${affix}»`,
     anyOf: (names: string, total: number) => `одно из свойств: ${names}${total > 3 ? '…' : ''} (всего ${total})`,
-    ga: 'GA',
-    protected: 'защищена',
-    ready: 'готова',
+    kept: 'нужная',
     enchanted: 'зачарована',
   },
 
@@ -155,7 +166,7 @@ export const STRINGS = {
     added: (affix: string) => `Добавилось «${affix}»`,
     removed: (row: string) => `Убрана ${row}`,
     rerolled: (row: string, affix: string) => `${row} → «${affix}»`,
-    rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились, GA пропадает)`,
+    rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились)`,
     enchanted: (row: string, affix: string) => `${row} стала «${affix}» (зачарована)`,
     kept: (row: string) => `${row} сохранена и закреплена`,
     notOffered: (row: string) => `Нужное свойство не предложено: ${row} осталась прежней и теперь зачарована`,
@@ -163,15 +174,9 @@ export const STRINGS = {
     perEnchant: 'за одно зачарование',
   },
 
-  outcomePicker: {
-    heading: 'Что получилось?',
-    hint: 'Выберите исход из игры — предмет обновится и план пересчитается. Если вышло что-то другое, исправьте предмет вручную слева.',
-    choose: '— выберите исход —',
-    apply: 'Применить исход',
-  },
-
   routes: {
     heading: 'Рискованные маршруты',
+    count: (n: number) => `(${n})`,
     alternativesHeading: 'Рискованные варианты с призмами, которые есть',
     loss: 'шанс потери',
     success: 'шанс успеха',
@@ -179,8 +184,15 @@ export const STRINGS = {
     hits: 'может задеть',
   },
 
+  advanced: {
+    heading: 'Дополнительно',
+    hint: 'Запасы призм, непроверенные правила и версия данных игры.',
+    /** The notice parts, joined by ", ". */
+    rulesChanged: (n: number) => `изменено: ${n} ${ruPlural(n, 'правило', 'правила', 'правил')}`,
+    prismsSet: (n: number) => `заданы запасы ${n} ${ruPlural(n, 'призмы', 'призм', 'призм')}`,
+  },
+
   settings: {
-    heading: 'Настройки',
     assumptionsHeading: 'Непроверенные правила',
     assumptionsHint: 'Правила, которые данные игры не подтверждают. Изменение пересчитывает план.',
     default: 'по умолчанию',
@@ -273,8 +285,6 @@ export function solveReasonText(reason: Exclude<SolveReason, { kind: 'invalidIte
   switch (reason.kind) {
     case 'notLegal':
       return `Свойство «${reason.affix}» не встречается на типе предмета «${itemTypeLabel}».`;
-    case 'gaMissing':
-      return `«${reason.affix}» должно быть GA, а GA-строки с ним на предмете нет. Куб и Оккультист GA не создают.`;
     case 'familyConflict':
       return `«${reason.affixes[0]}» и «${reason.affixes[1]}» из одного семейства и не могут быть на предмете одновременно (правило «${ASSUMPTION_TEXT[reason.assumption].label}»).`;
     case 'tooManyAffixes':

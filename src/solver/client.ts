@@ -53,7 +53,7 @@ export interface SolverClient {
     assumptions: Assumptions,
     inventory: PrismInventory,
     main: DependenceMain,
-    options?: Pick<SolveRequestOptions, 'cap' | 'planOrigin'>,
+    options?: Pick<SolveRequestOptions, 'cap'>,
     signal?: AbortSignal,
   ): Promise<AssumptionId[]>;
   dispose(): void;

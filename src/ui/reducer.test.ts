@@ -45,14 +45,13 @@ describe('item rows', () => {
     expect(run(s, { type: 'setRarity', rarity: 'nonLegendary' }).item.rarity).toBe('nonLegendary');
   });
 
-  it('changes a row affix, but never to an illegal affix or one already on another row', () => {
-    const s = withItem('Boots', ['Movement Speed+ga', 'Strength']);
-    const changed = run(s, { type: 'setRowAffix', index: 1, affix: 'Armor' });
-    expect(changed.item.rows.map((r) => r.affix)).toEqual(['Movement Speed', 'Armor']);
-    expect(changed.item.rows[0]?.ga).toBe(true);
-    expect(run(s, { type: 'setRowAffix', index: 1, affix: 'Movement Speed' })).toBe(s);
-    expect(run(s, { type: 'setRowAffix', index: 1, affix: 'Weapon Damage' })).toBe(s);
-    expect(run(s, { type: 'setRowAffix', index: 5, affix: 'Armor' })).toBe(s);
+  it('changes a row only by removing it and adding another', () => {
+    const s = withItem('Boots', ['Movement Speed', 'Strength']);
+    const changed = run(s, { type: 'removeRow', index: 1 }, { type: 'addRow', affix: 'Armor' });
+    expect(changed.item.rows).toEqual([
+      { affix: 'Movement Speed', enchanted: false },
+      { affix: 'Armor', enchanted: false },
+    ]);
   });
 
   it('removes a row and ignores an index out of range', () => {
@@ -62,45 +61,35 @@ describe('item rows', () => {
     expect(run(s, { type: 'removeRow', index: -1 })).toBe(s);
   });
 
-  it('toggles GA and protect, and keeps a single enchanted row', () => {
+  it('keeps a single enchanted row, and rows hold only their affix and that flag', () => {
     let s = withItem('Boots', ['Movement Speed', 'Strength']);
-    s = run(s, { type: 'toggleRowFlag', index: 0, flag: 'ga' }, { type: 'toggleRowFlag', index: 1, flag: 'manualProtect' });
-    expect(s.item.rows.map((r) => [r.ga, r.manualProtect])).toEqual([
-      [true, false],
-      [false, true],
+    expect(s.item.rows).toEqual([
+      { affix: 'Movement Speed', enchanted: false },
+      { affix: 'Strength', enchanted: false },
     ]);
-    s = run(s, { type: 'toggleRowFlag', index: 0, flag: 'enchanted' });
+    s = run(s, { type: 'toggleEnchanted', index: 0 });
     expect(s.item.rows.map((r) => r.enchanted)).toEqual([true, false]);
-    s = run(s, { type: 'toggleRowFlag', index: 1, flag: 'enchanted' });
+    s = run(s, { type: 'toggleEnchanted', index: 1 });
     expect(s.item.rows.map((r) => r.enchanted)).toEqual([false, true]);
-    s = run(s, { type: 'toggleRowFlag', index: 1, flag: 'enchanted' });
+    s = run(s, { type: 'toggleEnchanted', index: 1 });
     expect(s.item.rows.map((r) => r.enchanted)).toEqual([false, false]);
-    expect(run(s, { type: 'toggleRowFlag', index: 3, flag: 'ga' })).toBe(s);
+    expect(run(s, { type: 'toggleEnchanted', index: 3 })).toBe(s);
   });
 });
 
 describe('target', () => {
-  it('adds, changes, toggles GA on and removes target affixes', () => {
+  it('adds and removes target affixes, kept as plain affix names', () => {
     let s = withItem('Boots', []);
     s = run(s, { type: 'addTargetAffix', affix: 'Movement Speed' }, { type: 'addTargetAffix', affix: 'Strength' });
-    s = run(s, { type: 'toggleTargetGa', index: 0 });
-    expect(s.target.affixes).toEqual([
-      { affix: 'Movement Speed', ga: true },
-      { affix: 'Strength', ga: false },
-    ]);
-    s = run(s, { type: 'setTargetAffix', index: 1, affix: 'Armor' });
-    expect(s.target.affixes[1]).toEqual({ affix: 'Armor', ga: false });
-    s = run(s, { type: 'removeTargetAffix', index: 0 });
-    expect(s.target.affixes).toEqual([{ affix: 'Armor', ga: false }]);
+    expect(s.target.affixes).toEqual(['Movement Speed', 'Strength']);
+    s = run(s, { type: 'removeTargetAffix', index: 0 }, { type: 'addTargetAffix', affix: 'Armor' });
+    expect(s.target.affixes).toEqual(['Strength', 'Armor']);
   });
 
   it('refuses illegal, duplicate and fifth target affixes', () => {
     let s = withItem('Boots', [], ['Movement Speed', 'Strength', 'Armor']);
     expect(run(s, { type: 'addTargetAffix', affix: 'Weapon Damage' })).toBe(s);
     expect(run(s, { type: 'addTargetAffix', affix: 'Strength' })).toBe(s);
-    expect(run(s, { type: 'setTargetAffix', index: 0, affix: 'Strength' })).toBe(s);
-    expect(run(s, { type: 'setTargetAffix', index: 0, affix: 'Weapon Damage' })).toBe(s);
-    expect(run(s, { type: 'toggleTargetGa', index: 7 })).toBe(s);
     expect(run(s, { type: 'removeTargetAffix', index: 7 })).toBe(s);
     s = run(s, { type: 'addTargetAffix', affix: 'Fury Regeneration' });
     expect(s.target.affixes).toHaveLength(4);
@@ -110,14 +99,14 @@ describe('target', () => {
 
 describe('changing the item type', () => {
   it('drops the rows and target affixes that are not legal on the new type and keeps the rest', () => {
-    const s = withItem('Boots', ['Movement Speed+ga', 'Strength+ench', 'Armor'], ['Movement Speed', 'Strength', 'to War Cry']);
+    const s = withItem('Boots', ['Movement Speed', 'Strength+ench', 'Armor'], ['Movement Speed', 'Strength', 'to War Cry']);
     const ring = run(s, { type: 'setItemType', itemType: 'Ring' });
     expect(ring.item.itemType).toBe('Ring');
     for (const r of ring.item.rows) expect(gameIndex.variantFor('Ring', r.affix)).toBeDefined();
-    for (const t of ring.target.affixes) expect(gameIndex.variantFor('Ring', t.affix)).toBeDefined();
+    for (const t of ring.target.affixes) expect(gameIndex.variantFor('Ring', t)).toBeDefined();
     expect(ring.item.rows.map((r) => r.affix)).toEqual(['Strength', 'Armor']);
     expect(ring.item.rows[0]?.enchanted).toBe(true);
-    expect(ring.target.affixes.map((t) => t.affix)).toEqual(['Strength']);
+    expect(ring.target.affixes).toEqual(['Strength']);
   });
 
   it('ignores an unknown item type and the current one', () => {
@@ -154,7 +143,7 @@ describe('replaceItem, reportOutcome and reset', () => {
     const s = withItem('Boots', ['Movement Speed'], ['Movement Speed', 'to War Cry']);
     const next = run(s, {
       type: 'replaceItem',
-      item: item('Boots', ['Movement Speed+ga+ench', 'Strength+ench', 'Strength', 'Weapon Damage', 'Armor', 'Fire Resistance'], 'nonLegendary'),
+      item: item('Boots', ['Movement Speed+ench', 'Strength+ench', 'Strength', 'Weapon Damage', 'Armor', 'Fire Resistance'], 'nonLegendary'),
     });
     expect(next.item.rows.map((r) => r.affix)).toEqual(['Movement Speed', 'Strength', 'Armor', 'Fire Resistance']);
     expect(next.item.rows.filter((r) => r.enchanted)).toHaveLength(1);

@@ -2,7 +2,7 @@
 // winning-set fixpoint and the cost search work on. The explored abstract
 // graph is one; the tests build small synthetic ones by hand.
 
-/** Outcome target meaning "a protected row changed": an absorbing failure. */
+/** Outcome target meaning "a kept row changed": an absorbing failure. */
 export const FAIL = -1;
 
 export interface MdpOutcome {
@@ -22,18 +22,11 @@ export interface MdpAction {
   prisms: number;
   /** Material use per use. */
   materials: Materials;
-  /** No protected row in the source set. */
+  /** No kept row in the source set. */
   safe: boolean;
-  /** The source set holds a ready row. */
-  hitsReady: boolean;
   /**
-   * The source set holds a row that was already ready when the solve
-   * started: an affix the player has now. Implies `hitsReady`.
-   */
-  hitsHeld: boolean;
-  /**
-   * Remove Affix without a prism on an item that has nothing to keep (no
-   * protected and no ready row): the strip the safe route prefers.
+   * Remove Affix without a prism on an item that has no kept row: the strip
+   * the safe route prefers.
    */
   strip: boolean;
   /** Tie-break among equally cheap actions: the lowest value wins. */

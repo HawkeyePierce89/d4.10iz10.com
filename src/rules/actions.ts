@@ -2,7 +2,7 @@
 //
 // Every legal Horadric Cube recipe and every Occultist enchant is enumerated
 // with its exact source-row set, every possible outcome with an estimated
-// probability, whether it is safe, the ready rows it can hit and the
+// probability, whether it is safe, the kept rows it can hit and the
 // assumptions it relies on. Operation semantics live here; every affix,
 // prism, recipe and item-type name comes from the game data.
 //
@@ -16,9 +16,11 @@
 // - The item becomes Legendary on its fourth affix.
 // - A reroll may return the same affix.
 // - An item never holds the same affix twice.
-// - No operation creates a GA, and a changed GA row loses its GA. A Cube
-//   reroll that hits a row changes it even when the same affix comes back
-//   (its values are rolled again), so the GA is lost there too.
+// - A Cube reroll that hits a row changes it even when the same affix comes
+//   back (its values are rolled again).
+//
+// A row is kept when its affix is in the target (classify.ts). An action is
+// safe when no kept row is in its source set: no outcome can change one.
 
 import type { GameIndex, PoolMember } from '../data/gameData.ts';
 import type { OperationId, RecipeData } from '../data/schema.ts';
@@ -77,10 +79,10 @@ export interface ActionAnalysis {
   /** Rows the action can change, as indexes into the current state. */
   sourceRows: readonly number[];
   outcomes: readonly Outcome[];
-  /** No protected row in the source set, and no protected row changed. */
+  /** No kept row in the source set, so no outcome changes a kept row. */
   safe: boolean;
-  protectedHits: readonly RowHit[];
-  readyHits: readonly RowHit[];
+  /** Kept rows the action can change, with the chance of each. */
+  keptHits: readonly RowHit[];
   /**
    * The reported chance of changing each source row: 1/n for a Cube recipe
    * with n source rows (1 under the `worstCase` source-row assumption), 1
@@ -245,20 +247,10 @@ function replaceRow(state: ItemState, index: number, row: Row): ItemState {
 
 // --- Analysis ---------------------------------------------------------------
 
-interface Hits {
-  protectedHits: RowHit[];
-  readyHits: RowHit[];
-}
-
-function rowHits(classes: readonly RowClass[], chances: ReadonlyMap<number, number>): Hits {
-  const protectedHits: RowHit[] = [];
-  const readyHits: RowHit[] = [];
-  for (const [row, chance] of chances) {
-    const c = classes[row];
-    if (c?.protected) protectedHits.push({ row, chance });
-    if (c?.ready) readyHits.push({ row, chance });
-  }
-  return { protectedHits, readyHits };
+function keptHits(classes: readonly RowClass[], chances: ReadonlyMap<number, number>): RowHit[] {
+  const hits: RowHit[] = [];
+  for (const [row, chance] of chances) if (classes[row]?.kept === true) hits.push({ row, chance });
+  return hits;
 }
 
 function sortedAssumptions(set: Set<AssumptionId>): AssumptionId[] {
@@ -284,7 +276,7 @@ function analyzeCube(ctx: RulesContext, state: ItemState, target: Target, recipe
     if (state.rows.length >= MAX_ROWS) return null;
     const pool = drawPool(ctx, state, recipe.prism, null);
     if (pool.members.length === 0) return null;
-    addDraw(pool, 1, null, (affix) => withRows(state, [...state.rows, { affix, ga: false, enchanted: false, manualProtect: false }]));
+    addDraw(pool, 1, null, (affix) => withRows(state, [...state.rows, { affix, enchanted: false }]));
   } else {
     sourceRows = cubeSourceRows(ctx, state, recipe.prism);
     if (sourceRows.length === 0) return null;
@@ -312,18 +304,18 @@ function analyzeCube(ctx: RulesContext, state: ItemState, target: Target, recipe
       }
       // A row with nothing to roll into: the game's behaviour is unknown, so the recipe is not offered.
       if (pool.members.length === 0) return null;
-      addDraw(pool, rowChance, r, (affix) => replaceRow(state, r, { affix, ga: false, enchanted: false, manualProtect: false }));
+      addDraw(pool, rowChance, r, (affix) => replaceRow(state, r, { affix, enchanted: false }));
     }
   }
 
   const hitChance = ctx.assumptions.sourceRowProbability === 'worstCase' ? 1 : 1 / Math.max(1, sourceRows.length);
-  const hits = rowHits(classifyRows(state, target), new Map(sourceRows.map((r) => [r, hitChance])));
+  const hits = keptHits(classifyRows(state, target), new Map(sourceRows.map((r) => [r, hitChance])));
   return {
     action,
     sourceRows,
     outcomes,
-    safe: hits.protectedHits.length === 0,
-    ...hits,
+    safe: hits.length === 0,
+    keptHits: hits,
     sourceRowChance: hitChance,
     assumptions: sortedAssumptions(used),
     expectedOperations: 1,
@@ -360,7 +352,7 @@ export function occultistOfferChance(ctx: RulesContext, state: ItemState, row: n
 
 /**
  * The item after an Occultist enchant of a row that kept its affix: the row
- * keeps its affix and Greater Affix flag and takes the Occultist slot. This
+ * keeps its affix and takes the Occultist slot. This
  * is both a "keep" and a non-keep enchant whose wanted affix was not offered.
  * Null when the Occultist cannot enchant the row.
  */
@@ -399,16 +391,16 @@ function analyzeOccultist(ctx: RulesContext, state: ItemState, target: Target, a
     if (pool.members.length > ctx.assumptions.occultistOffer) used.add('weights');
     expectedOperations = 1 / chance;
   }
-  const next = keep ? occultistKeptRow(state, action.row) : replaceRow(state, action.row, { affix: action.affix, ga: false, enchanted: true, manualProtect: false });
+  const next = keep ? occultistKeptRow(state, action.row) : replaceRow(state, action.row, { affix: action.affix, enchanted: true });
   if (next === null) return null;
-  const classes = classifyRows(state, target);
-  const hits = keep ? { protectedHits: [], readyHits: [] } : rowHits(classes, new Map([[action.row, 1]]));
+  // Keeping the affix changes nothing: the row only takes the slot.
+  const hits = keep ? [] : keptHits(classifyRows(state, target), new Map([[action.row, 1]]));
   return {
     action,
     sourceRows: [action.row],
     outcomes: [{ probability: 1, sourceRow: action.row, affix: action.affix, state: next }],
-    safe: hits.protectedHits.length === 0,
-    ...hits,
+    safe: hits.length === 0,
+    keptHits: hits,
     sourceRowChance: 1,
     assumptions: sortedAssumptions(used),
     expectedOperations,

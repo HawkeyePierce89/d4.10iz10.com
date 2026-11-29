@@ -26,34 +26,34 @@ export interface RegressionCase {
   inventory: PrismInventory;
 }
 
-const AXE_TARGET = target('Weapon Damage+ga', 'Maximum Life+ga', 'Critical Strike Damage Multiplier+ga', 'Strength');
+const AXE_TARGET = target('Weapon Damage', 'Maximum Life', 'Critical Strike Damage Multiplier', 'Strength');
 
 export const CASES = {
-  /** 1. Magic boots: GA Movement Speed, Life Regeneration. */
+  /** 1. Magic boots: Movement Speed (kept), Life Regeneration. */
   boots: {
     name: '1 magic boots',
-    state: item('Boots', ['Movement Speed+ga', 'Life Regeneration']),
+    state: item('Boots', ['Movement Speed', 'Life Regeneration']),
     target: target('Movement Speed', 'Strength', 'Fury Regeneration', 'to War Cry'),
     inventory: {},
   },
-  /** 2. Rare two-handed axe with three GA rows, Adept's prisms at hand. */
+  /** 2. Rare two-handed axe with three kept rows, Adept's prisms at hand. */
   axe: {
     name: '2 rare axe, Adept’s at hand',
-    state: item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga', 'Critical Strike Damage Multiplier+ga']),
+    state: item('Axe2H', ['Weapon Damage', 'Maximum Life', 'Critical Strike Damage Multiplier']),
     target: AXE_TARGET,
     inventory: { [PRISM.adept]: 5 },
   },
   /** 2. The same axe with zero Adept's prisms. */
   axeNoAdept: {
     name: '2 rare axe, no Adept’s',
-    state: item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga', 'Critical Strike Damage Multiplier+ga']),
+    state: item('Axe2H', ['Weapon Damage', 'Maximum Life', 'Critical Strike Damage Multiplier']),
     target: AXE_TARGET,
     inventory: { [PRISM.adept]: 0 },
   },
   /** 2. The same axe with another row already enchanted and zero Adept's prisms. */
   axeEnchantedNoAdept: {
     name: '2 rare axe, a row enchanted, no Adept’s',
-    state: item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga+ench', 'Critical Strike Damage Multiplier+ga']),
+    state: item('Axe2H', ['Weapon Damage', 'Maximum Life+ench', 'Critical Strike Damage Multiplier']),
     target: AXE_TARGET,
     inventory: { [PRISM.adept]: 0 },
   },

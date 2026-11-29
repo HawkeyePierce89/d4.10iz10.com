@@ -12,10 +12,11 @@ import type { GameIndex } from '../data/gameData.ts';
 import type { OperationId } from '../data/schema.ts';
 import type { ActionAnalysis, Outcome } from '../rules/actions.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
-import { classifyRows } from '../rules/classify.ts';
-import type { AssumptionId, Assumptions, ItemState, Target } from '../rules/types.ts';
+import { classifyRow, classifyRows } from '../rules/classify.ts';
+import { MAX_ROWS, type AssumptionId, type Assumptions, type ItemState, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
 import type { ExpectedMaterials, NextStep, RiskyRoute, RouteStep, SolveReason, SolveResult, StepAction, StepRow, VerdictKind } from '../solver/types.ts';
+import { legalAffixNames } from './affixOptions.ts';
 import type { InventoryInput, PlannerAction, PlannerState } from './reducer.ts';
 import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS, type BadgeKind } from './strings.ru.ts';
 
@@ -59,9 +60,7 @@ export function stepRowText(row: StepRow): string {
         ? STRINGS.row.known(row.affix)
         : STRINGS.row.anyOf(quoted(row.candidates.slice(0, 3)), row.candidates.length);
   const flags: string[] = [];
-  if (row.ga === true) flags.push(STRINGS.row.ga);
-  if (row.protected) flags.push(STRINGS.row.protected);
-  if (row.ready) flags.push(STRINGS.row.ready);
+  if (row.kept) flags.push(STRINGS.row.kept);
   if (row.enchanted) flags.push(STRINGS.row.enchanted);
   return flags.length > 0 ? `${base} (${flags.join(', ')})` : base;
 }
@@ -70,14 +69,11 @@ export function stepRowText(row: StepRow): string {
 export function itemRowText(item: ItemState, target: Target, index: number): string {
   const row = item.rows[index];
   if (row === undefined) return STRINGS.row.indexed(index + 1, '?');
-  const c = classifyRows(item, target)[index];
   return stepRowText({
     index,
     affix: row.affix,
     candidates: [row.affix],
-    ga: row.ga,
-    protected: c?.protected ?? false,
-    ready: c?.ready ?? false,
+    kept: classifyRow(row, target).kept,
     enchanted: row.enchanted,
   });
 }
@@ -110,18 +106,23 @@ export function badge(kind: BadgeKind): BadgeView {
   return { kind, ...BADGE_TEXT[kind] };
 }
 
-/**
- * The verdict badge, then a "depends on an unverified rule" badge when the
- * result depends on one. While the dependence check is pending there is no
- * dependence badge: an empty or stale list says nothing yet.
- */
-export function verdictBadges(result: SolveResult, dependencePending = false): BadgeView[] {
-  const badges = [badge(result.verdict)];
-  if (!dependencePending && result.dependsOn.length > 0) badges.push(badge('dependsOn'));
-  return badges;
+/** The plan's one verdict line: the verdict's glyph and label, then what it means. */
+export interface VerdictLineView {
+  kind: VerdictKind;
+  glyph: string;
+  label: string;
+  text: string;
 }
 
+export function verdictLine(verdict: VerdictKind): VerdictLineView {
+  return { kind: verdict, ...BADGE_TEXT[verdict], text: STRINGS.verdict[verdict] };
+}
+
+
 // --- Next action ------------------------------------------------------------
+
+/** The action that reports an outcome: the outcome's item, and the prism the step used. */
+export type ReportOutcomeAction = Extract<PlannerAction, { type: 'reportOutcome' }>;
 
 export interface OutcomeView {
   key: string;
@@ -132,20 +133,39 @@ export interface OutcomeView {
   probability: number;
   /** The item after this outcome. */
   item: ItemState;
+  /** Reports this outcome: one click on its button dispatches it. */
+  action: ReportOutcomeAction;
+}
+
+/** Outcomes that change the same row (or that add a row), shown as one group of buttons. */
+export interface OutcomeGroupView {
+  key: string;
+  /** The row the group's outcomes change, kept ones marked; "new row" for outcomes that add one. */
+  label: string;
+  outcomes: readonly OutcomeView[];
+}
+
+/** A row the next step can change: its text with the estimated chance, and whether it is kept. */
+export interface TouchView {
+  text: string;
+  kept: boolean;
 }
 
 export interface ActionView {
   kind: 'cube' | 'occultist';
   title: string;
   detail: string;
-  /** Rows the action can change, each with its estimated chance. */
-  touches: readonly string[];
+  /** Rows the action can change, each with its estimated chance; kept ones flagged. */
+  touches: readonly TouchView[];
+  /** Shown instead of `touches` when the action changes no row. */
+  touchesNone: string;
+  /** Every outcome, in the order of `outcomeGroups`. */
   outcomes: readonly OutcomeView[];
+  /** The outcomes, grouped by the row they change, in row order; each reports itself. */
+  outcomeGroups: readonly OutcomeGroupView[];
   safe: boolean;
-  /** Why the action is or is not safe: the reason, then each protected row it can hit. */
+  /** Why the action is or is not safe: the reason, then each kept row it can hit. */
   safety: readonly string[];
-  /** Ready rows the action can hit. */
-  readyWarnings: readonly string[];
   /** Occultist only: the estimated number of enchants. */
   expectedEnchants: string | null;
 }
@@ -165,12 +185,14 @@ function outcomeText(item: ItemState, target: Target, analysis: ActionAnalysis, 
 }
 
 /**
- * Outcomes grouped by the row they change, in row order, most likely first
- * within a group. The chance of a non-keep Occultist outcome is for one
- * enchant, and says so.
+ * Outcomes sorted by the row they change, in row order (outcomes that add a
+ * row first), most likely first within a row. The chance of a non-keep
+ * Occultist outcome is for one enchant, and says so. Each carries the
+ * action that reports it.
  */
-export function outcomeViews(item: ItemState, target: Target, analysis: ActionAnalysis): OutcomeView[] {
-  const { action } = analysis;
+export function outcomeViews(item: ItemState, target: Target, next: NextStep): OutcomeView[] {
+  const { action, analysis } = next;
+  const prism = action.kind === 'cube' ? action.prism : null;
   const perEnchant = action.kind === 'occultist' && item.rows[action.row]?.affix !== action.affix;
   const views = analysis.outcomes.map(
     (o, i): OutcomeView & { row: number } => ({
@@ -181,27 +203,45 @@ export function outcomeViews(item: ItemState, target: Target, analysis: ActionAn
       chance: perEnchant ? `${formatChance(o.probability)}, ${STRINGS.outcome.perEnchant}` : formatChance(o.probability),
       probability: o.probability,
       item: o.state,
+      action: { type: 'reportOutcome', item: o.state, prism },
     }),
   );
   views.sort((a, b) => a.row - b.row || b.probability - a.probability || a.text.localeCompare(b.text));
   return views.map(({ row: _row, ...v }) => v);
 }
 
+/** Outcome views, in their order, grouped by the row they change. */
+export function groupOutcomes(outcomes: readonly OutcomeView[]): OutcomeGroupView[] {
+  const groups: { key: string; label: string; outcomes: OutcomeView[] }[] = [];
+  for (const o of outcomes) {
+    const last = groups[groups.length - 1];
+    if (last !== undefined && last.key === o.group) last.outcomes.push(o);
+    else groups.push({ key: o.group, label: o.group === '' ? STRINGS.next.outcomesAdded : o.group, outcomes: [o] });
+  }
+  return groups;
+}
+
 export function actionView(index: GameIndex, item: ItemState, target: Target, next: NextStep): ActionView {
   const { action, analysis } = next;
-  // The same chance the protected and ready warnings carry, so the two lists agree under every assumption.
-  const touches = analysis.sourceRows.map((r) => `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`);
+  // The same chance the kept-row hits carry, so the two lists agree under every assumption.
+  const classes = classifyRows(item, target);
+  // An Occultist keep only locks its row: it changes none.
+  const keep = action.kind === 'occultist' && item.rows[action.row]?.affix === action.affix;
+  const touches = keep
+    ? []
+    : analysis.sourceRows.map((r) => ({
+        text: `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`,
+        kept: classes[r]?.kept ?? false,
+      }));
   const hitLine = (h: { row: number; chance: number }): string => `${itemRowText(item, target, h.row)}: ${formatChance(h.chance)}`;
 
   let title: string;
   let detail: string;
-  let keep = false;
   if (action.kind === 'cube') {
     title = `${STRINGS.next.cube}: ${operationName(index, action.operation)}`;
     detail = action.prism === null ? STRINGS.next.noPrism : prismName(index, action.prism);
   } else {
     const row = itemRowText(item, target, action.row);
-    keep = item.rows[action.row]?.affix === action.affix;
     title = STRINGS.next.occultist;
     detail = keep
       ? STRINGS.next.occultistKeep(row)
@@ -209,27 +249,20 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
         ? STRINGS.next.occultistIntoAny(row, quoted(next.anyOf))
         : STRINGS.next.occultistInto(row, action.affix);
   }
-  const safety = analysis.safe ? [keep ? STRINGS.next.safeKeep : STRINGS.next.safe] : [STRINGS.next.unsafe, ...analysis.protectedHits.map(hitLine)];
+  const outcomes = outcomeViews(item, target, next);
+  const safety = analysis.safe ? [keep ? STRINGS.next.safeKeep : STRINGS.next.safe] : [STRINGS.next.unsafe, ...analysis.keptHits.map(hitLine)];
   return {
     kind: action.kind,
     title,
     detail,
     touches,
-    outcomes: outcomeViews(item, target, analysis),
+    touchesNone: keep ? STRINGS.next.touchesNoneKeep : STRINGS.next.touchesNone,
+    outcomes,
+    outcomeGroups: groupOutcomes(outcomes),
     safe: analysis.safe,
     safety,
-    readyWarnings: analysis.readyHits.map(hitLine),
     expectedEnchants: action.kind === 'occultist' && !keep ? formatEstimate(analysis.expectedOperations) : null,
   };
-}
-
-/**
- * The action that reports an outcome of the next step: the item becomes the
- * outcome's item, a Cube step uses one of its prism, and the page plans
- * again.
- */
-export function applyOutcome(outcome: OutcomeView, next: NextStep): PlannerAction {
-  return { type: 'reportOutcome', item: outcome.item, prism: next.action.kind === 'cube' ? next.action.prism : null };
 }
 
 // --- Materials, steps and routes -------------------------------------------
@@ -255,9 +288,8 @@ export function materialLines(index: GameIndex, m: ExpectedMaterials): MaterialL
 
 export interface StepView {
   text: string;
-  /** Protected rows the step can change, with chances. */
-  protectedHits: readonly string[];
-  readyHits: readonly string[];
+  /** Kept rows the step can change, with chances. */
+  keptHits: readonly string[];
   /** The step is repeated until its outcome comes. */
   repeats: boolean;
 }
@@ -266,8 +298,7 @@ export function stepView(index: GameIndex, step: RouteStep): StepView {
   const line = (h: { row: StepRow; chance: number }): string => `${STRINGS.routes.hits} ${stepRowText(h.row)}: ${formatChance(h.chance)}`;
   return {
     text: stepActionText(index, step.action),
-    protectedHits: step.protectedHits.map(line),
-    readyHits: step.readyHits.map(line),
+    keptHits: step.keptHits.map(line),
     repeats: step.repeatChance > 0,
   };
 }
@@ -328,8 +359,13 @@ export interface CostWarningView {
 
 export interface ResultView {
   verdict: VerdictKind;
-  badges: readonly BadgeView[];
-  summary: string;
+  line: VerdictLineView;
+  /**
+   * The "depends on an unverified rule" badge when the result depends on one;
+   * null otherwise, and while the dependence check is pending (an empty or
+   * stale list says nothing yet).
+   */
+  dependsOnBadge: BadgeView | null;
   /** Risky only: the chance the recommended route reaches the goal without a loss. */
   successChance: string | null;
   reasons: readonly string[];
@@ -352,8 +388,6 @@ export interface ResultView {
   costWarning: CostWarningView | null;
   next: ActionView | null;
   materials: readonly MaterialLine[] | null;
-  /** Later steps of the route that can hit a ready row. */
-  laterReadyWarnings: readonly string[];
   /** The route after the next step, along its most likely path. */
   route: readonly StepView[];
   routesHeading: string;
@@ -385,16 +419,10 @@ function costWarningView(index: GameIndex, result: SolveResult): CostWarningView
 export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult, flow: ResultFlow = {}): ResultView {
   const { item, target } = state;
   const pending = flow.dependencePending === true;
-  const later = new Set<string>();
-  for (const w of result.readyRowWarnings) {
-    if (w.next) continue;
-    const step = stepView(index, w.step);
-    for (const h of step.readyHits) later.add(`${step.text}: ${h}`);
-  }
   return {
     verdict: result.verdict,
-    badges: verdictBadges(result, pending),
-    summary: STRINGS.verdict[result.verdict],
+    line: verdictLine(result.verdict),
+    dependsOnBadge: !pending && result.dependsOn.length > 0 ? badge('dependsOn') : null,
     successChance: result.verdict === 'risky' ? `${STRINGS.verdict.successChance}: ${formatChance(result.successChance)}` : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),
@@ -412,7 +440,6 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
     costWarning: costWarningView(index, result),
     next: result.next === null ? null : actionView(index, item, target, result.next),
     materials: result.materials === null ? null : materialLines(index, result.materials),
-    laterReadyWarnings: [...later],
     route: result.steps.slice(1).map((s) => stepView(index, s)),
     routesHeading: result.verdict === 'safeNeedsPrisms' ? STRINGS.routes.alternativesHeading : STRINGS.routes.heading,
     routes: result.routes.map((r, i) => routeView(index, r, i + 1)),
@@ -424,6 +451,71 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
 export function errorMessage(error: unknown): string {
   if (error instanceof ExplorationCapError) return STRINGS.verdict.capError(error.cap);
   return `${STRINGS.verdict.error} ${error instanceof Error ? error.message : String(error)}`;
+}
+
+// --- Affix lists ----------------------------------------------------------
+
+/** One affix of either list. */
+export interface AffixRowView {
+  key: string;
+  /** The row's or target entry's index, for its remove action. */
+  index: number;
+  affix: string;
+  /** The affix is in both lists: a safe route never changes it. */
+  kept: boolean;
+  /** Current rows only: the row is enchanted at the Occultist. */
+  enchanted: boolean;
+}
+
+export interface AffixListView {
+  rows: readonly AffixRowView[];
+  /** The affixes the add picker offers: legal on the item type and not in this list yet; none when full. */
+  addOptions: readonly string[];
+  full: boolean;
+}
+
+/** The two lists: the affixes the item has now and the affixes wanted. */
+export interface AffixListsView {
+  current: AffixListView;
+  wanted: AffixListView;
+}
+
+export function affixListsView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>): AffixListsView {
+  const { item, target } = state;
+  const classes = classifyRows(item, target);
+  const onItem = new Set(item.rows.map((r) => r.affix));
+  const list = (rows: AffixRowView[], used: readonly string[]): AffixListView => {
+    const full = used.length >= MAX_ROWS;
+    return { rows, addOptions: full ? [] : legalAffixNames(index, item.itemType, used), full };
+  };
+  return {
+    current: list(
+      item.rows.map((r, i) => ({ key: `${i}-${r.affix}`, index: i, affix: r.affix, kept: classes[i]?.kept ?? false, enchanted: r.enchanted })),
+      item.rows.map((r) => r.affix),
+    ),
+    wanted: list(
+      target.affixes.map((a, i) => ({ key: `${i}-${a}`, index: i, affix: a, kept: onItem.has(a), enchanted: false })),
+      target.affixes,
+    ),
+  };
+}
+
+// --- Advanced ---------------------------------------------------------------
+
+/** The collapsed Advanced section's header: its heading, and a notice when a setting is not at its default. */
+export interface AdvancedView {
+  heading: string;
+  /** "изменено: 1 правило, заданы запасы 2 призм"; null when every assumption is at its default and every prism count is blank. */
+  notice: string | null;
+}
+
+export function advancedView(assumptions: Assumptions, inventory: InventoryInput): AdvancedView {
+  const rules = ASSUMPTION_IDS.filter((id) => assumptions[id] !== DEFAULT_ASSUMPTIONS[id]).length;
+  const prisms = Object.values(inventory).filter((c) => c !== null && c !== undefined).length;
+  const parts: string[] = [];
+  if (rules > 0) parts.push(STRINGS.advanced.rulesChanged(rules));
+  if (prisms > 0) parts.push(STRINGS.advanced.prismsSet(prisms));
+  return { heading: STRINGS.advanced.heading, notice: parts.length > 0 ? parts.join(', ') : null };
 }
 
 // --- Settings ---------------------------------------------------------------

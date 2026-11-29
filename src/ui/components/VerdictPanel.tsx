@@ -23,17 +23,25 @@ function List({ items, className }: { items: readonly string[]; className?: stri
   );
 }
 
-/** The verdict: badges, a summary, and what the player must know about it. */
+/** The verdict: one line (glyph, label, meaning), then what the player must know about it. */
 export function VerdictPanel({ view }: { view: ResultView }) {
+  const { line } = view;
   return (
     <section className="verdict" aria-labelledby="verdict-heading">
-      <h2 id="verdict-heading">{STRINGS.verdict.heading}</h2>
-      <p className="badges">
-        {view.badges.map((b) => (
-          <Badge key={b.kind} badge={b} />
-        ))}
+      <h2 id="verdict-heading" className="visually-hidden">
+        {STRINGS.verdict.heading}
+      </h2>
+      <p className={`verdict-line verdict-${line.kind}`} data-verdict={line.kind}>
+        <span className="verdict-glyph" aria-hidden="true">
+          {line.glyph}
+        </span>{' '}
+        <strong className="verdict-label">{line.label}.</strong> <span className="verdict-text">{line.text}</span>
       </p>
-      <p>{view.summary}</p>
+      {view.dependsOnBadge !== null && (
+        <p className="badges">
+          <Badge badge={view.dependsOnBadge} />
+        </p>
+      )}
       {view.successChance !== null && <p>{view.successChance}</p>}
 
       {view.reasons.length > 0 && (

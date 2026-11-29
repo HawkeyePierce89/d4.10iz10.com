@@ -1,63 +1,42 @@
 import type { Dispatch } from 'react';
 import type { GameIndex } from '../../data/gameData.ts';
-import { MAX_ROWS, type Target } from '../../rules/types.ts';
-import { legalAffixNames } from '../affixOptions.ts';
+import type { ItemState, Target } from '../../rules/types.ts';
 import type { PlannerAction } from '../reducer.ts';
 import { STRINGS } from '../strings.ru.ts';
+import { affixListsView } from '../viewModel.ts';
 import { AffixPicker } from './AffixPicker.tsx';
+import { AffixRow } from './AffixRow.tsx';
 
 export interface TargetEditorProps {
   index: GameIndex;
-  itemType: string;
+  item: ItemState;
   target: Target;
   dispatch: Dispatch<PlannerAction>;
 }
 
-/** The right column: the target affixes, each with a "must be GA" toggle. */
-export function TargetEditor({ index, itemType, target, dispatch }: TargetEditorProps) {
-  const used = target.affixes.map((t) => t.affix);
-  const full = target.affixes.length >= MAX_ROWS;
+/** The right list: the affixes wanted, kept ones marked. */
+export function TargetEditor({ index, item, target, dispatch }: TargetEditorProps) {
+  const list = affixListsView(index, { item, target }).wanted;
 
   return (
-    <section className="column target-editor" aria-labelledby="target-heading">
+    <section className="column affix-list target-editor" aria-labelledby="target-heading">
       <h2 id="target-heading">{STRINGS.target.heading}</h2>
-      <p className="hint">{STRINGS.target.hint}</p>
+      {list.rows.length === 0 ? (
+        <p className="empty">{STRINGS.target.noAffixes}</p>
+      ) : (
+        <ul className="rows">
+          {list.rows.map((row) => (
+            <AffixRow key={row.key} row={row} removeLabel={STRINGS.target.removeAffixLabel(row.affix)} onRemove={() => dispatch({ type: 'removeTargetAffix', index: row.index })} />
+          ))}
+        </ul>
+      )}
 
-      {target.affixes.length === 0 && <p className="empty">{STRINGS.target.noAffixes}</p>}
-      <ol className="rows">
-        {target.affixes.map((entry, i) => (
-          <li key={`${i}-${entry.affix}`} className="row">
-            <AffixPicker
-              label={`${STRINGS.target.heading} ${i + 1}`}
-              options={legalAffixNames(index, itemType, used.filter((a) => a !== entry.affix))}
-              value={entry.affix}
-              onChange={(affix) => dispatch({ type: 'setTargetAffix', index: i, affix })}
-            />
-            <div className="row-flags">
-              <label title={STRINGS.target.mustBeGaTitle} className="toggle">
-                <input type="checkbox" checked={entry.ga} onChange={() => dispatch({ type: 'toggleTargetGa', index: i })} />
-                {STRINGS.target.mustBeGa}
-              </label>
-              <button type="button" onClick={() => dispatch({ type: 'removeTargetAffix', index: i })}>
-                {STRINGS.target.removeAffix}
-              </button>
-            </div>
-          </li>
-        ))}
-      </ol>
-
-      {full ? (
+      {list.full ? (
         <p className="hint">{STRINGS.target.full}</p>
       ) : (
-        <div className="add-row">
-          <AffixPicker
-            label={STRINGS.target.addAffix}
-            options={legalAffixNames(index, itemType, used)}
-            value={null}
-            onChange={(affix) => dispatch({ type: 'addTargetAffix', affix })}
-          />
-        </div>
+        <AffixPicker label={STRINGS.target.addAffix} options={list.addOptions} onAdd={(affix) => dispatch({ type: 'addTargetAffix', affix })} />
       )}
+      <p className="hint">{STRINGS.target.hint}</p>
     </section>
   );
 }

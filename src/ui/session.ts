@@ -5,7 +5,7 @@
 
 import type { GameIndex } from '../data/gameData.ts';
 import { normalizeAssumptions } from '../rules/assumptions.ts';
-import { MAX_ROWS, type ItemState, type Row, type TargetAffix } from '../rules/types.ts';
+import { MAX_ROWS, type ItemState, type Row } from '../rules/types.ts';
 import type { InventoryInput, PlannerState } from './reducer.ts';
 
 /** The subset of the Web Storage API the session uses. */
@@ -18,8 +18,12 @@ export interface SessionStorage {
 }
 
 export const SESSION_KEY_PREFIX = 'd4-cube-planner:session:';
-/** Format of the stored envelope; bumped when PlannerState changes shape. */
-export const SESSION_FORMAT = 1;
+/**
+ * Format of the stored envelope; bumped when PlannerState changes shape.
+ * 2: rows are `{ affix, enchanted }` and the target is a list of affix names
+ * (format 1 had Greater Affix and manual-protection flags).
+ */
+export const SESSION_FORMAT = 2;
 
 export function sessionKey(index: GameIndex): string {
   return `${SESSION_KEY_PREFIX}${index.dataVersion}`;
@@ -36,8 +40,8 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
 function parseRow(v: unknown): Row | null {
   if (!isRecord(v) || typeof v.affix !== 'string') return null;
-  if (!isBool(v.ga) || !isBool(v.enchanted) || !isBool(v.manualProtect)) return null;
-  return { affix: v.affix, ga: v.ga, enchanted: v.enchanted, manualProtect: v.manualProtect };
+  if (!isBool(v.enchanted)) return null;
+  return { affix: v.affix, enchanted: v.enchanted };
 }
 
 function parseItem(index: GameIndex, v: unknown): ItemState | null {
@@ -56,14 +60,13 @@ function parseItem(index: GameIndex, v: unknown): ItemState | null {
   return { itemType: v.itemType, rarity: v.rarity, rows };
 }
 
-function parseTarget(index: GameIndex, itemType: string, v: unknown): TargetAffix[] | null {
+function parseTarget(index: GameIndex, itemType: string, v: unknown): string[] | null {
   if (!isRecord(v) || !Array.isArray(v.affixes) || v.affixes.length > MAX_ROWS) return null;
-  const affixes: TargetAffix[] = [];
+  const affixes: string[] = [];
   for (const raw of v.affixes) {
-    if (!isRecord(raw) || typeof raw.affix !== 'string' || !isBool(raw.ga)) return null;
-    if (index.variantFor(itemType, raw.affix) === undefined) return null;
-    if (affixes.some((t) => t.affix === raw.affix)) return null;
-    affixes.push({ affix: raw.affix, ga: raw.ga });
+    if (typeof raw !== 'string' || index.variantFor(itemType, raw) === undefined) return null;
+    if (affixes.includes(raw)) return null;
+    affixes.push(raw);
   }
   return affixes;
 }

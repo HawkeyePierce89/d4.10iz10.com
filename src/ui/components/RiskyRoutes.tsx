@@ -1,12 +1,16 @@
 import type { ResultView } from '../viewModel.ts';
 import { STRINGS } from '../strings.ru.ts';
 
-/** The risky routes, best first, each with the rows its steps can hit. */
+/** The risky routes, best first, each with the rows its steps can hit; collapsed below the next step. */
 export function RiskyRoutes({ view }: { view: ResultView }) {
   if (view.routes.length === 0) return null;
   return (
-    <section className="risky-routes" aria-labelledby="routes-heading">
-      <h2 id="routes-heading">{view.routesHeading}</h2>
+    <details className="risky-routes">
+      <summary>
+        <h2 className="summary-heading">
+          {view.routesHeading} {STRINGS.routes.count(view.routes.length)}
+        </h2>
+      </summary>
       <ol>
         {view.routes.map((r) => (
           <li key={r.rank} className="route-item">
@@ -24,13 +28,10 @@ export function RiskyRoutes({ view }: { view: ResultView }) {
                   <li key={i}>
                     {s.text}
                     {s.repeats && <span className="hint"> ({STRINGS.next.repeat})</span>}
-                    {(s.protectedHits.length > 0 || s.readyHits.length > 0) && (
+                    {s.keptHits.length > 0 && (
                       <ul>
-                        {s.protectedHits.map((h, j) => (
-                          <li key={`p${j}`}>{h}</li>
-                        ))}
-                        {s.readyHits.map((h, j) => (
-                          <li key={`r${j}`}>{h}</li>
+                        {s.keptHits.map((h, j) => (
+                          <li key={j}>{h}</li>
                         ))}
                       </ul>
                     )}
@@ -49,6 +50,6 @@ export function RiskyRoutes({ view }: { view: ResultView }) {
           </li>
         ))}
       </ol>
-    </section>
+    </details>
   );
 }

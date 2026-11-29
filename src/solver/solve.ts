@@ -4,7 +4,8 @@
 // - Done: the target is already met.
 // - Impossible: the item or target fails a check up front, or no sequence of
 //   legal actions reaches the goal even with every prism.
-// - Safe: a route that never changes a protected row reaches the goal with
+// - Safe: a route that never changes a kept row (a row whose affix is in the
+//   target, including one obtained along the way) reaches the goal with
 //   certainty, using the prisms at hand.
 // - Safe if you farm: such a route exists only with prisms the player does
 //   not have. The verdict names the smallest set of missing prisms (singles
@@ -32,10 +33,9 @@
 // separate request after the main result is shown.
 //
 // A safe result carries its policy as plain data (`policy`), so the page can
-// follow it after an anticipated outcome (`followPlan`). The solve that
-// confirms a followed step passes the plan's origin (`planOrigin`): it builds
-// the context and the held set from the origin, as the followed plan did, so
-// the two agree; it is otherwise a full fresh solve from the new item.
+// follow it after an anticipated outcome (`followPlan`). The context depends
+// on the item only through its item type, so the solve that confirms a
+// followed step is a plain fresh solve from the new item.
 //
 // A safe route whose estimated operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
 // carries a cost warning: the verdict stays safe, and the warning names the
@@ -47,11 +47,11 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue 
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext, type AbstractState } from './abstract.ts';
+import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
 import { planSafe, policyUse, safeOperationsFrom, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
-import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
+import { expandRoute, nextStep, policySteps, toExpectedMaterials } from './steps.ts';
 import type { CheaperPrism, CostWarning, ExpectedMaterials, PlanPolicy, PrismShortfall, RiskyRoute, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
@@ -62,17 +62,15 @@ export interface SolveOptions {
   /** Re-solve with the alternative possibility assumptions (default true). */
   checkDependence?: boolean;
   /**
-   * The origin of the plan this solve continues (`PlanPolicy.origin`): the
-   * context and the held set are built from it and the item is mapped into
-   * it, so the result agrees with the followed plan. When the item does not
-   * map into the origin's context, the item itself is the origin. Only the
-   * solve confirming a followed step passes it.
+   * Estimated operations above which a safe route carries a cost warning;
+   * `EXPENSIVE_ROUTE_OPERATIONS` by default. The page never sets it, and it
+   * does not cross the worker: tests lower it to exercise the warning.
    */
-  planOrigin?: ItemState;
+  expensiveRouteOperations?: number;
 }
 
 /** The options the solver core reads. */
-interface CoreOptions extends Pick<SolveOptions, 'cap' | 'planOrigin'> {
+interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperations'> {
   /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and next steps. */
   costWarning?: boolean;
 }
@@ -81,10 +79,12 @@ interface CoreOptions extends Pick<SolveOptions, 'cap' | 'planOrigin'> {
  * Estimated expected crafting operations above which a safe route is
  * impractically expensive and carries a cost warning (`SolveResult.costWarning`).
  *
- * 1,000 lies above the estimate of every v1 regression case with its own
- * inventory (the largest, case 5's ring, is about 28) and of every probe but
- * one (case 5 with every prism at zero is about 260), and below case 4's
- * pants with every prism at zero (about 2,850), the route the warning is for.
+ * Under the kept-row model no regression case or probe is above it: the
+ * route it was chosen for, case 4's pants with every prism at zero (about
+ * 2,850 operations), is risky now, and the largest safe route in a seeded
+ * sample of 400 random inputs was about 181 operations. So the warning
+ * rarely fires in practice; the tests exercise it through a lowered
+ * threshold (`SolveOptions.expensiveRouteOperations`).
  */
 export const EXPENSIVE_ROUTE_OPERATIONS = 1_000;
 
@@ -103,7 +103,6 @@ function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveRea
     policy: null,
     materials: null,
     successChance: verdict === 'done' ? 1 : 0,
-    readyRowWarnings: [],
     prismShortfalls: [],
     prismsToFarm: [],
     farmOptions: [],
@@ -183,8 +182,6 @@ interface Core {
   actx: AbstractContext;
   state: ItemState;
   inventory: PrismInventory;
-  /** The item `actx` was built on: the item itself, or the plan origin it maps into. */
-  origin: ItemState;
 }
 
 /**
@@ -210,7 +207,7 @@ function planPolicy(g: ExploredGraph, policy: readonly number[], origin: ItemSta
 function safeResult(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readonly string[]): SolveResult {
   return core.time('safeResult', () => {
     const { policy } = plan.ssp;
-    return buildSafeResult(core.actx, core.state, core.inventory, g, policy, planPolicy(g, policy, core.origin, prisms));
+    return buildSafeResult(core.actx, core.state, core.inventory, g, policy, planPolicy(g, policy, core.state, prisms));
   });
 }
 
@@ -244,14 +241,16 @@ export function buildSafeResult(
     policy: table,
     materials,
     successChance: 1,
-    readyRowWarnings: readyRowWarnings(all),
     prismShortfalls: prismShortfalls(inventory, materials),
   };
 }
 
-/** The cost warning for a route of `operations` estimated operations, or null when it is not expensive. */
-export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[] | null): CostWarning | null {
-  return operations > EXPENSIVE_ROUTE_OPERATIONS ? { operations, cheaperWith } : null;
+/**
+ * The cost warning for a route of `operations` estimated operations, or null
+ * when it is not above `threshold` (`EXPENSIVE_ROUTE_OPERATIONS` by default).
+ */
+export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[] | null, threshold: number = EXPENSIVE_ROUTE_OPERATIONS): CostWarning | null {
+  return operations > threshold ? { operations, cheaperWith } : null;
 }
 
 function actionCount(g: ExploredGraph): number {
@@ -325,32 +324,9 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
     policySteps: all,
     materials: route.materials,
     successChance: route.successChance,
-    readyRowWarnings: readyRowWarnings(all),
     prismShortfalls: prismShortfalls(core.inventory, route.materials),
     routes: ranked.map((r) => r.route),
   };
-}
-
-/**
- * The context built on a plan origin, the item mapped into it and the
- * origin's held state; null when the item does not map (a protected row of
- * the origin is gone, a new one appeared, or the item type differs).
- */
-function mapIntoOrigin(
-  rules: RulesContext,
-  origin: ItemState,
-  state: ItemState,
-  target: Target,
-  prisms: readonly string[],
-): { actx: AbstractContext; start: AbstractState; held: AbstractState; origin: ItemState } | null {
-  try {
-    const actx = buildContext(rules, origin, target, prisms);
-    const start = toAbstract(actx, state);
-    const held = toAbstract(actx, origin);
-    return start === null || held === null ? null : { actx, start, held, origin };
-  } catch {
-    return null;
-  }
 }
 
 function solveCore(
@@ -372,20 +348,18 @@ function solveCore(
   const all = index.prisms.map((p) => p.id);
   const available = all.filter((p) => isPrismAvailable(inventory, p));
   const missing = all.filter((p) => !isPrismAvailable(inventory, p));
-  const fromOrigin = options.planOrigin === undefined ? null : mapIntoOrigin(rules, options.planOrigin, state, target, all);
-  const actx = fromOrigin?.actx ?? buildContext(rules, state, target, all);
-  const start = fromOrigin?.start ?? toAbstract(actx, state);
-  if (start === null) throw new Error('the current item does not match its own context');
+  const actx = buildContext(rules, state, target, all);
+  const start = toAbstract(actx, state);
   const usable = (prisms: readonly string[]) => {
     const set = new Set(prisms);
     return (a: { prism: string | null }) => a.prism === null || set.has(a.prism);
   };
-  const core: Core = { time, actx, state, inventory, origin: fromOrigin?.origin ?? state };
+  const core: Core = { time, actx, state, inventory };
 
   // Every graph comes from one explorer, so each extends the states and
   // actions the earlier ones built. `planSafe` only uses safe actions, so it
   // runs on graphs explored through safe actions alone.
-  const explorer = new GraphExplorer(actx, start, options.cap, fromOrigin?.held ?? start);
+  const explorer = new GraphExplorer(actx, start, options.cap);
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
 
@@ -398,9 +372,10 @@ function solveCore(
   // candidate (the farming analysis may have explored it already); past the
   // state cap the prisms are not evaluated (`cheaperWith` is null).
   let fullSafeGraph: ExploredGraph | null = null;
+  const threshold = options.expensiveRouteOperations ?? EXPENSIVE_ROUTE_OPERATIONS;
   const withWarning = (result: SolveResult, plan: SafePlan, g: ExploredGraph, prisms: readonly string[]): SolveResult => {
     const operations = result.materials?.operations ?? 0;
-    if (options.costWarning === false || operations <= EXPENSIVE_ROUTE_OPERATIONS) return result;
+    if (options.costWarning === false || operations <= threshold) return result;
     const used = new Set(prisms);
     const candidates = missing.filter((p) => !used.has(p));
     const cheaperWith = time('costWarning', (): CheaperPrism[] | null => {
@@ -413,7 +388,7 @@ function solveCore(
       }
       return cheaperPrisms(fullSafeGraph, { g, plan }, prisms, candidates);
     });
-    return { ...result, costWarning: costWarningFor(operations, cheaperWith) };
+    return { ...result, costWarning: costWarningFor(operations, cheaperWith, threshold) };
   };
 
   if (safeAtHand.win.win[safeAtHandGraph.start] === true) {

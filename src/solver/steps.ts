@@ -1,8 +1,8 @@
 // Turning explored graphs and policies into what the result reports: route
-// steps with the rows they can hit, ready-row warnings and material totals.
+// steps with the kept rows they can hit, and material totals.
 
 import { analyzeAction, occultistCandidates, occultistNotOffered, occultistOfferChance, type ActionAnalysis, type Outcome, type RowHit } from '../rules/actions.ts';
-import { classifyRows } from '../rules/classify.ts';
+import { classifyRow } from '../rules/classify.ts';
 import type { ItemState } from '../rules/types.ts';
 import {
   abstractRows,
@@ -11,43 +11,26 @@ import {
   type AbstractActionAnalysis,
   type AbstractContext,
   type AbstractRowHit,
-  type AbstractState,
   type RowRef,
 } from './abstract.ts';
 import type { ExploredGraph } from './explore.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL, type Materials } from './mdp.ts';
-import type { ExpectedMaterials, NextStep, ReadyRowWarning, RouteStep, StepAction, StepRow, StepRowHit } from './types.ts';
+import type { ExpectedMaterials, NextStep, RouteStep, StepAction, StepRow, StepRowHit } from './types.ts';
 import { policyReachable } from './winning.ts';
 
 /** Longest route expansion reported; the policy itself covers every state. */
 export const MAX_ROUTE_STEPS = 16;
 
 /** A row of an abstract state; `concrete` is the current item when the state is the start. */
-export function stepRow(actx: AbstractContext, s: AbstractState, ref: RowRef, concrete: ItemState | null): StepRow {
+export function stepRow(actx: AbstractContext, ref: RowRef, concrete: ItemState | null): StepRow {
   if (concrete !== null) return concreteStepRow(actx, concrete, concreteRowIndex(actx, concrete, ref));
-  if (ref.kind === 'protected') {
-    const p = actx.protectedRows[ref.index];
-    const affix = p?.row.affix ?? null;
-    return {
-      index: null,
-      affix,
-      candidates: affix === null ? [] : [affix],
-      ga: p?.row.ga ?? null,
-      protected: true,
-      ready: false,
-      enchanted: s.protectedSlot === ref.index,
-    };
-  }
   const token = actx.tokens[ref.token];
   const known = token?.kind === 'target';
   return {
     index: null,
     affix: known ? (token?.label ?? null) : null,
     candidates: token?.members ?? [],
-    // A live target row is never GA: a GA row of a target affix is protected.
-    ga: known ? false : null,
-    protected: false,
-    ready: token?.ready ?? false,
+    kept: token?.kept ?? false,
     enchanted: ref.enchanted,
   };
 }
@@ -55,20 +38,17 @@ export function stepRow(actx: AbstractContext, s: AbstractState, ref: RowRef, co
 function concreteStepRow(actx: AbstractContext, state: ItemState, index: number): StepRow {
   const row = state.rows[index];
   if (row === undefined) throw new Error(`no concrete row ${index}`);
-  const c = classifyRows(state, actx.target)[index];
   return {
     index,
     affix: row.affix,
     candidates: [row.affix],
-    ga: row.ga,
-    protected: c?.protected ?? false,
-    ready: c?.ready ?? false,
+    kept: classifyRow(row, actx.target).kept,
     enchanted: row.enchanted,
   };
 }
 
-function abstractHits(actx: AbstractContext, s: AbstractState, hits: readonly AbstractRowHit[]): StepRowHit[] {
-  return hits.map((h) => ({ row: stepRow(actx, s, h.row, null), chance: h.chance }));
+function abstractHits(actx: AbstractContext, hits: readonly AbstractRowHit[]): StepRowHit[] {
+  return hits.map((h) => ({ row: stepRow(actx, h.row, null), chance: h.chance }));
 }
 
 function concreteHits(actx: AbstractContext, state: ItemState, hits: readonly RowHit[]): StepRowHit[] {
@@ -141,7 +121,7 @@ export function routeStep(g: ExploredGraph, s: number, k: number, next: { state:
     const { recipe } = a.action;
     action = { kind: 'cube', recipe: recipe.id, operation: recipe.operation, prism: recipe.prism };
   } else {
-    const row = stepRow(actx, abstract, a.action.row, next?.state ?? null);
+    const row = stepRow(actx, a.action.row, next?.state ?? null);
     const into = a.action.into;
     if (into === 'keep') action = { kind: 'occultist', row, into: 'keep' };
     else {
@@ -155,13 +135,12 @@ export function routeStep(g: ExploredGraph, s: number, k: number, next: { state:
   }
   const analysis: ActionAnalysis | null = next?.step.analysis ?? null;
   const rows =
-    next !== null ? next.state.rows.map((_, i) => concreteStepRow(actx, next.state, i)) : abstractRows(actx, abstract).map((r) => stepRow(actx, abstract, r.ref, null));
+    next !== null ? next.state.rows.map((_, i) => concreteStepRow(actx, next.state, i)) : abstractRows(actx, abstract).map((r) => stepRow(actx, r.ref, null));
   return {
     legendary: next !== null ? next.state.rarity === 'legendary' : abstract.legendary,
     rows,
     action,
-    protectedHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.protectedHits) : abstractHits(actx, abstract, a.protectedHits),
-    readyHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.readyHits) : abstractHits(actx, abstract, a.readyHits),
+    keptHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.keptHits) : abstractHits(actx, a.keptHits),
     failChance,
     repeatChance,
     expectedOperations: a.expectedOperations,
@@ -225,11 +204,6 @@ function policyChoices(g: ExploredGraph, policy: readonly number[], first?: numb
  */
 export function policySteps(g: ExploredGraph, policy: readonly number[], next: { state: ItemState; step: NextStep }, first?: number): RouteStep[] {
   return policyChoices(g, policy, first).map(({ s, k }) => routeStep(g, s, k, s === g.start ? next : null));
-}
-
-/** The steps of `policySteps` whose source set holds a ready row; the first policy step is the next step. */
-export function readyRowWarnings(steps: readonly RouteStep[]): ReadyRowWarning[] {
-  return steps.flatMap((step, i) => (step.readyHits.length > 0 ? [{ step, next: i === 0 }] : []));
 }
 
 export function toExpectedMaterials(operations: number, prisms: number, materials: Materials): ExpectedMaterials {
