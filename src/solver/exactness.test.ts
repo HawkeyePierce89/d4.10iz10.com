@@ -28,7 +28,8 @@ import { randomAssumptions, randomGuardedStart, randomInventory, randomStart, ty
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, ALL_PROBES } from './regressionCases.ts';
-import { solve } from './solve.ts';
+import { handleSolveRequest } from './protocol.ts';
+import { needsDependenceCheck, solve } from './solve.ts';
 import type { SolveResult } from './types.ts';
 
 // `src` is type-checked without Node's types (it also builds for the
@@ -120,6 +121,25 @@ function run(input: Input): SolveResult {
     checkDependence: input.checkDependence,
     ...(input.cap === null ? {} : { cap: input.cap }),
   });
+}
+
+/**
+ * The page's path: the main result without the dependence check, then the
+ * check as a separate request through the worker protocol, both
+ * structured-cloned as they would cross the worker boundary. `solve` with
+ * the check on calls the same `checkDependence` (solve.test.ts compares the
+ * two paths).
+ */
+function runSplit(input: Input): SolveResult {
+  const base = { id: 1, state: input.state, target: input.target, assumptions: input.assumptions, inventory: input.inventory };
+  const options = input.cap === null ? {} : { cap: input.cap };
+  const main = structuredClone(handleSolveRequest(structuredClone({ ...base, kind: 'solve', options: { ...options, checkDependence: false } })));
+  if (!main.ok || main.kind !== 'solve') throw new Error(`the solve request failed: ${JSON.stringify(main)}`);
+  expect(main.result.dependenceChecked).toBe(!needsDependenceCheck(main.result));
+  const request = { ...base, kind: 'dependence', options, main: { verdict: main.result.verdict, next: main.result.next?.action ?? null } } as const;
+  const dependence = structuredClone(handleSolveRequest(structuredClone(request)));
+  if (!dependence.ok || dependence.kind !== 'dependence') throw new Error(`the dependence request failed: ${JSON.stringify(dependence)}`);
+  return { ...main.result, dependsOn: dependence.dependsOn, dependenceChecked: true };
 }
 
 function namedInputs(): { name: string; input: Input }[] {
@@ -250,7 +270,8 @@ if (RECORD) {
     });
   });
 
-  describe('exactness against v1: regression cases and probes, dependence check included', () => {
+  // AC2: the dependence request returns the fixture's `dependsOn`.
+  describe('exactness against v1: regression cases and probes, dependence check as a separate request', () => {
     for (const { name, input } of named) {
       it(
         name,
@@ -259,7 +280,7 @@ if (RECORD) {
           expect(entry, `no fixture entry for ${name}`).toBeDefined();
           if (entry === undefined) return;
           expect(entry.input).toEqual(toJson(input));
-          expect(differences(entry.result, project(run(input), true))).toEqual([]);
+          expect(differences(entry.result, project(runSplit(input), true))).toEqual([]);
         },
         NAMED_TIMEOUT_MS,
       );

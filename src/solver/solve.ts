@@ -25,12 +25,14 @@
 // lacks, and unsafe actions, cannot push a safe solve over the state cap.
 //
 // The possibility assumptions (`families`, `chaoticDestination`) are
-// re-solved with their alternative value; when the verdict or the next step
-// changes, or the re-solve hits the state cap, the result depends on them.
-// Any other error of the re-solve is a bug and propagates.
+// re-solved with their alternative value (`checkDependence`); when the
+// verdict or the next step changes, or the re-solve hits the state cap, the
+// result depends on them. Any other error of the re-solve is a bug and
+// propagates. `solve` runs the check by default; the page runs it as a
+// separate request after the main result is shown.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
-import type { RulesContext } from '../rules/actions.ts';
+import type { Action, RulesContext } from '../rules/actions.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
@@ -40,7 +42,7 @@ import { evaluatePolicy, planSafe, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
 import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
-import type { ExpectedMaterials, NextStep, PrismShortfall, RiskyRoute, SolveReason, SolveResult } from './types.ts';
+import type { ExpectedMaterials, PrismShortfall, RiskyRoute, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
   /** Game data; the committed Barbarian data by default. */
@@ -69,6 +71,7 @@ function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveRea
     routes: [],
     reasons,
     dependsOn: [],
+    dependenceChecked: false,
     estimates: false,
     estimateAssumptions: [],
   };
@@ -324,7 +327,7 @@ export function profileSolve(
 ): { result: SolveResult; phases: PhaseTimes } {
   const phases = Object.fromEntries(SOLVE_PHASES.map((p) => [p, 0])) as PhaseTimes;
   const result = solveCore(options.index ?? gameIndex, state, target, assumptions, inventory, options.cap, phaseClock(phases));
-  return { result: { ...result, dependsOn: [], ...estimatesOf(result) }, phases };
+  return { result: { ...result, dependsOn: [], dependenceChecked: !needsDependenceCheck(result), ...estimatesOf(result) }, phases };
 }
 
 function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'estimateAssumptions'> {
@@ -332,35 +335,76 @@ function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'esti
   return { estimates, estimateAssumptions: estimates ? ESTIMATE_ASSUMPTIONS : [] };
 }
 
-function sameNext(a: NextStep | null, b: NextStep | null): boolean {
-  return JSON.stringify(a?.action ?? null) === JSON.stringify(b?.action ?? null);
+function sameNext(a: Action | null, b: Action | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The part of a main result the dependence check compares against. */
+export interface DependenceMain {
+  verdict: VerdictKind;
+  /** The main result's next action, or null. */
+  next: Action | null;
+}
+
+/**
+ * Whether a result's dependence on the possibility assumptions needs a
+ * check. A done verdict, and an impossible verdict for an invalid item, are
+ * settled before any assumption is read, so they have no alternative to
+ * check.
+ */
+export function needsDependenceCheck(result: Pick<SolveResult, 'verdict' | 'reasons'>): boolean {
+  if (result.verdict === 'done') return false;
+  if (result.verdict === 'impossible' && result.reasons.length > 0 && result.reasons.every((r) => r.kind === 'invalidItem')) return false;
+  return true;
+}
+
+/**
+ * The possibility assumptions the main result depends on: re-solve with each
+ * one's alternative value; when the verdict or the next step changes, or the
+ * re-solve hits the state cap, the result depends on it. Any other error of
+ * a re-solve propagates.
+ */
+export function checkDependence(
+  state: ItemState,
+  target: Target,
+  assumptions: Assumptions,
+  inventory: PrismInventory,
+  main: DependenceMain,
+  options: Omit<SolveOptions, 'checkDependence'> = {},
+): AssumptionId[] {
+  const index = options.index ?? gameIndex;
+  const dependsOn: AssumptionId[] = [];
+  for (const id of POSSIBILITY_ASSUMPTIONS) {
+    const alternative = alternativeValue(id, assumptions[id]);
+    if (alternative === undefined) continue;
+    let other: SolveResult;
+    try {
+      other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options.cap);
+    } catch (error) {
+      // The alternative can explore more states than the main solve (and hit
+      // the cap). The main result stands; independence is not shown, so the
+      // result is marked as depending on the rule. Anything else is a bug.
+      if (!(error instanceof ExplorationCapError)) throw error;
+      dependsOn.push(id);
+      continue;
+    }
+    if (other.verdict !== main.verdict || !sameNext(other.next?.action ?? null, main.next)) dependsOn.push(id);
+  }
+  return dependsOn;
 }
 
 /**
  * Plan from the current item to the target. Throws `ExplorationCapError`
- * when the state space exceeds the cap.
+ * when the state space exceeds the cap. With `checkDependence: false` the
+ * result's `dependsOn` is empty and `dependenceChecked` tells whether that
+ * empty list means independence; `checkDependence` runs the check later.
  */
 export function solve(state: ItemState, target: Target, assumptions: Assumptions, inventory: PrismInventory, options: SolveOptions = {}): SolveResult {
   const index = options.index ?? gameIndex;
   const result = solveCore(index, state, target, assumptions, inventory, options.cap);
-  const dependsOn: AssumptionId[] = [];
-  if (options.checkDependence ?? true) {
-    for (const id of POSSIBILITY_ASSUMPTIONS) {
-      const alternative = alternativeValue(id, assumptions[id]);
-      if (alternative === undefined) continue;
-      let other: SolveResult;
-      try {
-        other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options.cap);
-      } catch (error) {
-        // The alternative can explore more states than the main solve (and hit
-        // the cap). The main result stands; independence is not shown, so the
-        // result is marked as depending on the rule. Anything else is a bug.
-        if (!(error instanceof ExplorationCapError)) throw error;
-        dependsOn.push(id);
-        continue;
-      }
-      if (other.verdict !== result.verdict || !sameNext(other.next, result.next)) dependsOn.push(id);
-    }
-  }
-  return { ...result, dependsOn, ...estimatesOf(result) };
+  const check = options.checkDependence ?? true;
+  const main: DependenceMain = { verdict: result.verdict, next: result.next?.action ?? null };
+  const cap = options.cap === undefined ? {} : { cap: options.cap };
+  const dependsOn = check ? checkDependence(state, target, assumptions, inventory, main, { index, ...cap }) : [];
+  return { ...result, dependsOn, dependenceChecked: check || !needsDependenceCheck(result), ...estimatesOf(result) };
 }

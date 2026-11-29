@@ -186,18 +186,23 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 - Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/solve.worker.ts`
 - Modify: `src/solver/client.test.ts`, `src/solver/solve.test.ts`, `src/solver/solve.errors.test.ts`
 
-- [ ] Extract the dependence loop of `solve` into an exported `checkDependence(state, target, assumptions, inventory, main: { verdict; next: Action | null }, options): AssumptionId[]`. It keeps the v1 rules: if the alternative changes the verdict or next step, or hits the cap, the result depends on it; any other error propagates. `solve(..., { checkDependence: true })` still calls it, so v1 behaviour and the fixture comparison hold.
-- [ ] Add `dependenceChecked: boolean` to `SolveResult`, so an empty `dependsOn` is never read as independence. It is true for `done` and `impossible` without alternatives to check, and false when the check was skipped.
-- [ ] Protocol: make requests tagged `{ kind: 'solve' } | { kind: 'dependence'; main }` and carry only plain data. Each response carries `elapsedMs`, the compute time measured in the worker.
-- [ ] Client:
+- [x] Extract the dependence loop of `solve` into an exported `checkDependence(state, target, assumptions, inventory, main: { verdict; next: Action | null }, options): AssumptionId[]`. It keeps the v1 rules: if the alternative changes the verdict or next step, or hits the cap, the result depends on it; any other error propagates. `solve(..., { checkDependence: true })` still calls it, so v1 behaviour and the fixture comparison hold.
+- [x] Add `dependenceChecked: boolean` to `SolveResult`, so an empty `dependsOn` is never read as independence. It is true for `done` and `impossible` without alternatives to check, and false when the check was skipped.
+- [x] Protocol: make requests tagged `{ kind: 'solve' } | { kind: 'dependence'; main }` and carry only plain data. Each response carries `elapsedMs`, the compute time measured in the worker.
+- [x] Client:
   - add `client.dependence(...)` with its own AbortSignal; cancelling it while the worker is busy replaces the worker, as `solve` already does;
   - log every request to the console (`console.info`: kind, verdict, page-side duration and worker compute time) through an injectable `log` option that tests silence.
-- [ ] Tests:
+- [x] Tests:
   - the dependence request returns the fixture's `dependsOn` for every regression case and probe (AC2);
   - a solve request with the check off returns the same verdict and next step as with it on;
   - aborting a running dependence request rejects it and keeps a later solve working;
   - the log receives one line per settled request.
-- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 6.
+- [x] Run `npm test` and `npm run typecheck`; both must pass before Task 6.
+  - Done. 857 tests pass (the performance test included, under a load average of about 60); `npm run typecheck` passes.
+  - `dependenceChecked` is also true without the check for an impossible verdict on an invalid item: like done, it is settled before any assumption is read (`needsDependenceCheck` in `solve.ts`). An impossible verdict from the target check or `unreachable` can depend on `families`, so it is false there until the check runs.
+  - A dependence request that hits the state cap does not fail: as in v1, the capped alternative counts as a dependence.
+  - AC2 runs in the exactness corpus: the named entries (regression cases and probes) now go through the page's split path, a main solve with the check off and then a dependence request, both through `handleSolveRequest` and structured cloning, and are compared with the v1 fixture, `dependsOn` included. `solve.test.ts` checks that `solve` with the check on gives the same `dependsOn` as the separate check, and the same result otherwise.
+  - The client logs through `log` (default `console.info` of `formatRequestLog`), one entry per settled request: kind, verdict, outcome (ok, error, aborted), page-side time, compute time (null when it never finished) and where it ran (worker or thread). On-thread requests are logged the same way.
 
 ### Task 6: Plan policy table, following an anticipated outcome, origin-consistent confirmation
 

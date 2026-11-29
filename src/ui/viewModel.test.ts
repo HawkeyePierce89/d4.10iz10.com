@@ -6,7 +6,7 @@ import { analyzeAction } from '../rules/actions.ts';
 import { ASSUMPTION_IDS, ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
 import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
-import { isPrismAvailable, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
+import { isPrismAvailable, type AssumptionId, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
 import { solve } from '../solver/solve.ts';
 import { recipe, syntheticIndex, THING } from '../solver/testData.ts';
@@ -593,7 +593,7 @@ describe('plan panel, errors and footer', () => {
     const storage = new MemoryStorage();
     saveSession(storage, gameIndex, plannerState('safe'));
     // Effects do not run in a server render, so the first plan is still pending.
-    const html = renderToStaticMarkup(createElement(App, { storage, solver: { solve: () => new Promise<SolveResult>(noop), dispose: noop } }));
+    const html = renderToStaticMarkup(createElement(App, { storage, solver: { solve: () => new Promise<SolveResult>(noop), dependence: () => new Promise<AssumptionId[]>(noop), dispose: noop } }));
     expect(html).toContain(STRINGS.verdict.solving);
     expect(html).not.toContain(STRINGS.verdict.noTarget);
   });

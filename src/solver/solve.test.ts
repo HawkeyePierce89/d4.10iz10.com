@@ -7,7 +7,7 @@ import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/ty
 import { buildContext, toAbstract } from './abstract.ts';
 import { ExplorationCapError, GraphExplorer } from './explore.ts';
 import { CASES } from './regressionCases.ts';
-import { ESTIMATE_ASSUMPTIONS, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
+import { ESTIMATE_ASSUMPTIONS, checkDependence, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
 
@@ -415,7 +415,75 @@ describe('dependence on assumptions', () => {
   });
 
   it('skips the check on request', () => {
-    expect(run(TWO_GA, TWO_GA_TARGET, {}, {}, { checkDependence: false }).dependsOn).toEqual([]);
+    const r = run(TWO_GA, TWO_GA_TARGET, {}, {}, { checkDependence: false });
+    expect(r.dependsOn).toEqual([]);
+    expect(r.dependenceChecked).toBe(false);
+  });
+
+  it('gives the same result without the check, apart from the dependence fields', () => {
+    for (const [, state, t, inventory] of cases) {
+      const on = run(state, t, inventory);
+      const off = run(state, t, inventory, {}, { checkDependence: false });
+      expect(on.dependenceChecked).toBe(true);
+      expect({ ...off, dependsOn: on.dependsOn, dependenceChecked: true }).toEqual(on);
+    }
+  });
+
+  it('runs as a separate check against a main result with the same answer as solve', () => {
+    const c = CASES.axe;
+    for (const [state, t, inventory, overrides] of [
+      ...cases.map(([, s, tt, inv]) => [s, tt, inv, {}] as const),
+      [item('Axe', ['Strength']), target('Life On Hit', 'Life on Kill'), {}, {}] as const,
+      [c.state, c.target, c.inventory, { families: false }] as const,
+    ]) {
+      const assumptions = { ...DEFAULT_ASSUMPTIONS, ...overrides };
+      const off = solve(state, t, assumptions, inventory, { checkDependence: false });
+      const main = { verdict: off.verdict, next: off.next?.action ?? null };
+      expect(checkDependence(state, t, assumptions, inventory, main)).toEqual(solve(state, t, assumptions, inventory).dependsOn);
+    }
+  });
+
+  it('compares against the main result it is given', () => {
+    const [, state, t, inventory] = cases[0] ?? [];
+    if (state === undefined || t === undefined || inventory === undefined) throw new Error('no case');
+    // A main result no alternative can give depends on every possibility assumption.
+    expect(checkDependence(state, t, DEFAULT_ASSUMPTIONS, inventory, { verdict: 'risky', next: null })).toEqual([...POSSIBILITY_ASSUMPTIONS]);
+  });
+
+  it('keeps the cap and marks the rule as a dependence when the alternative hits it', () => {
+    const c = CASES.axe;
+    const main = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+    const next = main.next?.action ?? null;
+    expect(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, next }, { cap: 29 })).toContain('families');
+  });
+});
+
+describe('dependenceChecked', () => {
+  it('is true without the check when there is no alternative to check', () => {
+    const done = run(item('Axe', ['Strength+ga', 'Weapon Damage']), target('Strength+ga', 'Weapon Damage'), {}, {}, { checkDependence: false });
+    expect(done.verdict).toBe('done');
+    expect(done.dependenceChecked).toBe(true);
+    const invalid = run(item('Axe', ['Strength', 'Strength']), target('Weapon Damage'), {}, {}, { checkDependence: false });
+    expect(invalid.verdict).toBe('impossible');
+    expect(invalid.dependenceChecked).toBe(true);
+  });
+
+  it('is false without the check for an impossible verdict an assumption can change', () => {
+    const r = run(item('Axe', ['Strength']), target('Life On Hit', 'Life on Kill'), {}, {}, { checkDependence: false });
+    expect(r.verdict).toBe('impossible');
+    expect(r.dependsOn).toEqual([]);
+    expect(r.dependenceChecked).toBe(false);
+    expect(needsDependenceCheck(r)).toBe(true);
+  });
+
+  it('is true for every verdict with the check on', () => {
+    expect(run(item('Axe', ['Strength']), target('Life On Hit', 'Life on Kill')).dependenceChecked).toBe(true);
+    expect(run(TWO_GA, TWO_GA_TARGET).dependenceChecked).toBe(true);
+  });
+
+  it('matches the profile solve', () => {
+    const { result } = profileSolve(TWO_GA, TWO_GA_TARGET, DEFAULT_ASSUMPTIONS, {});
+    expect(result.dependenceChecked).toBe(false);
   });
 });
 

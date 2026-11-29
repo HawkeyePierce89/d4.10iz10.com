@@ -151,6 +151,12 @@ export interface SolveResult {
   reasons: readonly SolveReason[];
   /** Possibility assumptions whose alternative value changes the verdict or the next step. */
   dependsOn: readonly AssumptionId[];
+  /**
+   * The dependence check ran, or the result has no alternative to check (done,
+   * or impossible for an invalid item). When false, an empty `dependsOn` says
+   * nothing about independence.
+   */
+  dependenceChecked: boolean;
   /** The numbers (chances and expected materials) are estimates. */
   estimates: boolean;
   /** The assumptions the estimates rest on. */

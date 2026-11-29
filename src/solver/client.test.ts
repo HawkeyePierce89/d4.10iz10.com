@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
-import { createSolverClient, defaultWorkerPort, type WorkerPort } from './client.ts';
+import { createSolverClient, defaultWorkerPort, formatRequestLog, type RequestLog, type WorkerPort } from './client.ts';
 import { ExplorationCapError } from './explore.ts';
 import { handleSolveRequest, toError, type SolveRequest, type WorkerMessage } from './protocol.ts';
 import { CASES } from './regressionCases.ts';
-import { solve } from './solve.ts';
+import { checkDependence, solve } from './solve.ts';
+import type { SolveResult } from './types.ts';
 
 const c = CASES.axeNoAdept;
 
@@ -49,17 +50,27 @@ function fakePort(options: { fail?: 'load' | 'crash'; reverse?: boolean } = {}):
 
 const noDependence = { checkDependence: false };
 
+const noop = (): void => {};
+
+/** A client with the request log silenced (or collected). */
+function makeClient(makePort?: () => WorkerPort | null, log: (entry: RequestLog) => void = noop) {
+  return createSolverClient(makePort, { log });
+}
+
+/** The main result a dependence request compares against. */
+const mainOf = (r: SolveResult) => ({ verdict: r.verdict, next: r.next?.action ?? null });
+
 describe('solver client', () => {
   it('gives the same result through a worker as solving directly', async () => {
     const port = fakePort();
-    const client = createSolverClient(() => port);
+    const client = makeClient(() => port);
     const viaWorker = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
     expect(viaWorker).toEqual(solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory));
     expect(port.posted).toHaveLength(1);
   });
 
   it('matches concurrent requests to their responses, whatever order they come back in', async () => {
-    const client = createSolverClient(() => fakePort({ reverse: true }));
+    const client = makeClient(() => fakePort({ reverse: true }));
     const [a, b] = await Promise.all([
       client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence),
       client.solve(CASES.amulet.state, CASES.amulet.target, DEFAULT_ASSUMPTIONS, {}, noDependence),
@@ -69,20 +80,20 @@ describe('solver client', () => {
   });
 
   it('rebuilds a state-cap error from the worker', async () => {
-    const client = createSolverClient(() => fakePort());
+    const client = makeClient(() => fakePort());
     await expect(client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, { cap: 10 })).rejects.toBeInstanceOf(ExplorationCapError);
   });
 
   it('plans on the calling thread where no worker exists', async () => {
     expect(defaultWorkerPort()).toBeNull();
-    const client = createSolverClient();
+    const client = makeClient();
     const r = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
     expect(r.verdict).toBe('safe');
   });
 
   it('falls back to the calling thread, for every pending request, when the worker fails to load', async () => {
     const ports: ReturnType<typeof fakePort>[] = [];
-    const client = createSolverClient(() => {
+    const client = makeClient(() => {
       const p = fakePort({ fail: 'load' });
       ports.push(p);
       return p;
@@ -101,7 +112,7 @@ describe('solver client', () => {
 
   it('rejects, instead of re-running on the thread, when a loaded worker fails, and uses a fresh worker next', async () => {
     const ports: ReturnType<typeof fakePort>[] = [];
-    const client = createSolverClient(() => {
+    const client = makeClient(() => {
       const p = fakePort(ports.length === 0 ? { fail: 'crash' } : {});
       ports.push(p);
       return p;
@@ -116,7 +127,7 @@ describe('solver client', () => {
 
   it('cancels a request through its signal by replacing the busy worker, and keeps the others', async () => {
     const ports: ReturnType<typeof fakePort>[] = [];
-    const client = createSolverClient(() => {
+    const client = makeClient(() => {
       const p = fakePort();
       ports.push(p);
       return p;
@@ -135,7 +146,7 @@ describe('solver client', () => {
 
   it('plans on the calling thread when creating the worker throws', async () => {
     let calls = 0;
-    const client = createSolverClient(() => {
+    const client = makeClient(() => {
       calls++;
       throw new Error('SecurityError');
     });
@@ -147,7 +158,7 @@ describe('solver client', () => {
 
   it('moves the requests still pending to the thread when the replacement worker cannot be created', async () => {
     let calls = 0;
-    const client = createSolverClient(() => {
+    const client = makeClient(() => {
       calls++;
       if (calls > 1) throw new Error('SecurityError');
       return fakePort();
@@ -163,7 +174,7 @@ describe('solver client', () => {
 
   it('rejects a request whose signal is already aborted without posting it', async () => {
     const port = fakePort();
-    const client = createSolverClient(() => port);
+    const client = makeClient(() => port);
     const controller = new AbortController();
     controller.abort();
     await expect(client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, {}, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
@@ -172,7 +183,7 @@ describe('solver client', () => {
 
   it('rejects pending requests on dispose', async () => {
     const port = fakePort();
-    const client = createSolverClient(() => port);
+    const client = makeClient(() => port);
     const pending = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
     client.dispose();
     await expect(pending).rejects.toThrow('disposed');
@@ -180,26 +191,177 @@ describe('solver client', () => {
   });
 });
 
+describe('dependence requests', () => {
+  it('returns what checkDependence gives for the main result, through a worker', async () => {
+    const client = makeClient(() => fakePort());
+    for (const k of [c, CASES.axe, CASES.amulet]) {
+      const main = await client.solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, noDependence);
+      expect(main.dependenceChecked).toBe(main.verdict === 'done');
+      const dependsOn = await client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, mainOf(main));
+      expect(dependsOn).toEqual(checkDependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, mainOf(main)));
+      expect(dependsOn).toEqual(solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory).dependsOn);
+    }
+  });
+
+  it('runs on the calling thread where no worker exists', async () => {
+    const client = makeClient();
+    const k = CASES.amulet;
+    const main = await client.solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, noDependence);
+    expect(await client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, mainOf(main))).toEqual(
+      solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory).dependsOn,
+    );
+  });
+
+  it('gives the same verdict and next step for a solve with the check off as with it on', async () => {
+    const client = makeClient(() => fakePort());
+    for (const k of [c, CASES.axe, CASES.amulet, CASES.axeEnchantedNoAdept]) {
+      const off = await client.solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, noDependence);
+      const on = await client.solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory);
+      expect(mainOf(off)).toEqual(mainOf(on));
+      expect(on.dependenceChecked).toBe(true);
+      expect(off.dependsOn).toEqual([]);
+    }
+  });
+
+  it('rejects a running dependence request when it is aborted, and keeps a later solve working', async () => {
+    const ports: ReturnType<typeof fakePort>[] = [];
+    const client = makeClient(() => {
+      const p = fakePort();
+      ports.push(p);
+      return p;
+    });
+    const k = CASES.ring;
+    const controller = new AbortController();
+    const running = client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, { verdict: 'safe', next: null }, {}, controller.signal);
+    expect(ports[0]?.posted.map((r) => r.kind)).toEqual(['dependence']);
+    controller.abort();
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    expect(ports[0]?.terminated).toBe(true);
+    const r = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    expect(r.verdict).toBe('safe');
+    expect(ports).toHaveLength(2);
+    expect(ports[1]?.posted.map((p) => p.kind)).toEqual(['solve']);
+  });
+
+  it('reports a dependence, instead of failing, when an alternative hits the cap', async () => {
+    const client = makeClient(() => fakePort());
+    const k = CASES.ring;
+    expect(await client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, { verdict: 'safe', next: null }, { cap: 10 })).toEqual([
+      'families',
+      'chaoticDestination',
+    ]);
+  });
+});
+
+describe('request log', () => {
+  it('receives one entry per settled request, with its kind, verdict and timings', async () => {
+    const entries: RequestLog[] = [];
+    const client = makeClient(() => fakePort(), (e) => entries.push(e));
+    const main = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await client.dependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, mainOf(main));
+    await expect(client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, { cap: 10 })).rejects.toThrow();
+    const controller = new AbortController();
+    const aborted = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(entries.map((e) => [e.kind, e.verdict, e.outcome, e.where])).toEqual([
+      ['solve', 'safe', 'ok', 'worker'],
+      ['dependence', 'safe', 'ok', 'worker'],
+      ['solve', null, 'error', 'worker'],
+      ['solve', null, 'aborted', 'worker'],
+    ]);
+    expect(entries[1]?.dependsOn).toEqual([]);
+    for (const e of entries.slice(0, 3)) {
+      expect(e.pageMs).toBeGreaterThanOrEqual(0);
+      expect(e.computeMs).toBeGreaterThanOrEqual(0);
+    }
+    expect(entries[3]?.computeMs).toBeNull();
+  });
+
+  it('logs requests planned on the calling thread too, timed by the given clock', async () => {
+    const entries: RequestLog[] = [];
+    let now = 0;
+    const client = createSolverClient(() => null, { log: (e) => entries.push(e), clock: () => (now += 5) });
+    await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    expect(entries).toEqual([{ kind: 'solve', verdict: 'safe', outcome: 'ok', pageMs: 15, computeMs: 5, where: 'thread' }]);
+  });
+
+  it('logs to the console by default', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(noop);
+    try {
+      const client = createSolverClient(() => null);
+      await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+      expect(info).toHaveBeenCalledTimes(1);
+      expect(info.mock.calls[0]?.[0]).toMatch(/^solver solve \(safe\): ok; \d+ ms on the page, \d+ ms in the thread$/);
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it('formats an entry as one console line', () => {
+    const base = { verdict: 'safe', pageMs: 812.4, where: 'worker' } as const;
+    expect(formatRequestLog({ ...base, kind: 'solve', outcome: 'ok', computeMs: 790.6 })).toBe('solver solve (safe): ok; 812 ms on the page, 791 ms in the worker');
+    expect(formatRequestLog({ ...base, kind: 'dependence', outcome: 'ok', computeMs: 10, dependsOn: ['families', 'chaoticDestination'] })).toBe(
+      'solver dependence (safe): depends on families, chaoticDestination; 812 ms on the page, 10 ms in the worker',
+    );
+    expect(formatRequestLog({ ...base, kind: 'dependence', outcome: 'ok', computeMs: 10, dependsOn: [] })).toContain('depends on nothing');
+    expect(formatRequestLog({ ...base, verdict: null, kind: 'solve', outcome: 'aborted', computeMs: null })).toBe(
+      'solver solve (no verdict): aborted; 812 ms on the page, not finished in the worker',
+    );
+  });
+});
+
 describe('worker protocol', () => {
   it('turns thrown errors into error responses and back', () => {
-    const request: SolveRequest = { id: 7, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: {}, options: {} };
-    const cap = handleSolveRequest(request, () => {
-      throw new ExplorationCapError(5);
+    const request: SolveRequest = { id: 7, kind: 'solve', state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: {}, options: {} };
+    const cap = handleSolveRequest(request, {
+      solve: () => {
+        throw new ExplorationCapError(5);
+      },
     });
-    expect(cap).toEqual({ id: 7, ok: false, error: { name: 'ExplorationCapError', message: expect.any(String), cap: 5 } });
+    expect(cap).toEqual({ id: 7, ok: false, error: { name: 'ExplorationCapError', message: expect.any(String), cap: 5 }, elapsedMs: expect.any(Number) });
     if (!cap.ok) expect(toError(cap.error)).toBeInstanceOf(ExplorationCapError);
 
-    const plain = handleSolveRequest(request, () => {
-      throw new RangeError('bad');
+    const plain = handleSolveRequest(request, {
+      solve: () => {
+        throw new RangeError('bad');
+      },
     });
     if (plain.ok) throw new Error('expected an error response');
     const e = toError(plain.error);
     expect([e.name, e.message]).toEqual(['RangeError', 'bad']);
 
-    const odd = handleSolveRequest(request, () => {
-      throw 'odd';
+    const odd = handleSolveRequest(request, {
+      solve: () => {
+        throw 'odd';
+      },
     });
-    expect(odd).toEqual({ id: 7, ok: false, error: { name: 'Error', message: 'odd' } });
+    expect(odd).toEqual({ id: 7, ok: false, error: { name: 'Error', message: 'odd' }, elapsedMs: expect.any(Number) });
+  });
+
+  it('tags each response with its kind and the compute time', () => {
+    const base = { id: 3, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory, options: noDependence };
+    let now = 100;
+    const clock = () => (now += 7);
+    const solved = handleSolveRequest({ ...base, kind: 'solve' }, {}, clock);
+    if (!solved.ok || solved.kind !== 'solve') throw new Error('expected a solve response');
+    expect(solved.elapsedMs).toBe(7);
+    const checked = handleSolveRequest({ ...base, kind: 'dependence', main: mainOf(solved.result) }, {}, clock);
+    expect(checked).toEqual({ id: 3, ok: true, kind: 'dependence', dependsOn: [], elapsedMs: 7 });
+    expect(structuredClone(checked)).toEqual(checked);
+  });
+
+  it('passes only the cap to a dependence check', () => {
+    const seen: unknown[] = [];
+    const base = { id: 4, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
+    handleSolveRequest({ ...base, kind: 'dependence', options: { cap: 50, checkDependence: false }, main: { verdict: 'safe', next: null } }, {
+      checkDependence: (...args) => {
+        seen.push(args[4], args[5]);
+        return [];
+      },
+    });
+    expect(seen).toEqual([{ verdict: 'safe', next: null }, { cap: 50 }]);
   });
 
   it('carries a result that survives structured cloning unchanged', () => {
