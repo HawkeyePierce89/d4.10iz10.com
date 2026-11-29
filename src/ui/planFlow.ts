@@ -150,6 +150,17 @@ function isRunning(state: PlanFlowState, request: FlowRequestKind): boolean {
   return request === 'solve' ? state.main === 'running' : state.dependence === 'pending' && state.dependenceRequest !== null;
 }
 
+/**
+ * The request running now: the main (or confirming) solve, else the
+ * dependence check; null when none runs. The page keys its elapsed timer on
+ * this object, so each new request (a retry included) starts from 0.
+ */
+export function runningRequest(state: PlanFlowState): FlowSolveRequest | FlowDependenceRequest | null {
+  if (isRunning(state, 'solve')) return state.solveRequest;
+  if (isRunning(state, 'dependence')) return state.dependenceRequest;
+  return null;
+}
+
 /** The result differs from the other in verdict or next action. */
 export function differs(a: SolveResult, b: SolveResult): boolean {
   return a.verdict !== b.verdict || !sameNextAction(a.next?.action ?? null, b.next?.action ?? null);
@@ -272,6 +283,8 @@ export type PlanStatus =
       dependenceCancelled: boolean;
       /** The running dependence check's latest progress; null when none runs or none has arrived. */
       dependenceProgress: SolveProgress | null;
+      /** The confirming solve's latest progress; null when none runs or none has arrived. */
+      confirmingProgress: SolveProgress | null;
     };
 
 /**
@@ -285,14 +298,17 @@ export function flowStatus(state: PlanFlowState, current: PlanInputs): PlanStatu
   if (state.main === 'error') return { kind: 'error', message: state.error ?? '' };
   if (state.main === 'cancelled') return { kind: 'cancelled' };
   const progress = state.progress;
-  if (state.shown === null) return { kind: 'solving', progress: progress?.request === 'solve' ? progress.value : null };
+  const solveProgress = progress?.request === 'solve' ? progress.value : null;
+  if (state.shown === null) return { kind: 'solving', progress: solveProgress };
+  const confirming = state.shown.source === 'followed' && state.main === 'running';
   return {
     kind: 'ready',
     result: state.shown.result,
-    confirming: state.shown.source === 'followed' && state.main === 'running',
+    confirming,
     changed: state.changed,
     dependencePending: state.dependence === 'pending',
     dependenceCancelled: state.dependence === 'cancelled',
     dependenceProgress: progress?.request === 'dependence' ? progress.value : null,
+    confirmingProgress: confirming ? solveProgress : null,
   };
 }

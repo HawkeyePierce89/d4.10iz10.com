@@ -24,18 +24,16 @@ function List({ items, className }: { items: readonly string[]; className?: stri
   );
 }
 
-const noop = (): void => {};
-
 export interface VerdictPanelProps {
   view: ResultView;
   /** The running dependence check's progress; without it, its short text alone is shown while it runs. */
   dependence?: ProgressView | null;
-  onCancel?: () => void;
-  onRetryDependence?: () => void;
+  onCancel: () => void;
+  onRetryDependence: () => void;
 }
 
 /** The verdict: one line (glyph, label, meaning), then what the player must know about it. */
-export function VerdictPanel({ view, dependence = null, onCancel = noop, onRetryDependence = noop }: VerdictPanelProps) {
+export function VerdictPanel({ view, dependence = null, onCancel, onRetryDependence }: VerdictPanelProps) {
   const { line } = view;
   return (
     <section className="verdict" aria-labelledby="verdict-heading">

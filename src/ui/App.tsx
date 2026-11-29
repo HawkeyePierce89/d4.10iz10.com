@@ -9,7 +9,7 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer } from './planFlow.ts';
+import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer, runningRequest } from './planFlow.ts';
 import { errorMessage, type ReportOutcomeAction } from './viewModel.ts';
 
 export interface AppProps {
@@ -117,9 +117,7 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     send(event);
   };
 
-  // The request running now: the main (or confirming) solve, else the dependence check.
-  const active = flow.main === 'running' ? solveRequest : flow.dependence === 'pending' ? dependenceRequest : null;
-  const elapsedMs = useElapsed(active);
+  const elapsedMs = useElapsed(runningRequest(flow));
 
   const status = flowStatus(flow, inputs);
 

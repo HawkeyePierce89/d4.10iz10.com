@@ -323,7 +323,7 @@ describe('the plan panel', () => {
   const axe = REGRESSION.axeNoAdept;
   const state: PlannerState = { ...initialState(gameIndex), item: axe.state, target: axe.target, inventory: { ...initialState(gameIndex).inventory, ...axe.inventory } };
   const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
-  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
+  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null, confirmingProgress: null };
   const panel = (onOutcome: (action: ReportOutcomeAction) => void, f = flags) =>
     createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...f }, onOutcome, ...idle });
   const render = (f = flags) => renderToStaticMarkup(panel(noop, f));
@@ -395,7 +395,7 @@ describe('the plan panel', () => {
   it('renders a followed step being confirmed, with the dependence check pending', () => {
     const html = render({ ...flags, confirming: true, dependencePending: true });
     expect(html).toContain(STRINGS.verdict.confirming);
-    expect(html).toContain('<div class="plan-confirming"><p role="status">');
+    expect(html).toContain('<div class="progress plan-confirming"><p class="progress-status" role="status">');
     expect(html).toContain(STRINGS.verdict.dependencePending);
     expect(html).toContain(STRINGS.next.heading);
     expect(html).toContain(STRINGS.next.outcomesHeading);
@@ -429,7 +429,7 @@ describe('planning progress, Cancel and retry', () => {
   const axe = REGRESSION.axeNoAdept;
   const state: PlannerState = { ...initialState(gameIndex), item: axe.state, target: axe.target, inventory: { ...initialState(gameIndex).inventory, ...axe.inventory } };
   const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
-  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
+  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null, confirmingProgress: null };
   const exploring: SolveProgress = { stage: 'allRoutes', states: 123456, pass: null, chanceAtLeast: null, alternative: null };
   const calls: string[] = [];
   const panel = (status: PlanPanelProps['status'], elapsedMs: number) =>
@@ -521,12 +521,20 @@ describe('planning progress, Cancel and retry', () => {
     expect(click(status, 0, 'dependence-retry')).toEqual(['retryDependence']);
   });
 
-  it('offers one Cancel, the confirming solve\'s, while a followed step is confirmed', () => {
-    const status = { kind: 'ready' as const, result, ...flags, confirming: true, dependencePending: true };
+  it('offers one Cancel, the confirming solve\'s, with its progress, while a followed step is confirmed', () => {
+    const status = { kind: 'ready' as const, result, ...flags, confirming: true, dependencePending: true, confirmingProgress: exploring };
     expect(buttons(status, 100, 'progress-cancel')).toHaveLength(0);
-    const html = render(status, 800);
+    expect(render(status, 100)).not.toContain(STRINGS.progress.stages.allRoutes);
+    const html = render(status, 2300);
     expect(html.match(/class="progress-cancel"/g)).toHaveLength(1);
-    expect(html).toMatch(/<div class="plan-confirming"><p role="status">[^<]*<\/p><button type="button" class="progress-cancel">/);
-    expect(click(status, 800, 'progress-cancel')).toEqual(['cancel']);
+    const live = liveRegions(html).find((t) => t.includes(STRINGS.verdict.confirming)) ?? '';
+    expect(live).toContain(STRINGS.progress.stages.allRoutes);
+    expect(live).not.toContain('Просмотрено');
+    expect(html).toMatch(/<div class="progress plan-confirming"><p class="progress-status" role="status">[\s\S]*?<\/p><p class="progress-detail">[\s\S]*?<button type="button" class="progress-cancel">/);
+    expect(html).toContain(STRINGS.progress.states(new Intl.NumberFormat('ru-RU').format(123456)));
+    expect(html).toContain(STRINGS.progress.elapsed(2));
+    // The dependence check has not started: its text shows alone, without detail.
+    expect(html).toContain(STRINGS.verdict.dependencePending);
+    expect(click(status, 2300, 'progress-cancel')).toEqual(['cancel']);
   });
 });

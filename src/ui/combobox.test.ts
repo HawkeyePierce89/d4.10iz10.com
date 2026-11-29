@@ -70,6 +70,18 @@ describe('comboboxStep: Enter', () => {
     });
   });
 
+  it('adds the only match after Escape closed the list, which stays closed, and nothing with several', () => {
+    const closed = comboboxStep(at(-1, 'vuln'), key('Escape'), ['Vulnerable Damage Multiplier']).state;
+    expect(closed).toEqual(at(-1, 'vuln', false));
+    expect(comboboxStep(closed, key('Enter'), ['Vulnerable Damage Multiplier'])).toEqual({
+      state: at(-1, '', false),
+      add: 'Vulnerable Damage Multiplier',
+      preventDefault: true,
+    });
+    const severalClosed = comboboxStep(at(1), key('Escape'), MATCHES).state;
+    expect(comboboxStep(severalClosed, key('Enter'), MATCHES).add).toBeNull();
+  });
+
   it('adds nothing with no match, keeping the typed text', () => {
     const step = comboboxStep(at(-1, 'no such affix'), key('Enter'), []);
     expect(step.add).toBeNull();

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useState } from 'react';
 import { matchRanges, searchAffixes } from '../affixOptions.ts';
-import { COMBOBOX_INITIAL, comboboxStep, type ComboboxEvent, type ComboboxState } from '../combobox.ts';
+import { activeIn, COMBOBOX_INITIAL, comboboxStep, type ComboboxEvent, type ComboboxState } from '../combobox.ts';
 import { STRINGS } from '../strings.ru.ts';
 
 /** The DOM id of the option at `index` of the combobox `id`. */
@@ -10,7 +10,7 @@ export function comboboxOptionId(id: string, index: number): string {
 
 /** The active option's index if the list is shown and it points at a match, else -1. */
 function shownActive(state: ComboboxState, matches: readonly string[]): number {
-  return state.open && state.active >= 0 && state.active < matches.length ? state.active : -1;
+  return state.open ? activeIn(state, matches) : -1;
 }
 
 export interface AffixComboboxViewProps {

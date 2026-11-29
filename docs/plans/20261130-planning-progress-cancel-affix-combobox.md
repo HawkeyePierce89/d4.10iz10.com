@@ -64,7 +64,7 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - **Testing approach**: Regular (code first, then tests in the same task).
 - Complete each task fully before moving to the next.
 - The progress sink is optional. With no sink, every hook is a single `undefined` check. Hot loops report through cheap counters:
-  - the explorer reports every 1024 interned states;
+  - the explorer reports every 1024 interned states (Task 1 changed this to examined states, `examinedCount`; see the Notes);
   - value iteration reports once per sweep;
   - fixpoints and other long loops found by the profiling step report once per round or per item;
   - the reporter reads the clock only on those calls; it posts the first report of a request immediately and then at most every 100 ms.
@@ -90,7 +90,7 @@ Cancelling the confirming solve of a followed step drops the followed step and s
   - `ProgressSink = (p: SolveProgress) => void`;
   - `createProgressReporter(sink, clock, intervalMs = 100)`. It keeps the current snapshot and offers `stage(stage)`, `states(n)`, `pass(k, startValue?)` and `alternative(k, n)`. The first call posts immediately (no initial 100 ms wait). After that it posts a snapshot only when `intervalMs` has passed since the last post. A stage change is posted at the next allowed moment; snapshots in between are not queued.
 - [x] Add `progress?: ProgressSink` to `SolveOptions`, documented as worker-side only and never sent across the worker (like `expensiveRouteOperations`). `SolveRequestOptions` does not change.
-- [x] `GraphExplorer` takes an optional `onStates(count)` and calls it every 1024 interned states. `solveCore` creates one reporter per solve. It sets the stage around each phase it already times, using the mapping in the Overview, and reports `stateCount` at each stage change.
+- [x] `GraphExplorer` takes an optional `onStates(count)` and calls it every 1024 interned states. `solveCore` creates one reporter per solve. It sets the stage around each phase it already times, using the mapping in the Overview, and reports `stateCount` at each stage change. (Task 1 changed both to examined states, `examinedCount`; see the Notes.)
 - [x] `maxSuccessProbability` and `lexicographicSsp` (through `valueIteration`) take an optional per-sweep callback. `planRisky(mdp, report?)` passes it on. In `riskyChance` the start value is passed through only when `solveCore` runs the main solve's at-hand `planRisky`, and only when the value is positive; every other call reports the pass alone.
 - [x] `checkDependence` counts the alternatives it will re-solve (those `POSSIBILITY_ASSUMPTIONS` that have an `alternativeValue`) and reports `alternative(k, n)` before each re-solve. Each re-solve's own stages and state counts are reported under that alternative.
 - [x] `profileSolve` accepts the same `progress` option, so the performance test can time the page's path.

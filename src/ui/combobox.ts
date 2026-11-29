@@ -36,7 +36,7 @@ function added(state: ComboboxState, name: string, preventDefault: boolean): Com
 }
 
 /** The active index if it points at one of the matches, else -1 (the matches may have shrunk). */
-function activeIn(state: ComboboxState, matches: readonly string[]): number {
+export function activeIn(state: ComboboxState, matches: readonly string[]): number {
   return state.active >= 0 && state.active < matches.length ? state.active : -1;
 }
 

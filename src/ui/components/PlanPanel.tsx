@@ -45,9 +45,9 @@ export function PlanPanel({ index, state, status, onOutcome, elapsedMs, onCancel
   const view = resultView(index, state, status.result, status);
   // The confirming solve and the dependence check never run together: the
   // check starts once the solve answers, so while it confirms, the elapsed
-  // time and the Cancel button are the confirming solve's.
+  // time, the progress and the Cancel button are the confirming solve's.
   const dependence = status.dependencePending && !status.confirming ? progressView(status.dependenceProgress, elapsedMs, 'dependence') : null;
-  const confirmingCancel = status.confirming && progressView(null, elapsedMs, 'solve').cancel;
+  const confirming = view.confirming !== null ? { ...progressView(status.confirmingProgress, elapsedMs, 'solve'), text: view.confirming } : null;
   return (
     <div className="plan">
       {view.changed !== null && (
@@ -57,7 +57,7 @@ export function PlanPanel({ index, state, status, onOutcome, elapsedMs, onCancel
         </p>
       )}
       <VerdictPanel view={view} dependence={dependence} onCancel={onCancel} onRetryDependence={onRetryDependence} />
-      <NextAction view={view} onOutcome={onOutcome} onCancel={confirmingCancel ? onCancel : null} />
+      <NextAction view={view} onOutcome={onOutcome} confirming={confirming} onCancel={onCancel} />
       <RiskyRoutes view={view} />
     </div>
   );

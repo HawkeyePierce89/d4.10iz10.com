@@ -26,7 +26,7 @@ export interface SolveProgress {
   stage: SolveStage;
   /** Distinct states examined so far in this solve (their legal actions enumerated); monotone within a solve. */
   states: number | null;
-  /** Pass of the running iteration (a value-iteration sweep or a fixpoint round), from 1. */
+  /** Pass of the running iteration (a value-iteration or policy-evaluation sweep), from 1. */
   pass: number | null;
   /**
    * A lower bound on the success chance the main result will show: the
@@ -39,9 +39,6 @@ export interface SolveProgress {
 }
 
 export type ProgressSink = (progress: SolveProgress) => void;
-
-/** Milliseconds, from any origin; only differences are read. */
-export type ProgressClock = () => number;
 
 export interface ProgressReporter {
   /** Enters a stage: the pass and the chance are cleared; `states` updates the state count. */
@@ -63,7 +60,7 @@ export const PROGRESS_INTERVAL_MS = 100;
  * not queued. Every report is a full snapshot, so the next one passed on
  * carries every change made in between (a stage change included).
  */
-export function throttleSink(sink: ProgressSink, clock: ProgressClock, intervalMs: number = PROGRESS_INTERVAL_MS): ProgressSink {
+export function throttleSink(sink: ProgressSink, clock: () => number, intervalMs: number = PROGRESS_INTERVAL_MS): ProgressSink {
   let last: number | null = null;
   return (progress) => {
     const now = clock();
@@ -74,14 +71,12 @@ export function throttleSink(sink: ProgressSink, clock: ProgressClock, intervalM
 }
 
 /**
- * Keeps the current snapshot and posts it to `sink` on every call, throttled
- * by `throttleSink` on `clock` (every call when `intervalMs` is 0). The clock
- * is read only on those calls.
+ * Keeps the current snapshot and posts a copy of it to `sink` on every call.
+ * The reporter does not throttle: the worker wraps its sink in `throttleSink`.
  */
-export function createProgressReporter(sink: ProgressSink, clock: ProgressClock, intervalMs: number = PROGRESS_INTERVAL_MS): ProgressReporter {
-  const post = intervalMs > 0 ? throttleSink(sink, clock, intervalMs) : sink;
+export function createProgressReporter(sink: ProgressSink): ProgressReporter {
   const snapshot: SolveProgress = { stage: 'safeSearch', states: null, pass: null, chanceAtLeast: null, alternative: null };
-  const emit = (): void => post({ ...snapshot, alternative: snapshot.alternative === null ? null : { ...snapshot.alternative } });
+  const emit = (): void => sink({ ...snapshot, alternative: snapshot.alternative === null ? null : { ...snapshot.alternative } });
   return {
     stage(stage, states) {
       snapshot.stage = stage;

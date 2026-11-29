@@ -176,7 +176,7 @@ describe('verdict badges', () => {
       const v = view(name);
       expect(v.verdict).toBe(kind);
       expect(v.line).toEqual(verdictLine(kind as Exclude<BadgeKind, 'dependsOn'>));
-      const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+      const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
       expect(html).toContain(BADGE_TEXT[kind].glyph);
       expect(html).toContain(BADGE_TEXT[kind].label);
     }
@@ -190,7 +190,7 @@ describe('dependence on an assumption', () => {
     expect(v.line.kind).toBe('impossible');
     expect(v.dependsOnBadge).toEqual({ kind: 'dependsOn', ...BADGE_TEXT.dependsOn });
     expect(v.dependsOn).toContain(ASSUMPTION_TEXT.families.label);
-    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
     expect(html).toContain(BADGE_TEXT.dependsOn.label);
     expect(html).toContain(STRINGS.verdict.dependsHeading);
     expect(html).toContain(ASSUMPTION_TEXT.families.label);
@@ -212,7 +212,7 @@ describe('a cancelled or unchecked dependence check', () => {
     expect(v.dependsOnBadge).toBeNull();
     expect(v.dependsOn).toEqual([]);
     expect(v.dependencePending).toBeNull();
-    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
     expect(html).toContain(STRINGS.verdict.dependenceCancelled);
     expect(html).toContain(STRINGS.verdict.retryDependence);
     expect(html).not.toContain(BADGE_TEXT.dependsOn.label);
@@ -315,7 +315,7 @@ describe('verdict details', () => {
     expect(v.farm).toEqual(["Protector's Tuning Prism"]);
     expect(v.routes.length).toBeGreaterThan(0);
     expect(v.routesHeading).toBe(STRINGS.routes.alternativesHeading);
-    expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v }))).toContain(STRINGS.verdict.farmHeading);
+    expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }))).toContain(STRINGS.verdict.farmHeading);
   });
 
   it('lists the assumptions the estimates rest on, only when there are numbers', () => {
@@ -354,13 +354,13 @@ describe('next action', () => {
     ]);
     for (const m of v.materials ?? []) expect(m.value).toContain(EST);
 
-    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop }));
+    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop, onCancel: noop }));
     expect(html).toContain(STRINGS.next.heading);
     expect(html).toContain(STRINGS.next.touchesNone);
     expect(html).toContain(STRINGS.next.outcomesHeading);
     expect(html).toContain(STRINGS.next.materialsHeading);
     expect(html).toContain(STRINGS.next.safe);
-    expect(renderToStaticMarkup(createElement(NextAction, { view: view('done'), onOutcome: noop }))).toBe('');
+    expect(renderToStaticMarkup(createElement(NextAction, { view: view('done'), onOutcome: noop, onCancel: noop }))).toBe('');
   });
 
   it('lists the rows a Cube step can touch, each with its chance', () => {
@@ -369,7 +369,7 @@ describe('next action', () => {
     expect(next?.kind).toBe('cube');
     expect(next?.touches).toHaveLength(r.next?.analysis.sourceRows.length ?? -1);
     for (const t of next?.touches ?? []) expect(t.text).toContain(EST);
-    expect(renderToStaticMarkup(createElement(NextAction, { view: view('risky'), onOutcome: noop }))).toContain(STRINGS.next.touchesHeading);
+    expect(renderToStaticMarkup(createElement(NextAction, { view: view('risky'), onOutcome: noop, onCancel: noop }))).toContain(STRINGS.next.touchesHeading);
   });
 
   it('gives touched rows the same chance as the kept-row hits, under either source-row assumption', () => {
@@ -461,7 +461,7 @@ describe('prism over-consumption warning', () => {
     expect(s?.expected).toBe(formatEstimate(expected));
     expect(s?.text).toContain(formatEstimate(expected));
     expect(s?.text).toContain('у вас 1');
-    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
     expect(html).toContain(STRINGS.verdict.shortfallHeading);
     expect(html).toContain(BADGE_TEXT.safe.label);
   });
@@ -471,7 +471,7 @@ describe('prism over-consumption warning', () => {
       const v = view(name);
       expect(v.verdict, name).toBe('safe');
       expect(v.shortfalls, name).toEqual([]);
-      expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v }))).not.toContain(STRINGS.verdict.shortfallHeading);
+      expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }))).not.toContain(STRINGS.verdict.shortfallHeading);
     }
     expect(view('shortBlank').next).toEqual(view('shortOne').next);
   });
@@ -500,7 +500,7 @@ describe('cost warning', () => {
       CHEAPER.slice(0, COST_WARNING_PRISMS).map((c) => STRINGS.verdict.costWarningCheaperLine(prismName(gameIndex, c.prism), formatEstimate(c.operations))),
     );
     expect(v.costWarning?.cheaper[0]).toContain("Protector's Tuning Prism");
-    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
     expect(html).toContain('cost-warning');
     expect(html).toContain('≈ 2');
     expect(html).toContain("Protector&#x27;s Tuning Prism");
@@ -513,14 +513,14 @@ describe('cost warning', () => {
     expect(v.verdict).toBe('safeNeedsPrisms');
     expect(v.costWarning?.cheaper).toEqual([]);
     expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningNoCheaper);
-    expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v }))).toContain(STRINGS.verdict.costWarningNoCheaper);
+    expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }))).toContain(STRINGS.verdict.costWarningNoCheaper);
   });
 
   it('does not claim that no prism helps when the prisms were not evaluated (state cap)', () => {
     const v = expensive('safe', null);
     expect(v.costWarning?.cheaper).toEqual([]);
     expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningCheaperUnknown);
-    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
     expect(html).toContain(STRINGS.verdict.costWarningCheaperUnknown);
     expect(html).not.toContain(STRINGS.verdict.costWarningNoCheaper);
   });
@@ -529,7 +529,7 @@ describe('cost warning', () => {
     for (const name of ['safe', 'farm', 'risky', 'done'] as const) {
       const v = view(name);
       expect(v.costWarning, name).toBeNull();
-      expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v })), name).not.toContain('cost-warning');
+      expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop })), name).not.toContain('cost-warning');
     }
     expect(expensive('risky', CHEAPER).costWarning).toBeNull();
   });
@@ -698,7 +698,7 @@ describe('outcome reporting', () => {
   it('renders the outcomes as buttons grouped by row, with chances', () => {
     const v = view('farm');
     const outcomes = v.next?.outcomes ?? [];
-    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop }));
+    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop, onCancel: noop }));
     expect(html).toContain(STRINGS.next.outcomesHeading);
     expect(html.match(/class="outcome"/g)).toHaveLength(outcomes.length);
     expect(html.match(/class="outcome-group"/g)).toHaveLength(v.next?.outcomeGroups.length ?? -1);
@@ -809,7 +809,7 @@ describe('plan panel, errors and footer', () => {
     expect(render({ kind: 'solving', progress: null })).toContain(STRINGS.verdict.solving);
     expect(render({ kind: 'cancelled' })).toContain(STRINGS.verdict.cancelled);
     expect(render({ kind: 'error', message: 'boom' })).toContain('boom');
-    const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
+    const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null, confirmingProgress: null };
     const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
     expect(ready).toContain(STRINGS.next.heading);

@@ -1,6 +1,7 @@
-import type { ActionView, ReportOutcomeAction, ResultView } from '../viewModel.ts';
+import type { ActionView, ProgressView, ReportOutcomeAction, ResultView } from '../viewModel.ts';
 import { STRINGS } from '../strings.ru.ts';
 import { KeptMark } from './KeptMark.tsx';
+import { ProgressStatus } from './ProgressStatus.tsx';
 
 export interface OutcomeButtonsProps {
   next: ActionView;
@@ -50,26 +51,21 @@ export function OutcomeButtons({ next, onOutcome }: OutcomeButtonsProps) {
 export interface NextActionProps {
   view: ResultView;
   onOutcome: (action: ReportOutcomeAction) => void;
-  /** Cancels the confirming solve of a followed step; null while the Cancel button is not shown. */
-  onCancel?: (() => void) | null;
+  /** The confirming solve's progress, with the confirming text; without it, that text alone is shown while it runs. */
+  confirming?: ProgressView | null;
+  /** Cancels the confirming solve of a followed step. */
+  onCancel: () => void;
 }
 
 /** The next step as the primary card: what to do, the rows it can change, its safety and the outcome buttons. */
-export function NextAction({ view, onOutcome, onCancel = null }: NextActionProps) {
+export function NextAction({ view, onOutcome, confirming = null, onCancel }: NextActionProps) {
   const next = view.next;
   if (next === null) return null;
   return (
     <section className="next-action card" aria-labelledby="next-heading">
       <h2 id="next-heading">{STRINGS.next.heading}</h2>
       {view.confirming !== null && (
-        <div className="plan-confirming">
-          <p role="status">{view.confirming}</p>
-          {onCancel !== null && (
-            <button type="button" className="progress-cancel" onClick={onCancel}>
-              {STRINGS.progress.cancel}
-            </button>
-          )}
-        </div>
+        <ProgressStatus view={confirming ?? { text: view.confirming, detail: null, cancel: false }} className="plan-confirming" onCancel={onCancel} />
       )}
       <p className="action-title">
         <strong>{next.title}</strong> — {next.detail}

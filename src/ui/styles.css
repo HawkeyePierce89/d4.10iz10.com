@@ -452,7 +452,7 @@ summary:focus-visible {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.plan-confirming > p,
+.plan-confirming .progress-status,
 .dependence-pending .progress-status {
   font-style: italic;
 }
@@ -460,7 +460,6 @@ summary:focus-visible {
 /* A running request: the live status line, then its counters, elapsed time
    and Cancel button on one wrapping line. */
 .progress-detail,
-.plan-confirming,
 .plan-cancelled,
 .dependence-cancelled {
   display: flex;

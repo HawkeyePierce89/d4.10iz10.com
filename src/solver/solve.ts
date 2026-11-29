@@ -90,7 +90,7 @@ interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperatio
 
 /** A reporter that posts every report to `sink`; the caller (the worker) throttles. */
 function reporterFor(sink: ProgressSink | undefined): ProgressReporter | undefined {
-  return sink === undefined ? undefined : createProgressReporter(sink, () => 0, 0);
+  return sink === undefined ? undefined : createProgressReporter(sink);
 }
 
 /**

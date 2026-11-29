@@ -114,10 +114,10 @@ const FAST_RISKY: readonly string[] = [
 ];
 
 describe('progress reporter', () => {
-  it('posts the first report at once, then at most one per interval, with the latest snapshot', () => {
+  it('behind the worker\'s throttle, posts the first report at once, then at most one per interval, with the latest snapshot', () => {
     let now = 0;
     const posts: { t: number; p: SolveProgress }[] = [];
-    const r = createProgressReporter((p) => posts.push({ t: now, p }), () => now);
+    const r = createProgressReporter(throttleSink((p) => posts.push({ t: now, p }), () => now));
     r.stage('safeSearch', 0);
     expect(posts).toEqual([{ t: 0, p: { stage: 'safeSearch', states: 0, pass: null, chanceAtLeast: null, alternative: null } }]);
     now = 10;
@@ -148,7 +148,7 @@ describe('progress reporter', () => {
 
   it('keeps the chance only where it is positive, and clears the pass and the chance on a stage change', () => {
     const { reports, sink } = recorder();
-    const r = createProgressReporter(sink, () => 0, 0);
+    const r = createProgressReporter(sink);
     r.stage('riskyChance', 5);
     r.pass(1, 0);
     r.pass(2);
@@ -165,7 +165,7 @@ describe('progress reporter', () => {
 
   it('posts copies: a stored report does not change with later ones', () => {
     const { reports, sink } = recorder();
-    const r = createProgressReporter(sink, () => 0, 0);
+    const r = createProgressReporter(sink);
     r.alternative(1, 2);
     r.alternative(2, 2);
     expect(reports[0]?.alternative).toEqual({ index: 1, count: 2 });
@@ -335,4 +335,16 @@ describe('progress of a solve', () => {
     },
     TIMEOUT_MS,
   );
+
+  it('the dependence check reports every alternative, in order, when an alternative hits the cap', () => {
+    const k = CASES.ring;
+    const main = { verdict: 'safe' as const, next: null };
+    const { reports, sink } = recorder();
+    const withSink = checkDependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, main, { cap: 10, progress: sink });
+    expect(withSink).toEqual(checkDependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, main, { cap: 10 }));
+    expect(withSink).toEqual(['families', 'chaoticDestination']);
+    const indexes = reports.map((r) => r.alternative?.index ?? 0);
+    for (let i = 1; i < indexes.length; i++) expect(indexes[i]).toBeGreaterThanOrEqual(indexes[i - 1] as number);
+    expect([...new Set(indexes)]).toEqual(Array.from({ length: ALTERNATIVES }, (_, i) => i + 1));
+  });
 });

@@ -630,6 +630,25 @@ describe('worker protocol', () => {
     expect(odd).toEqual({ id: 7, ok: false, error: { name: 'Error', message: 'odd' }, elapsedMs: expect.any(Number) });
   });
 
+  it('posts the progress a failing request reported before its error response, tagged with its id', () => {
+    const request: SolveRequest = { id: 11, kind: 'solve', state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: {}, options: {} };
+    const reported: SolveProgress = { stage: 'allRoutes', states: 1024, pass: null, chanceAtLeast: null, alternative: null };
+    const messages: ProgressMessage[] = [];
+    const response = handleSolveRequest(
+      request,
+      {
+        solve: (...args) => {
+          args[4]?.progress?.(reported);
+          throw new ExplorationCapError(5);
+        },
+      },
+      () => 0,
+      (m) => messages.push(m),
+    );
+    expect(messages).toEqual([{ id: 11, progress: reported }]);
+    expect(response).toEqual({ id: 11, ok: false, error: { name: 'ExplorationCapError', message: expect.any(String), cap: 5 }, elapsedMs: 0 });
+  });
+
   it('tags each response with its kind and the compute time', () => {
     const base = { id: 3, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory, options: noDependence };
     let now = 100;
