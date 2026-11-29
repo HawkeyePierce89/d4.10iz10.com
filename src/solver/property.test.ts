@@ -72,7 +72,7 @@ function expectCubeNamesNoRow(action: { kind: string } | StepAction): void {
 }
 
 function expectNoCubeRowPick(r: SolveResult): void {
-  const steps: RouteStep[] = [...r.steps, ...r.policySteps, ...r.readyRowWarnings.map((w) => w.step), ...r.routes.flatMap((route) => route.steps)];
+  const steps: RouteStep[] = [...r.steps, ...r.policySteps, ...r.routes.flatMap((route) => route.steps)];
   for (const next of [r.next, ...r.routes.map((route) => route.next)]) if (next !== null) expectCubeNamesNoRow(next.action);
   for (const step of steps) expectCubeNamesNoRow(step.action);
 }
@@ -171,7 +171,7 @@ describe('property: recommendations never pick a row inside the Cube', () => {
         expect(next?.analysis.safe).toBe(true);
         if (next !== null) for (const o of next.analysis.outcomes) expect(keepsKeptRows(state, next.analysis, o, start.target)).toBe(true);
         for (const step of r.policySteps) {
-          expect(step.protectedHits).toEqual([]);
+          expect(step.keptHits).toEqual([]);
           expect(step.failChance).toBe(0);
         }
       }

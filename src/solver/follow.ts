@@ -22,14 +22,16 @@
 // route cheaper (`cheaperWith`, with their estimates from the plan's origin),
 // keeping only those still below the re-evaluated operations. When the plan
 // had no warning, no prism was costed for it, so a followed step has none
-// either rather than claim that no prism helps. The page confirms it with a
-// solve that passes the plan's origin (`SolveOptions.planOrigin`), which
-// agrees with it.
+// either rather than claim that no prism helps. The context depends on the
+// origin only through its item type, so the page confirms a followed step
+// with a plain solve of the new item, which agrees with it.
 //
-// It returns null, and the page solves normally, when the plan cannot be
-// followed: the verdict is not safe, the item no longer maps into the
-// origin's context, the policy has no action for its state (an outcome off
-// the plan, or the goal), or a prism the remaining policy needs is gone.
+// It returns null, and the page solves normally, only when the plan cannot
+// be followed: the verdict is not safe, the item type differs (or the item is
+// not a valid item at all), the policy has no action for the new state (an
+// outcome off the plan, or the goal), or a prism the remaining policy needs
+// is gone. A row that becomes kept along the way is part of the plan: the
+// policy never changes it, so it never causes a fallback.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { checkItemState } from '../rules/state.ts';
@@ -67,6 +69,7 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   const { result, target, assumptions } = prev;
   const { policy } = result;
   if ((result.verdict !== 'safe' && result.verdict !== 'safeNeedsPrisms') || policy === null) return null;
+  if (item.itemType !== policy.origin.itemType) return null;
   const index = options.index ?? gameIndex;
   if (checkItemState(index, item).length > 0) return null;
 

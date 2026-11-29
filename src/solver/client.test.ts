@@ -494,34 +494,41 @@ describe('worker protocol', () => {
     expect(structuredClone(checked)).toEqual(checked);
   });
 
-  it('passes the plan origin to a dependence check, and the solve options to a solve', () => {
+  it('passes the solve options to a solve unchanged', () => {
     const seen: unknown[] = [];
     const base = { id: 5, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
-    const options = { cap: 50, checkDependence: false, planOrigin: CASES.axe.state };
-    handleSolveRequest({ ...base, kind: 'dependence', options, main: { verdict: 'safe', next: null } }, {
-      checkDependence: (...args) => {
-        seen.push(args[5]);
-        return [];
-      },
-    });
+    const options = { cap: 50, checkDependence: false };
     handleSolveRequest({ ...base, kind: 'solve', options }, {
       solve: (...args) => {
         seen.push(args[4]);
         return solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
       },
     });
-    expect(seen).toEqual([{ cap: 50, planOrigin: CASES.axe.state }, options]);
+    expect(seen).toEqual([options]);
   });
 
-  it('carries the plan origin of a confirming solve through a worker', async () => {
+  it('round-trips both requests and their answers through structured cloning, with no plan origin', () => {
+    const base = { state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
+    const solveRequest: SolveRequest = { ...base, id: 8, kind: 'solve', options: noDependence };
+    const solved = handleSolveRequest(structuredClone(solveRequest));
+    if (!solved.ok || solved.kind !== 'solve') throw new Error('expected a solve response');
+    const dependenceRequest: SolveRequest = { ...base, id: 9, kind: 'dependence', options: {}, main: mainOf(solved.result) };
+    for (const request of [solveRequest, dependenceRequest]) expect(structuredClone(request)).toEqual(request);
+    expect([solveRequest.options, dependenceRequest.options]).toEqual([{ checkDependence: false }, {}]);
+    const checked = handleSolveRequest(structuredClone(dependenceRequest));
+    expect(structuredClone(solved)).toEqual(solved);
+    expect(structuredClone(checked)).toEqual(checked);
+  });
+
+  it('confirms a followed step through a worker with a plain solve of the new item', async () => {
     const boots = CASES.boots;
     const first = solve(boots.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence);
     const o = first.next?.analysis.outcomes[0];
     if (o === undefined) throw new Error('no outcome');
     const client = makeClient(() => fakePort());
-    const confirmed = await client.solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, { ...noDependence, planOrigin: boots.state });
-    expect(confirmed.policy?.origin).toEqual(boots.state);
-    expect(confirmed).toEqual(solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, { ...noDependence, planOrigin: boots.state }));
+    const confirmed = await client.solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence);
+    expect(confirmed.policy?.origin).toEqual(o.state);
+    expect(confirmed).toEqual(solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence));
     client.dispose();
   });
 

@@ -291,7 +291,7 @@ describe('next action', () => {
     expect(next?.safety[0]).toBe(STRINGS.next.unsafe);
     expect(next?.safety.length).toBe(1 + (result('risky').next?.analysis.keptHits.length ?? 0));
     for (const line of next?.safety.slice(1) ?? []) {
-      expect(line).toContain(STRINGS.row.protected);
+      expect(line).toContain(STRINGS.row.kept);
       expect(line).toContain(EST);
     }
   });
@@ -319,11 +319,11 @@ describe('next action', () => {
   });
 
   it('describes rows known only up to their class', () => {
-    expect(stepRowText({ index: null, affix: null, candidates: ['A', 'B', 'C', 'D'], ga: null, protected: false, ready: false, enchanted: false })).toBe(
+    expect(stepRowText({ index: null, affix: null, candidates: ['A', 'B', 'C', 'D'], kept: false, enchanted: false })).toBe(
       STRINGS.row.anyOf('«A», «B», «C»', 4),
     );
-    expect(stepRowText({ index: null, affix: 'A', candidates: ['A'], ga: null, protected: true, ready: false, enchanted: true })).toBe(
-      `«A» (${STRINGS.row.protected}, ${STRINGS.row.enchanted})`,
+    expect(stepRowText({ index: null, affix: 'A', candidates: ['A'], kept: true, enchanted: true })).toBe(
+      `«A» (${STRINGS.row.kept}, ${STRINGS.row.enchanted})`,
     );
   });
 });
@@ -425,7 +425,7 @@ describe('risky routes', () => {
       expect(r.loss).toContain(EST);
       expect(r.steps.length).toBeGreaterThan(0);
     }
-    expect(v.routes.some((r) => r.steps.some((s) => s.protectedHits.length > 0))).toBe(true);
+    expect(v.routes.some((r) => r.steps.some((s) => s.keptHits.length > 0))).toBe(true);
     const html = renderToStaticMarkup(createElement(RiskyRoutes, { view: v }));
     expect(html).toContain(STRINGS.routes.heading);
     expect(html).toContain(STRINGS.routes.loss);
@@ -585,7 +585,7 @@ describe('outcome reporting', () => {
   });
 });
 
-describe('route and later warnings', () => {
+describe('route and kept-row hits', () => {
   // The ticket's regression 5 ring: a risky route of several steps.
   const ring = {
     item: item('Ring', ['Strength', 'Attack Speed', 'Fire Resistance']),
@@ -599,9 +599,18 @@ describe('route and later warnings', () => {
     expect(v.route).toEqual(r.steps.slice(1).map((s) => stepView(gameIndex, s)));
   });
 
-  it('has no ready-row warnings: a target affix obtained along the way is kept, not ready', () => {
-    expect(r.readyRowWarnings).toEqual([]);
-    expect(v.laterReadyWarnings).toEqual([]);
+  it('lists, for every step of a risky policy, the kept rows it can change', () => {
+    expect(r.verdict).toBe('risky');
+    const steps = [...r.policySteps, ...r.routes.flatMap((route) => route.steps)];
+    expect(steps.some((s) => s.keptHits.length > 0)).toBe(true);
+    for (const s of steps) {
+      const view = stepView(gameIndex, s);
+      expect(view.keptHits).toHaveLength(s.keptHits.length);
+      for (const [i, h] of s.keptHits.entries()) {
+        expect(h.row.kept).toBe(true);
+        expect(view.keptHits[i]).toContain(STRINGS.row.kept);
+      }
+    }
   });
 });
 

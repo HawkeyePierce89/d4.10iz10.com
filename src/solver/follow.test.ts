@@ -15,7 +15,7 @@ import { CASES, type RegressionCase } from './regressionCases.ts';
 import { buildSafeResult, EXPENSIVE_ROUTE_OPERATIONS, solve, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import { drawOutcome, nextActionKey, notOfferedOutcome } from './testFollow.ts';
-import type { ExpectedMaterials, SolveResult } from './types.ts';
+import type { ExpectedMaterials, RouteStep, SolveResult } from './types.ts';
 
 const A = DEFAULT_ASSUMPTIONS;
 /** A Legendary Axe with two kept rows and two to change: no route is safe. */
@@ -371,7 +371,6 @@ describe('followPlan shortcuts', () => {
           expect(followed.next).toEqual(slow.result.next);
           expect(followed.steps).toEqual(slow.result.steps);
           expect(followed.policySteps).toEqual(slow.result.policySteps);
-          expect(followed.readyRowWarnings).toEqual(slow.result.readyRowWarnings);
           expectCloseMaterials(followed.materials, slow.materials);
           compared++;
           prev = { ...prev, result: followed };
@@ -394,18 +393,24 @@ describe('followPlan shortcuts', () => {
   });
 });
 
+/** Route steps in a canonical order, for comparing step sets whose order follows exploration. */
+function sortedSteps(steps: readonly RouteStep[]): string[] {
+  return steps.map((step) => JSON.stringify(step)).sort();
+}
+
+/** Rows of the item whose affix is in the target. */
+function keptCount(state: ItemState, t: Target): number {
+  return state.rows.filter((r) => t.affixes.includes(r.affix)).length;
+}
+
 describe('following and solving agree', () => {
   it(
-    'on every step of seeded walks of the safe walk cases (the confirming solve passes the plan origin)',
+    'a followed result equals a plain solve of the new item, on every step of seeded walks of the safe walk cases',
     () => {
       const lines: string[] = [];
       let steps = 0;
-      let againstFresh = 0;
-      let againstConfirm = 0;
-      const confirmDisagreements: string[] = [];
       for (const c of WALK_CASES) {
         let caseSteps = 0;
-        let caseFresh = 0;
         for (const seed of SEEDS) {
           const rng = makeRng(seed);
           let prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
@@ -415,76 +420,68 @@ describe('following and solving agree', () => {
             const input = { state: o.state, target: c.target, inventory: c.inventory };
             const followed = followPlan(prev, o.state, c.inventory);
             const plain = fresh(input);
-            if (followed === null) {
-              // Off the plan: the page falls back to a plain solve.
-              prev = { ...prev, result: plain };
-              continue;
+            if (followed !== null) {
+              steps++;
+              caseSteps++;
+              const where = `${c.name} seed ${seed} step ${step}`;
+              expect(followed.verdict, where).toBe(plain.verdict);
+              expect(followed.next, where).toEqual(plain.next);
+              expect(followed.steps, where).toEqual(plain.steps);
+              // The next step first, then the rest in the order the exploration met their states.
+              expect(followed.policySteps[0], where).toEqual(plain.policySteps[0]);
+              expect(sortedSteps(followed.policySteps), where).toEqual(sortedSteps(plain.policySteps));
+              expect(followed.prismsToFarm, where).toEqual(plain.prismsToFarm);
+              expect(followed.successChance, where).toBe(plain.successChance);
+              expect(followed.prismShortfalls, where).toEqual(plain.prismShortfalls);
+              expect(followed.costWarning, where).toEqual(plain.costWarning);
+              if (plain.materials === null) throw new Error(`${where}: a safe solve without materials`);
+              expectCloseMaterials(followed.materials, plain.materials);
+              // The plain solve's policy is the plan's own, on the states it can still reach.
+              for (const [key, action] of Object.entries(plain.policy?.entries ?? {})) expect(followed.policy?.entries[key], where).toBe(action);
+              expect(plain.policy?.origin).toEqual(o.state);
             }
-            const origin = prev.result.policy?.origin;
-            const confirm = fresh(input, origin === undefined ? {} : { planOrigin: origin });
-            steps++;
-            caseSteps++;
-            if (plain.verdict !== followed.verdict || nextActionKey(plain) !== nextActionKey(followed)) {
-              againstFresh++;
-              caseFresh++;
-            }
-            if (confirm.verdict !== followed.verdict || nextActionKey(confirm) !== nextActionKey(followed)) {
-              againstConfirm++;
-              confirmDisagreements.push(`${c.name} seed ${seed} step ${step}: followed ${nextActionKey(followed)}, confirmed ${nextActionKey(confirm)}`);
-            }
-            expect(confirm.policy?.origin).toEqual(c.state);
-            prev = { ...prev, result: confirm };
+            // The page shows the plain solve once it answers, and follows that plan next.
+            prev = { ...prev, result: plain };
           }
         }
-        lines.push(`${c.name.padEnd(40)} ${String(caseSteps).padStart(4)} followed steps, ${caseFresh} differ from a plain solve`);
+        lines.push(`${c.name.padEnd(40)} ${String(caseSteps).padStart(4)} followed steps`);
       }
-      console.log(
-        [
-          'following against solving, seeded walks:',
-          ...lines,
-          `plain solve: ${againstFresh} of ${steps} differ (${((100 * againstFresh) / Math.max(steps, 1)).toFixed(1)}%)`,
-          `confirming solve (planOrigin): ${againstConfirm} of ${steps} differ`,
-        ].join('\n'),
-      );
+      console.log(['a followed result against a plain solve, seeded walks:', ...lines, `${steps} followed steps, all equal`].join('\n'));
       expect(steps).toBeGreaterThanOrEqual(SEEDS.length);
-      expect(confirmDisagreements).toEqual([]);
     },
     TIMEOUT_MS,
   );
 });
 
-describe('the confirming solve', () => {
-  it('equals a plain solve when the item is the plan origin', () => {
-    const c = CASES.boots;
-    const plain = fresh(c);
-    const withOrigin = fresh(c, { planOrigin: c.state });
-    expect(withOrigin).toEqual(plain);
-  });
+describe('a newly kept row', () => {
+  it(
+    'never makes the plan fall back: an outcome that adds a target affix is followed, and its next step cannot change a kept row',
+    () => {
+      let checked = 0;
+      for (const c of WALK_CASES) {
+        for (const seed of SEEDS) {
+          const rng = makeRng(seed);
+          let prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
+          let current = c.state;
+          for (let step = 0; step < MAX_STEPS; step++) {
+            for (const o of prev.result.next?.analysis.outcomes ?? []) {
+              if (isGoalMet(o.state, c.target) || keptCount(o.state, c.target) <= keptCount(current, c.target)) continue;
+              const followed = followPlan(prev, o.state, c.inventory);
+              expect(followed).not.toBeNull();
+              expect(followed?.next?.analysis.keptHits).toEqual([]);
+              expect(followed?.steps[0]?.keptHits).toEqual([]);
+              checked++;
+            }
+            const o = drawOutcome(prev.result, rng);
+            if (o === null || isGoalMet(o.state, c.target)) break;
+            current = o.state;
+            prev = { ...prev, result: followPlan(prev, o.state, c.inventory) ?? fresh({ state: o.state, target: c.target, inventory: c.inventory }) };
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
 
-  it('takes only the context from the origin, which depends on its item type alone', () => {
-    const c = CASES.boots;
-    const other = item('Boots', ['Movement Speed', 'Armor']);
-    const withOrigin = fresh({ ...c, state: other }, { planOrigin: c.state });
-    const plain = fresh({ ...c, state: other });
-    expect({ ...withOrigin, policy: null }).toEqual({ ...plain, policy: null });
-    expect(withOrigin.policy?.origin).toEqual(c.state);
-    expect(withOrigin.policy?.entries).toEqual(plain.policy?.entries);
-  });
-
-  it('falls back to the item itself when the origin is of another item type', () => {
-    const c = CASES.boots;
-    const withOrigin = fresh(c, { planOrigin: item('Gloves', ['Attack Speed']) });
-    expect(withOrigin).toEqual(fresh(c));
-    expect(withOrigin.policy?.origin).toEqual(c.state);
-  });
-
-  it('carries the origin into the dependence check', () => {
-    const c = CASES.boots;
-    const result = firstSolve(c);
-    const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
-    if (o === undefined) throw new Error('no outcome');
-    const withCheck = solve(o.state, c.target, A, c.inventory, { planOrigin: c.state });
-    expect(withCheck.dependenceChecked).toBe(true);
-    expect(withCheck.policy?.origin).toEqual(c.state);
-  });
 });

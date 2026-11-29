@@ -24,13 +24,10 @@ export function RiskyRoutes({ view }: { view: ResultView }) {
                   <li key={i}>
                     {s.text}
                     {s.repeats && <span className="hint"> ({STRINGS.next.repeat})</span>}
-                    {(s.protectedHits.length > 0 || s.readyHits.length > 0) && (
+                    {s.keptHits.length > 0 && (
                       <ul>
-                        {s.protectedHits.map((h, j) => (
-                          <li key={`p${j}`}>{h}</li>
-                        ))}
-                        {s.readyHits.map((h, j) => (
-                          <li key={`r${j}`}>{h}</li>
+                        {s.keptHits.map((h, j) => (
+                          <li key={j}>{h}</li>
                         ))}
                       </ul>
                     )}

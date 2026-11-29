@@ -114,31 +114,31 @@ Decisions taken while planning:
 - Modify: `src/solver/types.ts`, `src/solver/steps.ts`, `src/solver/solve.ts`, `src/solver/follow.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/ui/planFlow.ts`, `src/ui/viewModel.ts`, `src/ui/components/*` (the parts that read the removed fields)
 - Tests: `src/solver/follow.test.ts`, `solve.test.ts`, `client.test.ts`, `src/ui/planFlow.test.ts`, `viewModel.test.ts`
 
-- [ ] `StepRow`:
+- [x] `StepRow`:
   - drop `ga`, `protected` and `ready`, and add `kept`;
   - `RouteStep.keptHits` replaces `protectedHits` and `readyHits`;
   - `failChance` is the estimated chance of changing a kept row;
   - `RiskyRoute` doc comments say "kept row".
-- [ ] Remove `ReadyRowWarning`, `readyRowWarnings` (in `steps.ts` and `SolveResult`) and their UI display.
-- [ ] Remove `planOrigin`:
+- [x] Remove `ReadyRowWarning`, `readyRowWarnings` (in `steps.ts` and `SolveResult`) and their UI display.
+- [x] Remove `planOrigin`:
   - from `SolveOptions` and `mapIntoOrigin` (the held state is gone);
   - from the `solve` and `dependence` requests in `protocol.ts`;
   - from `client.ts` and `planFlow.ts`.
 
   `PlanPolicy.origin` stays: `followPlan` builds its context from it.
-- [ ] `followPlan` returns null only when the plan cannot be followed:
+- [x] `followPlan` returns null only when the plan cannot be followed:
   - the verdict is not safe;
   - the item type differs;
   - there is no policy entry for the new state;
   - a needed prism is gone.
 
   A newly kept row never causes a fallback.
-- [ ] Tests:
+- [x] Tests:
   - replace the "confirming solve" origin tests with "a followed result equals a plain solve of the new item" over the regression walks;
   - `followPlan` stays non-null after an outcome that adds a target affix (a new kept row), and its next step's `keptHits` is empty;
   - a `planFlow` test: that outcome produces a followed result plus a background confirmation, not a full solve;
   - the protocol round trip keeps `structuredClone` intact without `planOrigin`.
-- [ ] Run `npm run typecheck` and `npm test`. Both must pass before Task 3.
+- [x] Run `npm run typecheck` and `npm test`. Both must pass before Task 3.
 
 ### Task 3: Acceptance tests for the model, and the expensive-route warning
 
@@ -290,7 +290,7 @@ Confirmed in Task 1 (regression.test.ts states and justifies each verdict):
 - Probes: "ring, no prisms", "pants, no prisms" and "empty amulet" are risky.
 - Test fixtures that relied on ready rows changed: the "slot taken" axe of `solve.test.ts` and `viewModel.test.ts` now wants Maximum Life (its old target needed the Occultist on the ready Life On Hit row, now kept and enchanted, so it became risky); the chaoticDestination dependence case is now a non-Legendary axe with Strength enchanted; the shortfall tests use case 1's Adept's prisms (the slot-taken route now needs exactly one Protector's).
 - No real input reaches the expensive-route threshold any more (case 1's boots without prisms is safe if you farm; case 4 without prisms is risky). Until Task 3 adds the threshold option, the cost-warning tests of `solve.test.ts` and `follow.test.ts` run on a synthetic game whose safe route costs thousands of operations.
-- Transitional until Task 2: `StepRow.protected` means kept, `StepRow.ga` is null, `StepRow.ready` is false, `RouteStep.protectedHits` holds the kept-row hits and `readyHits` and `readyRowWarnings` are always empty. `planOrigin` still crosses the worker but only names the context's item type.
+- Task 2 removed the transitional fields: `StepRow.kept` and `RouteStep.keptHits` replace the old flags and hit lists, the ready-row warnings are gone from the result and the page, and the plan origin no longer crosses the worker. The context depends on the item only through its item type, so a followed step is confirmed by a plain solve; `follow.test.ts` checks that a followed result equals a plain solve of the new item on every followed step of the seeded walks (verdict, next step, route, policy steps as a set with the next step first, materials within 1e-9, cost warning, and the plain policy's entries agree with the plan's). `policySteps` after the next step follow the order the exploration met their states, which depends on the start, so they are compared as a set.
 - Performance (Task 4 confirms): case 5's ring (about 4.5 s, target 1 s) and the empty-amulet probe (about 34 s, target 4 s) miss their targets. Both take the risky path now, and `planRisky` dominates (about 3.8 s and 27.5 s). They are listed in `KNOWN_OVER_TARGET` in `perf.test.ts`, logged and not asserted. Case 4 (about 0.2 s) and the other probes stay within target.
 
 ## Post-Completion

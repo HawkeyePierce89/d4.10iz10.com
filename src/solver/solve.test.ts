@@ -29,7 +29,6 @@ function routeOf(r: SolveResult): unknown {
     routes: r.routes,
     prismsToFarm: r.prismsToFarm,
     farmOptions: r.farmOptions,
-    readyRowWarnings: r.readyRowWarnings,
   };
 }
 
@@ -97,7 +96,7 @@ describe('verdict: safe', () => {
     expect(r.successChance).toBe(1);
     expect(r.next?.analysis.safe).toBe(true);
     expect(r.steps.length).toBeGreaterThan(0);
-    expect(r.steps[0]?.protectedHits).toEqual([]);
+    expect(r.steps[0]?.keptHits).toEqual([]);
     expect(r.materials?.operations).toBeGreaterThan(0);
     expect((r.materials?.cube ?? 0) + (r.materials?.occultist ?? 0)).toBeCloseTo(r.materials?.operations ?? NaN, 6);
     const prismSum = Object.values(r.materials?.byPrism ?? {}).reduce((n, v) => n + v, 0);
@@ -136,13 +135,12 @@ describe('verdict: safe', () => {
   it('never lets a step of the route change a kept row, and marks the kept rows', () => {
     const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
     for (const step of r.policySteps) {
-      expect(step.protectedHits).toEqual([]);
+      expect(step.keptHits).toEqual([]);
       expect(step.failChance).toBe(0);
     }
     expect(r.next?.analysis.keptHits).toEqual([]);
     // Strength and the enchanted Life On Hit are kept; the other two rows are expendable.
-    expect(r.policySteps[0]?.rows.map((row) => row.protected)).toEqual([true, true, false, false]);
-    expect(r.readyRowWarnings).toEqual([]);
+    expect(r.policySteps[0]?.rows.map((row) => row.kept)).toEqual([true, true, false, false]);
   });
 });
 
@@ -248,7 +246,7 @@ describe('phase profile', () => {
 });
 
 // Two missing prisms that each complete the route alone. The Occultist slot
-// is taken by a protected row, so only the Cube can change J.
+// is taken by a kept row, so only the Cube can change J.
 const FARM_TARGET = target('X', 'T', 'Y');
 const SAFE_FARM = {
   // A strips J (then Add Affix until T comes); B rerolls J straight into T or Z: B is cheaper.
@@ -321,13 +319,13 @@ describe('verdict: risky', () => {
       const first = route.steps[0];
       if (route.next.action.kind === 'cube' && first?.action.kind === 'cube') expect(first.action.recipe).toBe(route.next.action.recipe);
       // The next step's hits are the rules layer's, with row indexes.
-      expect(first?.protectedHits.map((h) => [h.row.index, h.chance])).toEqual(route.next.analysis.keptHits.map((h) => [h.row, h.chance]));
+      expect(first?.keptHits.map((h) => [h.row.index, h.chance])).toEqual(route.next.analysis.keptHits.map((h) => [h.row, h.chance]));
     }
     // Some route can hit a kept row, and reports which and how likely.
-    const hit = r.routes.flatMap((route) => route.steps.flatMap((s) => s.protectedHits));
+    const hit = r.routes.flatMap((route) => route.steps.flatMap((s) => s.keptHits));
     expect(hit.length).toBeGreaterThan(0);
     for (const h of hit) {
-      expect(h.row.protected).toBe(true);
+      expect(h.row.kept).toBe(true);
       expect(h.chance).toBeGreaterThan(0);
     }
     expect(r.routes.some((route) => route.steps.some((s) => s.failChance > 0))).toBe(true);

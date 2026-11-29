@@ -34,12 +34,8 @@ export interface StepRow {
   affix: string | null;
   /** Affixes the row may hold: the affix itself when known, else every member of its class. */
   candidates: readonly string[];
-  /** Always null: the planner no longer models Greater Affixes. */
-  ga: boolean | null;
-  /** The row is kept: its affix is in the target. */
-  protected: boolean;
-  /** Always false: the ready-row notion is gone. */
-  ready: boolean;
+  /** The row is kept: its affix is in the target, so no safe step may change it. */
+  kept: boolean;
   enchanted: boolean;
 }
 
@@ -68,10 +64,8 @@ export interface RouteStep {
   rows: readonly StepRow[];
   action: StepAction;
   /** Kept rows the step can change; non-empty only on a risky route. */
-  protectedHits: readonly StepRowHit[];
-  /** Always empty: the ready-row notion is gone. */
-  readyHits: readonly StepRowHit[];
-  /** Estimated chance the step changes a kept row. */
+  keptHits: readonly StepRowHit[];
+  /** Estimated chance the step changes a kept row (the route fails). */
   failChance: number;
   /** Estimated chance the step leaves the item as it was, so it is repeated. */
   repeatChance: number;
@@ -90,13 +84,6 @@ export interface NextStep {
   action: Action;
   analysis: ActionAnalysis;
   anyOf?: readonly string[];
-}
-
-/** A step of the recommended route whose source set holds a ready row. */
-export interface ReadyRowWarning {
-  step: RouteStep;
-  /** The warning concerns the next step itself. */
-  next: boolean;
 }
 
 /** A prism whose entered count is below the estimated expected consumption on the recommended route. */
@@ -133,8 +120,9 @@ export interface CostWarning {
 
 export interface RiskyRoute {
   next: NextStep;
-  /** Estimated chance the route reaches the goal without changing a protected row. */
+  /** Estimated chance the route reaches the goal without changing a kept row. */
   successChance: number;
+  /** Estimated chance the route changes a kept row and fails. */
   lossChance: number;
   materials: ExpectedMaterials;
   /** The route along its most likely path. */
@@ -185,8 +173,6 @@ export interface SolveResult {
   materials: ExpectedMaterials | null;
   /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */
   successChance: number;
-  /** Steps of the recommended route, over every state it can reach, that can hit a ready row. */
-  readyRowWarnings: readonly ReadyRowWarning[];
   /** Non-blocking: prisms whose entered count is below the route's estimated consumption. */
   prismShortfalls: readonly PrismShortfall[];
   /** Safe and safeNeedsPrisms: the route is impractically expensive; null otherwise. */

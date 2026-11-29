@@ -4,9 +4,9 @@
 //
 // - An edit shows nothing until the solve for the new inputs answers.
 // - A reported outcome the old safe plan anticipated shows the followed step
-//   at once (`followPlan`), marked as being confirmed, and the confirming
-//   solve passes the plan's origin (`SolveOptions.planOrigin`), so it agrees
-//   with the followed step. An outcome off the plan is handled like an edit.
+//   at once (`followPlan`), marked as being confirmed, and a plain solve of
+//   the new item confirms it in the background. An outcome off the plan is
+//   handled like an edit.
 // - The main solve runs without the dependence check; the check is its own
 //   request, started once the main result is in, and until it answers the
 //   page says it is checking instead of showing the dependence badge.
@@ -17,7 +17,7 @@
 //   already holds the Occultist slot).
 
 import type { GameIndex } from '../data/gameData.ts';
-import type { AssumptionId, ItemState } from '../rules/types.ts';
+import type { AssumptionId } from '../rules/types.ts';
 import { followPlan } from '../solver/follow.ts';
 import type { DependenceMain, SolveRequestOptions } from '../solver/protocol.ts';
 import { sameNextAction } from '../solver/solve.ts';
@@ -62,7 +62,6 @@ export interface FlowDependenceRequest {
   ticket: FlowTicket;
   inputs: PlanInputs;
   main: DependenceMain;
-  options: Pick<SolveRequestOptions, 'planOrigin'>;
 }
 
 export type ShownSource = 'solve' | 'followed';
@@ -72,8 +71,6 @@ export interface PlanFlowState {
   inputs: PlanInputs;
   /** The result on the page, and where it came from; null while the first solve runs. */
   shown: { result: SolveResult; source: ShownSource } | null;
-  /** The origin of the plan being followed; null after an edit. */
-  origin: ItemState | null;
   /** The main solve; `done` too when there is nothing to solve (no target). */
   main: 'running' | 'done' | 'error';
   /** The main solve's error, as the page shows it. */
@@ -94,16 +91,15 @@ export type PlanFlowEvent =
   | { type: 'dependenceChecked'; ticket: FlowTicket; dependsOn: readonly AssumptionId[] }
   | { type: 'failed'; ticket: FlowTicket; message: string };
 
-function started(prev: PlanFlowState | null, inputs: PlanInputs, origin: ItemState | null, shown: PlanFlowState['shown']): PlanFlowState {
+function started(prev: PlanFlowState | null, inputs: PlanInputs, shown: PlanFlowState['shown']): PlanFlowState {
   const ticket = { key: inputsKey(inputs), run: (prev?.ticket.run ?? 0) + 1 };
   const own = inputsOf(inputs);
   const hasTarget = own.target.affixes.length > 0;
-  const options: SolveRequestOptions = origin === null ? { checkDependence: false } : { checkDependence: false, planOrigin: origin };
+  const options: SolveRequestOptions = { checkDependence: false };
   return {
     ticket,
     inputs: own,
     shown: hasTarget ? shown : null,
-    origin,
     main: hasTarget ? 'running' : 'done',
     error: null,
     dependence: 'pending',
@@ -115,7 +111,7 @@ function started(prev: PlanFlowState | null, inputs: PlanInputs, origin: ItemSta
 
 /** The flow for the inputs the page opens with. */
 export function initialFlow(inputs: PlanInputs): PlanFlowState {
-  return started(null, inputs, null, null);
+  return started(null, inputs, null);
 }
 
 function sameTicket(a: FlowTicket, b: FlowTicket): boolean {
@@ -130,11 +126,11 @@ export function differs(a: SolveResult, b: SolveResult): boolean {
 export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): PlanFlowState {
   switch (event.type) {
     case 'edited':
-      return started(state, event.inputs, null, null);
+      return started(state, event.inputs, null);
     case 'outcomeReported': {
       const followed = event.followed;
-      if (followed === null || followed.policy === null) return started(state, event.inputs, null, null);
-      return started(state, event.inputs, followed.policy.origin, { result: followed, source: 'followed' });
+      if (followed === null) return started(state, event.inputs, null);
+      return started(state, event.inputs, { result: followed, source: 'followed' });
     }
     case 'solved': {
       if (!sameTicket(event.ticket, state.ticket) || state.main !== 'running') return state;
@@ -142,14 +138,13 @@ export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): Pla
       const shown = state.shown;
       const changed = shown !== null && shown.source === 'followed' && differs(shown.result, result);
       const needed = !result.dependenceChecked;
-      const options = state.origin === null ? {} : { planOrigin: state.origin };
       return {
         ...state,
         shown: { result, source: 'solve' },
         main: 'done',
         changed,
         dependence: needed ? 'pending' : 'notNeeded',
-        dependenceRequest: needed ? { ticket: state.ticket, inputs: state.inputs, main: { verdict: result.verdict, next: result.next?.action ?? null }, options } : null,
+        dependenceRequest: needed ? { ticket: state.ticket, inputs: state.inputs, main: { verdict: result.verdict, next: result.next?.action ?? null } } : null,
       };
     }
     case 'dependenceChecked': {

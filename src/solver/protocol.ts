@@ -16,8 +16,6 @@ export interface SolveRequestOptions {
   cap?: number;
   /** Solve requests only: run the dependence check inside the solve (default true). */
   checkDependence?: boolean;
-  /** The origin of the plan the request continues (`SolveOptions.planOrigin`). */
-  planOrigin?: ItemState;
 }
 
 interface RequestInputs {

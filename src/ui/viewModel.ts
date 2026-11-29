@@ -59,8 +59,7 @@ export function stepRowText(row: StepRow): string {
         ? STRINGS.row.known(row.affix)
         : STRINGS.row.anyOf(quoted(row.candidates.slice(0, 3)), row.candidates.length);
   const flags: string[] = [];
-  if (row.protected) flags.push(STRINGS.row.protected);
-  if (row.ready) flags.push(STRINGS.row.ready);
+  if (row.kept) flags.push(STRINGS.row.kept);
   if (row.enchanted) flags.push(STRINGS.row.enchanted);
   return flags.length > 0 ? `${base} (${flags.join(', ')})` : base;
 }
@@ -74,9 +73,7 @@ export function itemRowText(item: ItemState, target: Target, index: number): str
     index,
     affix: row.affix,
     candidates: [row.affix],
-    ga: null,
-    protected: c?.kept ?? false,
-    ready: false,
+    kept: c?.kept ?? false,
     enchanted: row.enchanted,
   });
 }
@@ -252,8 +249,7 @@ export function materialLines(index: GameIndex, m: ExpectedMaterials): MaterialL
 export interface StepView {
   text: string;
   /** Kept rows the step can change, with chances. */
-  protectedHits: readonly string[];
-  readyHits: readonly string[];
+  keptHits: readonly string[];
   /** The step is repeated until its outcome comes. */
   repeats: boolean;
 }
@@ -262,8 +258,7 @@ export function stepView(index: GameIndex, step: RouteStep): StepView {
   const line = (h: { row: StepRow; chance: number }): string => `${STRINGS.routes.hits} ${stepRowText(h.row)}: ${formatChance(h.chance)}`;
   return {
     text: stepActionText(index, step.action),
-    protectedHits: step.protectedHits.map(line),
-    readyHits: step.readyHits.map(line),
+    keptHits: step.keptHits.map(line),
     repeats: step.repeatChance > 0,
   };
 }
@@ -348,8 +343,6 @@ export interface ResultView {
   costWarning: CostWarningView | null;
   next: ActionView | null;
   materials: readonly MaterialLine[] | null;
-  /** Later steps of the route that can hit a ready row. */
-  laterReadyWarnings: readonly string[];
   /** The route after the next step, along its most likely path. */
   route: readonly StepView[];
   routesHeading: string;
@@ -381,12 +374,6 @@ function costWarningView(index: GameIndex, result: SolveResult): CostWarningView
 export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult, flow: ResultFlow = {}): ResultView {
   const { item, target } = state;
   const pending = flow.dependencePending === true;
-  const later = new Set<string>();
-  for (const w of result.readyRowWarnings) {
-    if (w.next) continue;
-    const step = stepView(index, w.step);
-    for (const h of step.readyHits) later.add(`${step.text}: ${h}`);
-  }
   return {
     verdict: result.verdict,
     badges: verdictBadges(result, pending),
@@ -408,7 +395,6 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
     costWarning: costWarningView(index, result),
     next: result.next === null ? null : actionView(index, item, target, result.next),
     materials: result.materials === null ? null : materialLines(index, result.materials),
-    laterReadyWarnings: [...later],
     route: result.steps.slice(1).map((s) => stepView(index, s)),
     routesHeading: result.verdict === 'safeNeedsPrisms' ? STRINGS.routes.alternativesHeading : STRINGS.routes.heading,
     routes: result.routes.map((r, i) => routeView(index, r, i + 1)),

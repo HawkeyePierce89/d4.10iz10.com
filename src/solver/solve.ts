@@ -33,10 +33,9 @@
 // separate request after the main result is shown.
 //
 // A safe result carries its policy as plain data (`policy`), so the page can
-// follow it after an anticipated outcome (`followPlan`). The solve that
-// confirms a followed step passes the plan's origin (`planOrigin`): it builds
-// the context from the origin, as the followed plan did; it is otherwise a
-// full fresh solve from the new item.
+// follow it after an anticipated outcome (`followPlan`). The context depends
+// on the item only through its item type, so the solve that confirms a
+// followed step is a plain fresh solve from the new item.
 //
 // A safe route whose estimated operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
 // carries a cost warning: the verdict stays safe, and the warning names the
@@ -48,11 +47,11 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue 
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext, type AbstractState } from './abstract.ts';
+import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
 import { planSafe, policyUse, safeOperationsFrom, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
-import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
+import { expandRoute, nextStep, policySteps, toExpectedMaterials } from './steps.ts';
 import type { CheaperPrism, CostWarning, ExpectedMaterials, PlanPolicy, PrismShortfall, RiskyRoute, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
@@ -62,18 +61,10 @@ export interface SolveOptions {
   cap?: number;
   /** Re-solve with the alternative possibility assumptions (default true). */
   checkDependence?: boolean;
-  /**
-   * The origin of the plan this solve continues (`PlanPolicy.origin`): the
-   * context is built from it and the item is mapped into it, so the result
-   * agrees with the followed plan. When the item does not
-   * map into the origin's context, the item itself is the origin. Only the
-   * solve confirming a followed step passes it.
-   */
-  planOrigin?: ItemState;
 }
 
 /** The options the solver core reads. */
-interface CoreOptions extends Pick<SolveOptions, 'cap' | 'planOrigin'> {
+interface CoreOptions extends Pick<SolveOptions, 'cap'> {
   /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and next steps. */
   costWarning?: boolean;
 }
@@ -104,7 +95,6 @@ function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveRea
     policy: null,
     materials: null,
     successChance: verdict === 'done' ? 1 : 0,
-    readyRowWarnings: [],
     prismShortfalls: [],
     prismsToFarm: [],
     farmOptions: [],
@@ -184,8 +174,6 @@ interface Core {
   actx: AbstractContext;
   state: ItemState;
   inventory: PrismInventory;
-  /** The item `actx` was built on: the item itself, or the plan origin it maps into. */
-  origin: ItemState;
 }
 
 /**
@@ -211,7 +199,7 @@ function planPolicy(g: ExploredGraph, policy: readonly number[], origin: ItemSta
 function safeResult(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readonly string[]): SolveResult {
   return core.time('safeResult', () => {
     const { policy } = plan.ssp;
-    return buildSafeResult(core.actx, core.state, core.inventory, g, policy, planPolicy(g, policy, core.origin, prisms));
+    return buildSafeResult(core.actx, core.state, core.inventory, g, policy, planPolicy(g, policy, core.state, prisms));
   });
 }
 
@@ -245,7 +233,6 @@ export function buildSafeResult(
     policy: table,
     materials,
     successChance: 1,
-    readyRowWarnings: readyRowWarnings(all),
     prismShortfalls: prismShortfalls(inventory, materials),
   };
 }
@@ -326,29 +313,9 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
     policySteps: all,
     materials: route.materials,
     successChance: route.successChance,
-    readyRowWarnings: readyRowWarnings(all),
     prismShortfalls: prismShortfalls(core.inventory, route.materials),
     routes: ranked.map((r) => r.route),
   };
-}
-
-/**
- * The context built on a plan origin and the item mapped into it; null when
- * the item does not map (the item type differs).
- */
-function mapIntoOrigin(
-  rules: RulesContext,
-  origin: ItemState,
-  state: ItemState,
-  target: Target,
-  prisms: readonly string[],
-): { actx: AbstractContext; start: AbstractState; origin: ItemState } | null {
-  try {
-    const actx = buildContext(rules, origin, target, prisms);
-    return { actx, start: toAbstract(actx, state), origin };
-  } catch {
-    return null;
-  }
 }
 
 function solveCore(
@@ -370,14 +337,13 @@ function solveCore(
   const all = index.prisms.map((p) => p.id);
   const available = all.filter((p) => isPrismAvailable(inventory, p));
   const missing = all.filter((p) => !isPrismAvailable(inventory, p));
-  const fromOrigin = options.planOrigin === undefined ? null : mapIntoOrigin(rules, options.planOrigin, state, target, all);
-  const actx = fromOrigin?.actx ?? buildContext(rules, state, target, all);
-  const start = fromOrigin?.start ?? toAbstract(actx, state);
+  const actx = buildContext(rules, state, target, all);
+  const start = toAbstract(actx, state);
   const usable = (prisms: readonly string[]) => {
     const set = new Set(prisms);
     return (a: { prism: string | null }) => a.prism === null || set.has(a.prism);
   };
-  const core: Core = { time, actx, state, inventory, origin: fromOrigin?.origin ?? state };
+  const core: Core = { time, actx, state, inventory };
 
   // Every graph comes from one explorer, so each extends the states and
   // actions the earlier ones built. `planSafe` only uses safe actions, so it

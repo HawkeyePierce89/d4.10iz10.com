@@ -74,17 +74,6 @@ export function NextAction({ view }: { view: ResultView }) {
         </>
       )}
 
-      {view.laterReadyWarnings.length > 0 && (
-        <details className="later-ready">
-          <summary>{STRINGS.next.laterReadyHeading}</summary>
-          <ul>
-            {view.laterReadyWarnings.map((t, i) => (
-              <li key={i}>{t}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-
       {view.route.length > 0 && (
         <details className="route">
           <summary>{STRINGS.next.routeHeading}</summary>

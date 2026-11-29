@@ -20,6 +20,7 @@ import {
   followShown,
   initialFlow,
   inputsKey,
+  inputsOf,
   outcomeEvent,
   planFlowReducer,
   type FlowSolveRequest,
@@ -116,7 +117,7 @@ describe('the AC1 walk: following, then confirming, as the page runs it', () => 
             const request = flow.solveRequest;
             if (f === null) {
               expect(flowStatus(flow, planner)).toEqual({ kind: 'solving' });
-              expect(request?.options.planOrigin).toBeUndefined();
+              expect(request?.options).toEqual({ checkDependence: false });
               flow = solvedFlow(flow);
               expect(flow.changed).toBe(false);
               continue;
@@ -128,8 +129,9 @@ describe('the AC1 walk: following, then confirming, as the page runs it', () => 
             expect(before.confirming).toBe(true);
             expect(before.dependencePending).toBe(true);
             expect(f.next?.analysis.safe).toBe(true);
-            expect(request?.options.planOrigin).toEqual(f.policy?.origin);
-            expect(request?.options.checkDependence).toBe(false);
+            // The confirming solve is a plain solve of the new item.
+            expect(request?.options).toEqual({ checkDependence: false });
+            expect(request?.inputs.item).toEqual(after.item);
             // The confirming solve replaces it.
             const confirm = run(request);
             flow = planFlowReducer(flow, { type: 'solved', ticket: flow.ticket, result: confirm });
@@ -154,6 +156,60 @@ describe('the AC1 walk: following, then confirming, as the page runs it', () => 
       );
       expect(followedTotal).toBeGreaterThanOrEqual(SEEDS.length);
       expect(changedTotal).toBe(0);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+/** Rows of the item whose affix is in the target. */
+function keptCount(state: ItemState, t: PlannerState['target']): number {
+  return state.rows.filter((r) => t.affixes.includes(r.affix)).length;
+}
+
+describe('an outcome that adds a target affix (a new kept row)', () => {
+  it(
+    'shows a followed result at once with a background confirmation, not a full solve',
+    () => {
+      let checked = 0;
+      for (const c of WALK_CASES) {
+        for (const seed of SEEDS) {
+          const rng = makeRng(seed);
+          let planner = plannerOf(c);
+          let flow = firstFlow(c);
+          for (let step = 0; step < MAX_STEPS; step++) {
+            const shown = readyOf(flow, planner).result;
+            const next = shown.next;
+            if (next === null) break;
+            for (const view of outcomeViews(planner.item, planner.target, next.analysis)) {
+              const after = reducer(planner, applyOutcome(view, next));
+              if (isGoalMet(after.item, after.target) || keptCount(after.item, after.target) <= keptCount(planner.item, planner.target)) continue;
+              const event = outcomeEvent(flow, planner, after, gameIndex);
+              if (event.type !== 'outcomeReported') throw new Error('not an outcome event');
+              expect(event.followed).not.toBeNull();
+              expect(event.followed?.next?.analysis.keptHits).toEqual([]);
+              const reported = planFlowReducer(flow, event);
+              const status = readyOf(reported, after);
+              expect(status.result).toBe(event.followed);
+              expect(status.confirming).toBe(true);
+              expect(reported.shown?.source).toBe('followed');
+              // The confirmation runs in the background: one plain solve without the dependence check.
+              expect(reported.solveRequest?.options).toEqual({ checkDependence: false });
+              const confirmed = solvedFlow(reported);
+              expect(readyOf(confirmed, after).changed).toBe(false);
+              checked++;
+            }
+            const o = drawOutcome(shown, rng);
+            if (o === null) break;
+            const view = outcomeViews(planner.item, planner.target, next.analysis).find((v) => JSON.stringify(v.item) === JSON.stringify(o.state));
+            if (view === undefined) throw new Error('the drawn outcome has no view');
+            const after = reducer(planner, applyOutcome(view, next));
+            if (isGoalMet(after.item, after.target)) break;
+            flow = solvedFlow(planFlowReducer(flow, outcomeEvent(flow, planner, after, gameIndex)));
+            planner = after;
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(0);
     },
     TIMEOUT_MS,
   );
@@ -187,16 +243,15 @@ describe('the plan flow', () => {
     expect(flowStatus(firstFlow(c), copy).kind).toBe('ready');
   });
 
-  it('shows nothing after an edit until the solve answers, and never passes a plan origin', () => {
+  it('shows nothing after an edit until the solve answers', () => {
     const { flow } = followedFlow();
     const edited = planFlowReducer(flow, { type: 'edited', inputs: { ...planner, target: target('Movement Speed', 'Armor') } });
-    expect(edited.origin).toBeNull();
     expect(edited.shown).toBeNull();
     expect(edited.solveRequest?.options).toEqual({ checkDependence: false });
     expect(flowStatus(edited, edited.inputs)).toEqual({ kind: 'solving' });
     // An outcome off the plan is handled like an edit.
     const off = planFlowReducer(flow, { type: 'outcomeReported', inputs: planner, followed: null });
-    expect(off.origin).toBeNull();
+    expect(off.shown).toBeNull();
     expect(off.solveRequest?.options).toEqual({ checkDependence: false });
     expect(flowStatus(off, planner)).toEqual({ kind: 'solving' });
   });
@@ -210,14 +265,15 @@ describe('the plan flow', () => {
     expect(followShown(initialFlow(planner), planner, after)).toBeNull();
   });
 
-  it('carries the plan origin into the confirming solve and the dependence check', () => {
-    const { flow, followed } = followedFlow();
-    expect(flow.origin).toEqual(c.state);
-    expect(flow.solveRequest?.options).toEqual({ checkDependence: false, planOrigin: followed.policy?.origin });
+  it('confirms a followed step with a plain solve of the new item, then a plain dependence check', () => {
+    const { flow, after } = followedFlow();
+    expect(flow.solveRequest?.options).toEqual({ checkDependence: false });
+    expect(flow.solveRequest?.inputs).toEqual(inputsOf(after));
     expect(flow.dependenceRequest).toBeNull();
     const confirmed = solvedFlow(flow);
-    expect(confirmed.origin).toEqual(c.state);
-    expect(confirmed.dependenceRequest?.options).toEqual({ planOrigin: c.state });
+    expect(confirmed.shown?.result).toEqual(solve(after.item, after.target, A, after.inventory, { checkDependence: false }));
+    expect(confirmed.shown?.result.policy?.origin).toEqual(after.item);
+    expect(confirmed.dependenceRequest?.inputs).toEqual(inputsOf(after));
     expect(confirmed.dependenceRequest?.main).toEqual({ verdict: confirmed.shown?.result.verdict, next: confirmed.shown?.result.next?.action ?? null });
   });
 
@@ -308,7 +364,7 @@ describe('the plan flow', () => {
       if (event.followed !== null) {
         followedOutcomes++;
         expect(readyOf(reported, after).confirming).toBe(true);
-        expect(reported.origin).toEqual(c.state);
+        expect(reported.shown?.source).toBe('followed');
       }
     }
     expect(followedOutcomes).toBeGreaterThan(0);
@@ -348,8 +404,8 @@ describe('the deferred dependence check', () => {
     expect(before).not.toContain(BADGE_TEXT.dependsOn.label);
     expect(before).not.toContain(STRINGS.verdict.dependsHeading);
 
-    const { inputs: i, main, options } = request;
-    const value = runRequest({ id: 2, kind: 'dependence', state: i.item, target: i.target, assumptions: i.assumptions, inventory: i.inventory, main, options });
+    const { inputs: i, main } = request;
+    const value = runRequest({ id: 2, kind: 'dependence', state: i.item, target: i.target, assumptions: i.assumptions, inventory: i.inventory, main, options: {} });
     if (value.kind !== 'dependence') throw new Error('not a dependence answer');
     expect(value.dependsOn).toEqual(solve(family.item, family.target, A, family.inventory).dependsOn);
     const checked = planFlowReducer(flow, { type: 'dependenceChecked', ticket: flow.ticket, dependsOn: value.dependsOn });

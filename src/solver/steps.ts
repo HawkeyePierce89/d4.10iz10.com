@@ -15,7 +15,7 @@ import {
 } from './abstract.ts';
 import type { ExploredGraph } from './explore.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL, type Materials } from './mdp.ts';
-import type { ExpectedMaterials, NextStep, ReadyRowWarning, RouteStep, StepAction, StepRow, StepRowHit } from './types.ts';
+import type { ExpectedMaterials, NextStep, RouteStep, StepAction, StepRow, StepRowHit } from './types.ts';
 import { policyReachable } from './winning.ts';
 
 /** Longest route expansion reported; the policy itself covers every state. */
@@ -30,9 +30,7 @@ export function stepRow(actx: AbstractContext, ref: RowRef, concrete: ItemState 
     index: null,
     affix: known ? (token?.label ?? null) : null,
     candidates: token?.members ?? [],
-    ga: null,
-    protected: token?.kept ?? false,
-    ready: false,
+    kept: token?.kept ?? false,
     enchanted: ref.enchanted,
   };
 }
@@ -44,9 +42,7 @@ function concreteStepRow(actx: AbstractContext, state: ItemState, index: number)
     index,
     affix: row.affix,
     candidates: [row.affix],
-    ga: null,
-    protected: classifyRow(row, actx.target).kept,
-    ready: false,
+    kept: classifyRow(row, actx.target).kept,
     enchanted: row.enchanted,
   };
 }
@@ -144,8 +140,7 @@ export function routeStep(g: ExploredGraph, s: number, k: number, next: { state:
     legendary: next !== null ? next.state.rarity === 'legendary' : abstract.legendary,
     rows,
     action,
-    protectedHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.keptHits) : abstractHits(actx, a.keptHits),
-    readyHits: [],
+    keptHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.keptHits) : abstractHits(actx, a.keptHits),
     failChance,
     repeatChance,
     expectedOperations: a.expectedOperations,
@@ -209,11 +204,6 @@ function policyChoices(g: ExploredGraph, policy: readonly number[], first?: numb
  */
 export function policySteps(g: ExploredGraph, policy: readonly number[], next: { state: ItemState; step: NextStep }, first?: number): RouteStep[] {
   return policyChoices(g, policy, first).map(({ s, k }) => routeStep(g, s, k, s === g.start ? next : null));
-}
-
-/** The steps of `policySteps` whose source set holds a ready row; the first policy step is the next step. */
-export function readyRowWarnings(steps: readonly RouteStep[]): ReadyRowWarning[] {
-  return steps.flatMap((step, i) => (step.readyHits.length > 0 ? [{ step, next: i === 0 }] : []));
 }
 
 export function toExpectedMaterials(operations: number, prisms: number, materials: Materials): ExpectedMaterials {

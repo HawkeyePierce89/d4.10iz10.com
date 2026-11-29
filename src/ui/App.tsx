@@ -73,8 +73,8 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   useEffect(() => {
     if (dependenceRequest === null) return;
     const controller = new AbortController();
-    const { ticket, inputs: i, main, options } = dependenceRequest;
-    client.dependence(i.item, i.target, i.assumptions, i.inventory, main, options, controller.signal).then(
+    const { ticket, inputs: i, main } = dependenceRequest;
+    client.dependence(i.item, i.target, i.assumptions, i.inventory, main, {}, controller.signal).then(
       (dependsOn) => {
         if (!controller.signal.aborted) send({ type: 'dependenceChecked', ticket, dependsOn });
       },

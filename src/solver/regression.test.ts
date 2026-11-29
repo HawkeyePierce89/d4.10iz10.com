@@ -56,7 +56,7 @@ function cubeOf(step: RouteStep): { operation: OperationId; prism: string | null
 
 /** Every kept row a step can change. */
 function hitAffixes(step: RouteStep): string[] {
-  return step.protectedHits.flatMap((h) => h.row.candidates);
+  return step.keptHits.flatMap((h) => h.row.candidates);
 }
 
 describe('regression 1: magic boots, Movement Speed (kept) and Life Regeneration', () => {
@@ -85,7 +85,7 @@ describe('regression 1: magic boots, Movement Speed (kept) and Life Regeneration
     expect(r.policySteps.length).toBeGreaterThan(1);
     for (const step of r.policySteps) {
       expect(cubeOf(step)?.prism ?? null).not.toBe(PRISM.pragmatic);
-      expect(step.protectedHits).toEqual([]);
+      expect(step.keptHits).toEqual([]);
     }
   });
 });
@@ -114,7 +114,7 @@ describe('regression 2: rare two-handed axe with three kept rows, plus Strength'
       expect(step.action.kind).toBe('occultist');
       if (step.action.kind !== 'occultist') continue;
       // The new row: not kept and not yet enchanted, turned into Strength.
-      expect(step.action.row.protected).toBe(false);
+      expect(step.action.row.kept).toBe(false);
       expect(step.action.row.enchanted).toBe(false);
       expect(step.action.into).not.toBe('keep');
       if (step.action.into !== 'keep') expect(step.action.into.affix).toBe('Strength');
@@ -125,7 +125,7 @@ describe('regression 2: rare two-handed axe with three kept rows, plus Strength'
     it(`never recommends a reroll or a removal (${c.name})`, () => {
       for (const step of run(c).policySteps) {
         expect(['focusedReroll', 'chaoticReroll', 'removeAffix']).not.toContain(cubeOf(step)?.operation);
-        expect(step.protectedHits).toEqual([]);
+        expect(step.keptHits).toEqual([]);
       }
     });
   }
@@ -181,7 +181,7 @@ describe('regression 4: legendary pants', () => {
     expect(r.successChance).toBeLessThan(1);
     expect(r.routes.length).toBeGreaterThan(0);
     // The risk is a kept row being changed somewhere on the policy.
-    expect(r.policySteps.some((step) => step.failChance > 0 && step.protectedHits.length > 0)).toBe(true);
+    expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
   });
 
   it('never proposes Remove Affix or Add Affix', () => {
@@ -255,7 +255,7 @@ describe('regression 5: rare ring', () => {
     expect(classifyRows(c.state, c.target).every((k) => !k.kept)).toBe(true);
     // The first step is safe; the loss comes from a later step that can hit a target affix obtained earlier.
     expect(r.next?.analysis.keptHits).toEqual([]);
-    expect(r.policySteps.some((step) => step.failChance > 0 && step.protectedHits.length > 0)).toBe(true);
+    expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
   });
 
   it('does its removals before the fourth affix', () => {
@@ -287,7 +287,7 @@ describe('regression 6: rare boots with three unwanted affixes', () => {
     // Wherever the item has no kept row (the start, every partly stripped
     // item, and an item whose only added row missed), the route strips
     // without a prism.
-    const strip = r.policySteps.filter((s) => s.rows.length > 0 && s.rows.every((row) => !row.protected));
+    const strip = r.policySteps.filter((s) => s.rows.length > 0 && s.rows.every((row) => !row.kept));
     expect(strip.length).toBeGreaterThanOrEqual(3);
     for (const step of strip) expect(cubeOf(step)).toEqual({ operation: 'removeAffix', prism: null });
   });

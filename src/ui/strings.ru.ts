@@ -124,7 +124,6 @@ export const STRINGS = {
     safe: 'Безопасно: шаг не может изменить ни одну нужную строку.',
     safeKeep: 'Безопасно: сохранение у Оккультиста строку не меняет.',
     unsafe: 'Небезопасно: шаг может изменить нужную строку.',
-    laterReadyHeading: 'Дальше маршрут может задеть готовые строки',
     materialsHeading: 'Ожидаемый расход на весь маршрут',
     operations: 'Операций всего',
     cubeCrafts: 'Крафтов в кубе',
@@ -138,8 +137,7 @@ export const STRINGS = {
     indexed: (n: number, affix: string) => `строка ${n} «${affix}»`,
     known: (affix: string) => `«${affix}»`,
     anyOf: (names: string, total: number) => `одно из свойств: ${names}${total > 3 ? '…' : ''} (всего ${total})`,
-    protected: 'нужная',
-    ready: 'готова',
+    kept: 'нужная',
     enchanted: 'зачарована',
   },
 
