@@ -254,10 +254,10 @@ Decisions taken while planning:
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] Run `npm test`, `npm run typecheck` and `npm run build`. All must pass, and the built site must pass the offline check.
-- [ ] Run `npm run test:coverage`: at least 80 % on `src/rules`, `src/solver` and `scripts/data`.
-- [ ] `grep` that `src/` and the docs hold no `ga:`, `manualProtect`, `readyHits`, `readyRowWarnings`, `planOrigin` or `protectedHits` outside the Notes.
-- [ ] Confirm that the Notes list every result that differs from the previous model, and every performance figure outside its target, if any.
+- [x] Run `npm test`, `npm run typecheck` and `npm run build`. All must pass, and the built site must pass the offline check. (38 files, 992 tests pass in about 6 minutes; typecheck clean; `check:dist` reports dist/ offline-safe.)
+- [x] Run `npm run test:coverage`: at least 80 % on `src/rules`, `src/solver` and `scripts/data`. (Statements, branches, functions, lines: `src/rules` 98.0/93.9/100/100, `src/solver` 96.4/86.5/97.1/98.2, `scripts/data` 96.5/93.4/95.8/96.8.)
+- [x] `grep` that `src/` and the docs hold no `ga:`, `manualProtect`, `readyHits`, `readyRowWarnings`, `planOrigin` or `protectedHits` outside the Notes. (In `src/` only negative tests remain: `session.test.ts` checks that a format-1 envelope with `ga`/`manualProtect` is discarded and not saved again, and `components.test.ts` asserts the markup has no such control. The docs hold two: `planOrigin` in `README.md` (the confirmation paragraph) and `CLAUDE.md` (the worker-boundary notes); Task 8 rewrites both. The completed plans in `docs/plans/completed/` are history and are left as they are.)
+- [x] Confirm that the Notes list every result that differs from the previous model, and every performance figure outside its target, if any. (The result differences are in the Task 3 Notes. The perf test passes with assertions on, so the only misses are the two entries of `KNOWN_OVER_TARGET`, case 5's ring and the empty-amulet probe, both in the Task 4 Notes.)
 
 ### Task 8: Update documentation
 
