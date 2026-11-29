@@ -1,7 +1,8 @@
 // The performance test: the main result of every regression case and probe
 // (the dependence check off), timed in Node and held to the plan's targets,
 // and `followPlan`, which runs on the page's main thread, along seeded walks
-// of every case and probe with a followable verdict.
+// of every case and probe with a followable verdict. The deferred
+// dependence check is timed for every case and probe and logged only.
 // Timings vary by machine and load, so a figure fails only when it exceeds
 // its target by more than PERF_MARGIN, and each figure is the best of
 // RUNS solves. Under PERF=off (set by `test:coverage`, whose v8
@@ -14,7 +15,7 @@ import { isGoalMet } from '../rules/target.ts';
 import { makeRng } from '../test/prng.ts';
 import { followPlan, type FollowedPlan } from './follow.ts';
 import { ALL_CASES, ALL_PROBES, type RegressionCase } from './regressionCases.ts';
-import { profileSolve, solve, SOLVE_PHASES, type PhaseTimes } from './solve.ts';
+import { checkDependence, profileSolve, SOLVE_PHASES, type PhaseTimes } from './solve.ts';
 import { drawOutcome } from './testFollow.ts';
 import type { SolveResult } from './types.ts';
 
@@ -114,16 +115,18 @@ describe('solve performance', () => {
   }, 600_000);
 });
 
-describe('solve time with the dependence check', () => {
-  it('is logged for every regression case', () => {
+describe('time of the deferred dependence check', () => {
+  it('is logged for every regression case and probe', () => {
     const rows: string[] = [];
-    for (const c of ALL_CASES) {
+    for (const c of [...ALL_CASES, ...ALL_PROBES]) {
+      const result = mainResult(c);
+      const main = { verdict: result.verdict, next: result.next?.action ?? null };
       const t0 = performance.now();
-      const result = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
+      const dependsOn = checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, main);
       const ms = performance.now() - t0;
-      rows.push(`${c.name.padEnd(44)} ${result.verdict.padEnd(16)} ${ms.toFixed(0).padStart(6)} ms`);
+      rows.push(`${c.name.padEnd(44)} ${result.verdict.padEnd(16)} ${ms.toFixed(0).padStart(6)} ms  depends on: ${dependsOn.join(', ') || 'nothing'}`);
     }
-    console.log(['solve time per regression case (dependence check included):', ...rows].join('\n'));
+    console.log(['dependence check time per case and probe (the separate request the page sends after the main result):', ...rows].join('\n'));
   }, 600_000);
 });
 

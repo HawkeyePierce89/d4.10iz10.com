@@ -404,11 +404,33 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 
 ### Task 11: Verify acceptance criteria
 
-- [ ] Run `npm test`: the exactness corpus, the AC1 walk with its zero disagreement rate, the dependence check equality, the prism count, Occultist (including the "not offered" fallback), warning and local-path checks all pass.
-- [ ] Run `npm run typecheck`.
-- [ ] Run `npm run build`: `check-dist` passes and the built site still has no runtime network requests.
-- [ ] Run `npm run test:coverage`: 80%+ on `src/rules`, `src/solver` and `scripts/data`.
-- [ ] Run the performance test without `PERF=off` and capture the Node figures per regression case and probe: main result, dependence check, and the maximum `followPlan` time per call.
+- [x] Run `npm test`: the exactness corpus, the AC1 walk with its zero disagreement rate, the dependence check equality, the prism count, Occultist (including the "not offered" fallback), warning and local-path checks all pass.
+  - 34 files, 935 tests pass, the performance test included.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm run build`: `check-dist` passes and the built site still has no runtime network requests.
+  - Worker chunk 72.04 kB, main chunk 340.10 kB (101 kB gzip). `check-dist` reports the site offline-safe with the build-settings check (worker minified, ES2020, one copy of the data).
+- [x] Run `npm run test:coverage`: 80%+ on `src/rules`, `src/solver` and `scripts/data`.
+  - Statements, branches, functions, lines: `scripts/data` 96.47 / 93.38 / 95.83 / 96.75; `src/rules` 98.13 / 93.88 / 100 / 100; `src/solver` 96.39 / 85.85 / 97.38 / 98.23.
+- [x] Run the performance test without `PERF=off` and capture the Node figures per regression case and probe: main result, dependence check, and the maximum `followPlan` time per call.
+  - `perf.test.ts` now times the deferred dependence check on its own (`checkDependence` on the main result, the request the page sends after it) for every case and probe, instead of the full solve with the check included for the cases only. It is logged only. To see the figures: `npx vitest run src/solver/perf.test.ts --silent=false --reporter=verbose`.
+  - Figures (Node, load average about 33 on 12 cores; main result best of 3 with the check off; dependence check one run; `followPlan` best of 3 per call, maximum along 5 seeded walks; v1 total with the check off in brackets):
+
+    | Case | Verdict | Main result | Dependence check | `followPlan` max (calls) |
+    |---|---|---|---|---|
+    | 1 magic boots | safe | 46 ms (162) | 132 ms | 0.1 ms (46) |
+    | 2 rare axe, Adept's at hand | safe | 0 ms | 1 ms | 0 calls (one step) |
+    | 2 rare axe, no Adept's | safe | 0 ms | 1 ms | 0 calls (one step) |
+    | 2 rare axe, a row enchanted, no Adept's | safeNeedsPrisms | 1 ms | 1 ms | 0 calls (one step) |
+    | 3 rare amulet | impossible | 0 ms | 0 ms | not followed |
+    | 4 legendary pants | safe | 148 ms (390) | 406 ms, depends on chaoticDestination | 0.6 ms (84) |
+    | 5 rare ring | safe | 808 ms (1862) | 1918 ms | 0.3 ms (77) |
+    | 6 rare boots, three unwanted affixes | safe | 261 ms (677) | 618 ms | 0.1 ms (75) |
+    | 7 two skill ranks | impossible | 0 ms | 544 ms, depends on families | not followed |
+    | probe: 5 rare ring, no prisms | safe | 2956 ms (7488) | 6978 ms | 32.9 ms (147) |
+    | probe: 4 legendary pants, no prisms | safe | 2031 ms (3484) | 4176 ms | 2.0 ms (150) |
+    | probe: empty amulet, four-affix target | safe | 2320 ms (5148) | 5118 ms | 0.6 ms (60) |
+
+  - Every target is met: cases at most 1 s, probes at most 4 s, every `followPlan` call under 50 ms. The worst one is 32.9 ms, on the ring probe with no prisms. The dependence check takes about 2 to 2.5 times the main result, because it solves once per two-valued possibility assumption. The page now runs it after the main result is shown.
 
 ### Task 12: Update documentation
 
