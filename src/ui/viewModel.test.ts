@@ -15,7 +15,6 @@ import { recipe, syntheticIndex, THING } from '../solver/testData.ts';
 import type { CheaperPrism, NextStep, SolveResult } from '../solver/types.ts';
 import { App } from './App.tsx';
 import { NextAction } from './components/NextAction.tsx';
-import { OutcomePicker } from './components/OutcomePicker.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { RiskyRoutes } from './components/RiskyRoutes.tsx';
 import { Settings } from './components/Settings.tsx';
@@ -258,13 +257,13 @@ describe('next action', () => {
     ]);
     for (const m of v.materials ?? []) expect(m.value).toContain(EST);
 
-    const html = renderToStaticMarkup(createElement(NextAction, { view: v }));
+    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop }));
     expect(html).toContain(STRINGS.next.heading);
     expect(html).toContain(STRINGS.next.touchesNone);
     expect(html).toContain(STRINGS.next.outcomesHeading);
     expect(html).toContain(STRINGS.next.materialsHeading);
     expect(html).toContain(STRINGS.next.safe);
-    expect(renderToStaticMarkup(createElement(NextAction, { view: view('done') }))).toBe('');
+    expect(renderToStaticMarkup(createElement(NextAction, { view: view('done'), onOutcome: noop }))).toBe('');
   });
 
   it('lists the rows a Cube step can touch, each with its chance', () => {
@@ -272,8 +271,8 @@ describe('next action', () => {
     const next = view('risky').next;
     expect(next?.kind).toBe('cube');
     expect(next?.touches).toHaveLength(r.next?.analysis.sourceRows.length ?? -1);
-    for (const t of next?.touches ?? []) expect(t).toContain(EST);
-    expect(renderToStaticMarkup(createElement(NextAction, { view: view('risky') }))).toContain(STRINGS.next.touchesHeading);
+    for (const t of next?.touches ?? []) expect(t.text).toContain(EST);
+    expect(renderToStaticMarkup(createElement(NextAction, { view: view('risky'), onOutcome: noop }))).toContain(STRINGS.next.touchesHeading);
   });
 
   it('gives touched rows the same chance as the kept-row hits, under either source-row assumption', () => {
@@ -286,7 +285,8 @@ describe('next action', () => {
       const analysis = analyzeAction(ctxWith({ sourceRowProbability }), state, t, { ...action, recipe: removal.id });
       if (analysis === null) throw new Error('Remove Affix not legal');
       const v = actionView(gameIndex, state, t, { action: analysis.action, analysis });
-      expect(v.touches).toEqual([0, 1, 2].map((i) => `${itemRowText(state, t, i)}: ${formatChance(chance)}`));
+      expect(v.touches.map((x) => x.text)).toEqual([0, 1, 2].map((i) => `${itemRowText(state, t, i)}: ${formatChance(chance)}`));
+      expect(v.touches.map((x) => x.kept)).toEqual([true, true, false]);
       // Strength and Life On Hit are kept; both can be hit, with the chance the touches carry.
       expect(v.safety.slice(1)).toEqual([0, 1].map((i) => `${itemRowText(state, t, i)}: ${formatChance(chance)}`));
     }
@@ -583,13 +583,15 @@ describe('outcome reporting', () => {
     expect(v.expectedEnchants).toBe(formatEstimate(r.steps[0]?.expectedOperations ?? 0));
   });
 
-  it('renders the outcomes grouped by row, with chances', () => {
-    const outcomes = view('farm').next?.outcomes ?? [];
-    const html = renderToStaticMarkup(createElement(OutcomePicker, { outcomes, onApply: noop }));
-    expect(html).toContain(STRINGS.outcomePicker.heading);
-    expect(html).toContain(STRINGS.outcomePicker.apply);
-    expect(html).toContain('<optgroup');
+  it('renders the outcomes as buttons grouped by row, with chances', () => {
+    const v = view('farm');
+    const outcomes = v.next?.outcomes ?? [];
+    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop }));
+    expect(html).toContain(STRINGS.next.outcomesHeading);
+    expect(html.match(/class="outcome"/g)).toHaveLength(outcomes.length);
+    expect(html.match(/class="outcome-group"/g)).toHaveLength(v.next?.outcomeGroups.length ?? -1);
     expect(html).toContain(outcomes[0]?.text.replace(/'/g, '&#x27;') ?? '?');
+    expect(html).toContain(outcomes[0]?.chance ?? '?');
   });
 });
 
@@ -678,7 +680,7 @@ describe('settings', () => {
     const html = renderToStaticMarkup(
       createElement(Settings, { index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS, inventory: initialState(gameIndex).inventory, dispatch: noop }),
     );
-    expect(html).toContain(STRINGS.settings.heading);
+    expect(html).toContain(STRINGS.settings.prismsHeading);
     for (const id of ASSUMPTION_IDS) expect(html).toContain(ASSUMPTION_TEXT[id].label);
     expect((html.match(/type="radio"/g) ?? []).length).toBe(ASSUMPTION_IDS.reduce((n, id) => n + ASSUMPTIONS[id].choices.length, 0));
     expect((html.match(/type="number"/g) ?? []).length).toBe(gameIndex.prisms.length);
@@ -698,10 +700,10 @@ describe('plan panel, errors and footer', () => {
     const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
     expect(ready).toContain(STRINGS.next.heading);
-    expect(ready).toContain(STRINGS.outcomePicker.heading);
+    expect(ready).toContain(STRINGS.next.outcomesHeading);
     const done = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: plannerState('done'), status: { kind: 'ready', result: result('done'), ...flags }, onOutcome: noop }));
     expect(done).toContain(BADGE_TEXT.done.label);
-    expect(done).not.toContain(STRINGS.outcomePicker.heading);
+    expect(done).not.toContain(STRINGS.next.outcomesHeading);
   });
 
   it('describes solver errors', () => {
@@ -718,7 +720,7 @@ describe('plan panel, errors and footer', () => {
     expect(html).toContain(f.build);
     expect(html).toContain(f.commit);
     expect(html).toContain(STRINGS.verdict.noTarget);
-    expect(html).toContain(STRINGS.settings.heading);
+    expect(html).toContain(STRINGS.advanced.heading);
   });
 
   it('shows the planning status for a saved session with a target', () => {

@@ -1,12 +1,46 @@
-import type { ResultView } from '../viewModel.ts';
+import type { ActionView, ReportOutcomeAction, ResultView } from '../viewModel.ts';
 import { STRINGS } from '../strings.ru.ts';
+import { KeptMark } from './KeptMark.tsx';
 
-/** The recommended next action, with its rows, outcomes, safety, warnings and the route's materials. */
-export function NextAction({ view }: { view: ResultView }) {
+export interface OutcomeButtonsProps {
+  next: ActionView;
+  /** One click on an outcome's button reports it. */
+  onOutcome: (action: ReportOutcomeAction) => void;
+}
+
+/** What happened in game: one button per outcome, grouped by the row it changes, each with its estimated chance. */
+export function OutcomeButtons({ next, onOutcome }: OutcomeButtonsProps) {
+  return (
+    <div className="outcomes" role="group" aria-labelledby="outcomes-heading">
+      <h3 id="outcomes-heading">{STRINGS.next.outcomesHeading}</h3>
+      <p className="hint">{STRINGS.next.outcomesHint}</p>
+      {next.outcomeGroups.map((g) => (
+        <div key={g.key} className="outcome-group" role="group" aria-label={g.label}>
+          <p className="outcome-group-label">{g.label}</p>
+          <div className="outcome-buttons">
+            {g.outcomes.map((o) => (
+              <button key={o.key} type="button" className="outcome" onClick={() => onOutcome(o.action)}>
+                <span className="outcome-text">{o.text}</span> <span className="outcome-chance">{o.chance}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export interface NextActionProps {
+  view: ResultView;
+  onOutcome: (action: ReportOutcomeAction) => void;
+}
+
+/** The next step as the primary card: what to do, the rows it can change, its safety and the outcome buttons. */
+export function NextAction({ view, onOutcome }: NextActionProps) {
   const next = view.next;
   if (next === null) return null;
   return (
-    <section className="next-action" aria-labelledby="next-heading">
+    <section className="next-action card" aria-labelledby="next-heading">
       <h2 id="next-heading">{STRINGS.next.heading}</h2>
       {view.confirming !== null && (
         <p className="plan-confirming" role="status" aria-busy="true">
@@ -26,9 +60,12 @@ export function NextAction({ view }: { view: ResultView }) {
       {next.touches.length === 0 ? (
         <p>{STRINGS.next.touchesNone}</p>
       ) : (
-        <ul>
+        <ul className="touches">
           {next.touches.map((t, i) => (
-            <li key={i}>{t}</li>
+            <li key={i} className={t.kept ? 'kept' : undefined}>
+              {t.kept && <KeptMark />}
+              {t.text}
+            </li>
           ))}
         </ul>
       )}
@@ -47,22 +84,11 @@ export function NextAction({ view }: { view: ResultView }) {
         )}
       </div>
 
-      <details className="outcomes">
-        <summary>
-          {STRINGS.next.outcomesHeading} ({next.outcomes.length})
-        </summary>
-        <ul>
-          {next.outcomes.map((o) => (
-            <li key={o.key}>
-              {o.text}: {o.chance}
-            </li>
-          ))}
-        </ul>
-      </details>
+      <OutcomeButtons next={next} onOutcome={onOutcome} />
 
       {view.materials !== null && (
-        <>
-          <h3>{STRINGS.next.materialsHeading}</h3>
+        <details className="materials-details">
+          <summary>{STRINGS.next.materialsHeading}</summary>
           <dl className="materials">
             {view.materials.map((m) => (
               <div key={m.label}>
@@ -71,7 +97,7 @@ export function NextAction({ view }: { view: ResultView }) {
               </div>
             ))}
           </dl>
-        </>
+        </details>
       )}
 
       {view.route.length > 0 && (

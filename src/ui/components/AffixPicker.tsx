@@ -3,21 +3,19 @@ import { searchAffixes } from '../affixOptions.ts';
 import { STRINGS } from '../strings.ru.ts';
 
 export interface AffixPickerProps {
-  /** Accessible label of the picker, e.g. "Свойство 1". */
+  /** Accessible label of the picker, e.g. "Добавить свойство". */
   label: string;
   /** The affix names it offers (already filtered to what is legal here). */
   options: readonly string[];
-  /** The current affix, or null for an empty picker. It is always listed. */
-  value: string | null;
-  onChange: (affix: string) => void;
+  /** The player picked an affix to add. */
+  onAdd: (affix: string) => void;
 }
 
-/** A search box over a list of affix names, with the matches in a select. */
-export function AffixPicker({ label, options, value, onChange }: AffixPickerProps) {
+/** Adds an affix: a search box over the legal affix names, with the matches in a select. */
+export function AffixPicker({ label, options, onAdd }: AffixPickerProps) {
   const id = useId();
   const [query, setQuery] = useState('');
   const matches = searchAffixes(options, query);
-  const listed = value !== null && !matches.includes(value) ? [value, ...matches] : matches;
 
   return (
     <div className="affix-picker">
@@ -36,16 +34,16 @@ export function AffixPicker({ label, options, value, onChange }: AffixPickerProp
       </label>
       <select
         id={`${id}-select`}
-        value={value ?? ''}
+        value=""
         onChange={(e) => {
           if (e.target.value !== '') {
-            onChange(e.target.value);
+            onAdd(e.target.value);
             setQuery('');
           }
         }}
       >
-        <option value="">{matches.length === 0 ? STRINGS.picker.noMatches : STRINGS.picker.choose}</option>
-        {listed.map((name) => (
+        <option value="">{matches.length === 0 ? STRINGS.picker.noMatches : `${label}…`}</option>
+        {matches.map((name) => (
           <option key={name} value={name}>
             {name}
           </option>

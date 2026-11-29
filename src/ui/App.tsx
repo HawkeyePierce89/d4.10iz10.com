@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useReducer } from 'react';
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { createSolverClient, type SolverClient } from '../solver/client.ts';
-import { ItemEditor } from './components/ItemEditor.tsx';
+import { ItemBasics, ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
-import { Settings } from './components/Settings.tsx';
+import { Advanced } from './components/Settings.tsx';
 import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
 import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer } from './planFlow.ts';
-import { errorMessage, footerView, type ReportOutcomeAction } from './viewModel.ts';
+import { errorMessage, type ReportOutcomeAction } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -93,27 +93,25 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   };
 
   const status = flowStatus(flow, inputs);
-  const footer = footerView(index);
 
   return (
     <main className="app">
       <header className="app-header">
-        <h1>{STRINGS.appTitle}</h1>
-        <p>{STRINGS.appSubtitle}</p>
+        <div>
+          <h1>{STRINGS.appTitle}</h1>
+          <p className="hint">{STRINGS.appSubtitle}</p>
+        </div>
         <button type="button" title={STRINGS.session.resetTitle} onClick={() => dispatch({ type: 'reset' })}>
           {STRINGS.session.reset}
         </button>
       </header>
+      <ItemBasics index={index} item={state.item} dispatch={dispatch} />
       <div className="columns">
         <ItemEditor index={index} item={state.item} target={state.target} dispatch={dispatch} />
         <TargetEditor index={index} item={state.item} target={state.target} dispatch={dispatch} />
       </div>
       <PlanPanel index={index} state={state} status={status} onOutcome={onOutcome} />
-      <Settings index={index} assumptions={state.assumptions} inventory={state.inventory} dispatch={dispatch} />
-      <footer className="app-footer">
-        {STRINGS.footer.data}: {STRINGS.footer.build} {footer.build}, {STRINGS.footer.commit}{' '}
-        <code>{footer.commit}</code> ({footer.repo})
-      </footer>
+      <Advanced index={index} assumptions={state.assumptions} inventory={state.inventory} dispatch={dispatch} />
     </main>
   );
 }

@@ -219,38 +219,38 @@ Decisions taken while planning:
 - Create: `src/ui/styles.test.ts`
 - Tests: `src/ui/components.test.ts`
 
-- [ ] Layout:
+- [x] Layout:
   - header: title and reset;
   - one line with item type and rarity;
   - two columns: the current affixes (left) and the wanted affixes (right);
   - the plan below;
   - then one `<details>` "Advanced", closed by default. It holds the prism counts, the assumptions and the data footer, and its `<summary>` shows the notice when there is one.
-- [ ] Affix rows:
+- [x] Affix rows:
   - one compact row per affix, with the name and a remove button;
   - kept rows get a lock mark, a distinct colour and a visually hidden "kept" label, in both lists;
   - current rows also get one small "enchanted at the Occultist" toggle;
   - adding uses `AffixPicker` (search box and list of legal affixes) for adding only.
-- [ ] Plan panel:
+- [x] Plan panel:
   - one verdict line;
   - the next step as the primary card: recipe, prism, the rows it can change (kept ones marked), and the outcome buttons (one `<button>` per outcome, grouped, with the estimated chance; one click reports it);
   - expected cost, the full route and risky alternatives in collapsed `<details>` or quieter text;
   - keep the dependence-pending badge, the shortfalls, the cost warning and farming;
   - every chance and count stays labelled as an estimate.
-- [ ] CSS:
+- [x] CSS:
   - custom-property spacing and type scales;
   - light and dark colour tokens (`prefers-color-scheme`);
   - `:focus-visible` outlines;
   - a two-column grid on desktop and a single column below about 640 px;
   - no network resources.
-- [ ] `styles.test.ts`: parse the colour tokens of both schemes from `styles.css` and assert WCAG contrast of at least 4.5:1 for text on background, kept text on the kept background, and button text.
-- [ ] Smoke tests (`components.test.ts`, `react-dom/server`, plus an element-tree walk to call `onClick`):
+- [x] `styles.test.ts`: parse the colour tokens of both schemes from `styles.css` and assert WCAG contrast of at least 4.5:1 for text on background, kept text on the kept background, and button text.
+- [x] Smoke tests (`components.test.ts`, `react-dom/server`, plus an element-tree walk to call `onClick`):
   - the kept mark appears in both lists;
   - Advanced renders without `open`, and its summary has no notice by default;
   - with a non-default prism count or assumption, the summary shows the notice;
   - the next step renders one button per outcome and no select or apply button;
   - calling one outcome button's `onClick` reports that outcome exactly once;
   - the markup contains no GA or protection control.
-- [ ] Run `npm run typecheck`, `npm test` and `npm run build`, including the offline `check:dist`. All must pass before Task 7.
+- [x] Run `npm run typecheck`, `npm test` and `npm run build`, including the offline `check:dist`. All must pass before Task 7.
 
 ### Task 7: Verify acceptance criteria
 
@@ -302,6 +302,7 @@ Confirmed in Task 3: the results that differ from the previous model, from a com
 
 - Performance, confirmed in Task 4 (`perf.test.ts` alone, best of 3, margin 1.5): two figures miss their targets, both on the risky path, where `planRisky` dominates. Case 5's ring takes about 4.9 s (target 1 s; `planRisky` about 4.0 s) and the empty-amulet probe about 27.2 s (target 4 s; `planRisky` about 21.7 s). They are listed in `KNOWN_OVER_TARGET` in `perf.test.ts`, logged and not asserted; exactness was not traded for them. Every other entry is within target: case 4 about 0.2 s, case 6 about 0.15 s, case 1 about 0.05 s, the others under 2 ms; the probes "ring, no prisms" about 2.5 s and "pants, no prisms" about 0.06 s. `followPlan` stays far below 50 ms (at most about 0.2 ms per call; only cases 1, 2 and 6 are followable now). The deferred dependence check (logged only) is slow on the risky entries: about 8.5 s for case 5, 5.6 s for the ring probe and 70 s for the empty amulet, since each possibility assumption re-solves the risky path.
 - Exactness fixture, recorded in Task 4 (`fixtures/exactness.json`, solver `kept-row`, from the solver at commit 244c4a8): the 12 regression cases and probes with the dependence check, 200 `general` samples (seeds 20261129 to 20261395; 67 seeds skipped at the state cap or already done) and 100 `kept` samples (seeds 1000000 to 1000099, none skipped). Verdicts: named 4 safe, 1 safe if you farm, 5 risky, 2 impossible; general 125 safe, 26 safe if you farm, 19 risky, 30 impossible; kept 44 safe, 10 safe if you farm, 21 risky, 25 impossible. The comparison is spread over three files (`exactness.test.ts` for the definition, record mode and random samples, `exactness.named.test.ts` for `solve` with the check, `exactness.split.test.ts` for the split worker path) with shared helpers in `testExactness.ts`, so the slow risky entries run in parallel: the empty-amulet probe takes about 95 s per path with the dependence check, and the slowest random samples up to about 45 s. `npm test` takes about 6.5 minutes in all, the perf test included.
+- Task 6, components: the Advanced `<details>` is the `Advanced` component in `Settings.tsx` (it holds `Settings` and the data footer); item type and rarity are `ItemBasics` in `ItemEditor.tsx`; both lists share the compact `AffixRow.tsx`. `ActionView.touches` became `{ text, kept }` so the rows a step can change carry the lock mark. `styles.test.ts` reads `styles.css` through `node:fs`, since Vitest returns an empty string for a `?raw` CSS import.
 
 ## Post-Completion
 

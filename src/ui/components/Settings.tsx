@@ -3,7 +3,7 @@ import type { GameIndex } from '../../data/gameData.ts';
 import type { Assumptions } from '../../rules/types.ts';
 import type { InventoryInput, PlannerAction } from '../reducer.ts';
 import { STRINGS } from '../strings.ru.ts';
-import { parseCountInput, prismCountsView, settingsView } from '../viewModel.ts';
+import { advancedView, footerView, parseCountInput, prismCountsView, settingsView } from '../viewModel.ts';
 
 export interface SettingsProps {
   index: GameIndex;
@@ -12,11 +12,29 @@ export interface SettingsProps {
   dispatch: Dispatch<PlannerAction>;
 }
 
-/** The unverified rules, each with its description and default, and the optional prism counts. */
+/** The optional prism counts and the unverified rules, each with its description and default. */
 export function Settings({ index, assumptions, inventory, dispatch }: SettingsProps) {
   return (
-    <section className="column settings" aria-labelledby="settings-heading">
-      <h2 id="settings-heading">{STRINGS.settings.heading}</h2>
+    <div className="settings">
+      <h3>{STRINGS.settings.prismsHeading}</h3>
+      <p className="hint">{STRINGS.settings.prismsHint}</p>
+      <div className="prism-counts">
+        {prismCountsView(index, inventory).map((p) => (
+          <div key={p.id} className="field">
+            <label htmlFor={`prism-${p.id}`}>{p.name}</label>
+            <input
+              id={`prism-${p.id}`}
+              type="number"
+              min={0}
+              step={1}
+              inputMode="numeric"
+              placeholder={STRINGS.settings.prismCount}
+              value={p.value}
+              onChange={(e) => dispatch({ type: 'setPrismCount', prism: p.id, count: parseCountInput(e.target.value) })}
+            />
+          </div>
+        ))}
+      </div>
 
       <h3>{STRINGS.settings.assumptionsHeading}</h3>
       <p className="hint">{STRINGS.settings.assumptionsHint}</p>
@@ -40,26 +58,34 @@ export function Settings({ index, assumptions, inventory, dispatch }: SettingsPr
           ))}
         </fieldset>
       ))}
+    </div>
+  );
+}
 
-      <h3>{STRINGS.settings.prismsHeading}</h3>
-      <p className="hint">{STRINGS.settings.prismsHint}</p>
-      <div className="prism-counts">
-        {prismCountsView(index, inventory).map((p) => (
-          <div key={p.id} className="field">
-            <label htmlFor={`prism-${p.id}`}>{p.name}</label>
-            <input
-              id={`prism-${p.id}`}
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              placeholder={STRINGS.settings.prismCount}
-              value={p.value}
-              onChange={(e) => dispatch({ type: 'setPrismCount', prism: p.id, count: parseCountInput(e.target.value) })}
-            />
-          </div>
-        ))}
-      </div>
-    </section>
+/**
+ * The collapsed Advanced section: the prism counts, the unverified rules and
+ * the data footer. Its summary shows a notice when a setting is not at its
+ * default, so a changed setting is never hidden.
+ */
+export function Advanced(props: SettingsProps) {
+  const view = advancedView(props.assumptions, props.inventory);
+  const footer = footerView(props.index);
+  return (
+    <details className="advanced">
+      <summary>
+        <h2 className="summary-heading">{view.heading}</h2>
+        {view.notice !== null && (
+          <span className="advanced-notice">
+            <span aria-hidden="true">● </span>
+            {view.notice}
+          </span>
+        )}
+      </summary>
+      <p className="hint">{STRINGS.advanced.hint}</p>
+      <Settings {...props} />
+      <footer className="app-footer">
+        {STRINGS.footer.data}: {STRINGS.footer.build} {footer.build}, {STRINGS.footer.commit} <code>{footer.commit}</code> ({footer.repo})
+      </footer>
+    </details>
   );
 }

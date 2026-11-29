@@ -156,12 +156,18 @@ export interface OutcomeGroupView {
   outcomes: readonly OutcomeView[];
 }
 
+/** A row the next step can change: its text with the estimated chance, and whether it is kept. */
+export interface TouchView {
+  text: string;
+  kept: boolean;
+}
+
 export interface ActionView {
   kind: 'cube' | 'occultist';
   title: string;
   detail: string;
-  /** Rows the action can change, each with its estimated chance. */
-  touches: readonly string[];
+  /** Rows the action can change, each with its estimated chance; kept ones flagged. */
+  touches: readonly TouchView[];
   /** Every outcome, in the order of `outcomeGroups`. */
   outcomes: readonly OutcomeView[];
   /** The outcomes, grouped by the row they change, in row order; each reports itself. */
@@ -232,7 +238,11 @@ export function groupOutcomes(outcomes: readonly OutcomeView[]): OutcomeGroupVie
 export function actionView(index: GameIndex, item: ItemState, target: Target, next: NextStep): ActionView {
   const { action, analysis } = next;
   // The same chance the kept-row hits carry, so the two lists agree under every assumption.
-  const touches = analysis.sourceRows.map((r) => `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`);
+  const classes = classifyRows(item, target);
+  const touches = analysis.sourceRows.map((r) => ({
+    text: `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`,
+    kept: classes[r]?.kept ?? false,
+  }));
   const hitLine = (h: { row: number; chance: number }): string => `${itemRowText(item, target, h.row)}: ${formatChance(h.chance)}`;
 
   let title: string;
