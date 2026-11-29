@@ -169,27 +169,27 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - Modify: `src/ui/components/PlanPanel.tsx`, `src/ui/components/VerdictPanel.tsx`, `src/ui/styles.css`
 - Modify: `src/ui/viewModel.test.ts`, `src/ui/components.test.ts`
 
-- [ ] Russian strings: the stage names (including any stage Task 1 split off); "Просмотрено состояний: N" (grouped digits, no total); "Проход N"; "Шанс без потерь: пока не меньше X %"; "Проверяю вариант k из n"; "Прошло N с"; "Отмена"; "Расчёт отменён."; "Рассчитать снова"; "Проверка зависимости от непроверенных правил отменена: план на них не проверен."; "Проверить снова".
-- [ ] `progressView(progress, elapsedMs, request)` in `viewModel.ts` returns the short text and the details:
+- [x] Russian strings: the stage names (including any stage Task 1 split off); "Просмотрено состояний: N" (grouped digits, no total); "Проход N"; "Шанс без потерь: пока не меньше X %"; "Проверяю вариант k из n"; "Прошло N с"; "Отмена"; "Расчёт отменён."; "Рассчитать снова"; "Проверка зависимости от непроверенных правил отменена: план на них не проверен."; "Проверить снова".
+- [x] `progressView(progress, elapsedMs, request)` in `viewModel.ts` returns the short text and the details:
   - the short text is the current "Планирую…" or the dependence-pending text;
   - the details are the stage, counters and elapsed time, plus a flag for the Cancel button;
   - details and the button appear only when `elapsedMs >= 300`;
   - the state count appears only in the exploring stages, the pass whenever the snapshot carries one, the chance only when `chanceAtLeast` is set, formatted as `floor((v - 1e-6) * 1000) / 10` %;
   - no percentage or "N of M" appears for exploration;
   - elapsed is whole seconds.
-- [ ] `resultView` takes `dependenceCancelled`. It then shows the not-checked notice, with no depends list and no badge. It never reads an empty `dependsOn` as independence unless `dependenceChecked` is true.
-- [ ] App:
+- [x] `resultView` takes `dependenceCancelled`. It then shows the not-checked notice, with no depends list and no badge. It never reads an empty `dependsOn` as independence unless `dependenceChecked` is true.
+- [x] App:
   - feed `onProgress` from both request effects as `progress` events, sent only while the controller has not aborted;
   - add a small elapsed timer keyed on the active request object, ticking every 250 ms and starting from 0 for each request;
   - pass `onCancel`, `onRetry` and `onRetryDependence`, which send the flow events. App only runs requests and feeds events back.
-- [ ] Markup:
+- [x] Markup:
   - the solving and dependence-running blocks have a polite live region (`role="status"`) holding only the short text or the stage name and alternative, so a stage change is announced;
   - the counters and elapsed time sit in a sibling element outside the live region;
   - the Cancel button sits with them;
   - the cancelled state shows the message and a "Рассчитать снова" button;
   - the cancelled dependence check shows its notice and a "Проверить снова" button;
   - no new colour pair is needed; if one is added, it goes through tokens and into `styles.test.ts`.
-- [ ] Tests:
+- [x] Tests:
   - `progressView` hides detail before 300 ms (no flash for fast solves) and shows stage, states, pass, chance and alternative after it;
   - a pass carried by a non-value-iteration stage (a fixpoint round) is shown;
   - no "%" and no " из " in the exploration detail;
@@ -198,7 +198,7 @@ Cancelling the confirming solve of a followed step drops the followed step and s
   - smoke markup for the solving-with-progress, cancelled and dependence-cancelled states;
   - the Cancel and retry button handlers, found by walking hook-free trees with `hostElements`, call their callbacks;
   - the live region holds no counters.
-- [ ] Run `npx vitest run src/ui`. It must pass before Task 5.
+- [x] Run `npx vitest run src/ui`. It must pass before Task 5.
 
 ### Task 5: Pure combobox module
 

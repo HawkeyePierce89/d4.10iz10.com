@@ -7,11 +7,12 @@ import { ASSUMPTION_IDS, ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assum
 import type { AssumptionId, Assumptions } from '../rules/types.ts';
 import { CASES as REGRESSION } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
+import type { SolveProgress } from '../solver/progress.ts';
 import type { SolveResult } from '../solver/types.ts';
 import { App } from './App.tsx';
 import { AffixPicker } from './components/AffixPicker.tsx';
 import { ItemBasics, ItemEditor } from './components/ItemEditor.tsx';
-import { PlanPanel } from './components/PlanPanel.tsx';
+import { PlanPanel, type PlanPanelProps } from './components/PlanPanel.tsx';
 import { Advanced } from './components/Settings.tsx';
 import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, type PlannerAction, type PlannerState } from './reducer.ts';
@@ -21,6 +22,8 @@ import { BADGE_TEXT, ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.
 import { resultView, type ReportOutcomeAction } from './viewModel.ts';
 
 const noop = (): void => {};
+/** The plan panel's controls with no request running. */
+const idle = { elapsedMs: 0, onCancel: noop, onRetry: noop, onRetryDependence: noop };
 
 /** A solver that never answers: a server render runs no effects anyway. */
 const silentSolver = { solve: () => new Promise<SolveResult>(noop), dependence: () => new Promise<AssumptionId[]>(noop), dispose: noop };
@@ -227,7 +230,7 @@ describe('the plan panel', () => {
   const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
   const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
   const panel = (onOutcome: (action: ReportOutcomeAction) => void, f = flags) =>
-    createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...f }, onOutcome });
+    createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...f }, onOutcome, ...idle });
   const render = (f = flags) => renderToStaticMarkup(panel(noop, f));
   const outcomes = resultView(gameIndex, state, result).next?.outcomes ?? [];
 
@@ -297,7 +300,7 @@ describe('the plan panel', () => {
   it('renders a followed step being confirmed, with the dependence check pending', () => {
     const html = render({ ...flags, confirming: true, dependencePending: true });
     expect(html).toContain(STRINGS.verdict.confirming);
-    expect(html).toContain('class="plan-confirming" role="status" aria-busy="true"');
+    expect(html).toContain('<div class="plan-confirming"><p role="status">');
     expect(html).toContain(STRINGS.verdict.dependencePending);
     expect(html).toContain(STRINGS.next.heading);
     expect(html).toContain(STRINGS.next.outcomesHeading);
@@ -321,8 +324,114 @@ describe('the plan panel', () => {
     };
     const r = solve(risky.item, risky.target, DEFAULT_ASSUMPTIONS, risky.inventory, { checkDependence: false });
     expect(r.verdict).toBe('risky');
-    const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: risky, status: { kind: 'ready', result: r, ...flags }, onOutcome: noop }));
+    const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: risky, status: { kind: 'ready', result: r, ...flags }, onOutcome: noop, ...idle }));
     expect(html).toMatch(/<ul class="touches"><li class="kept"><span class="kept-mark"/);
     expect(html).toContain('<details class="risky-routes"><summary>');
+  });
+});
+
+describe('planning progress, Cancel and retry', () => {
+  const axe = REGRESSION.axeNoAdept;
+  const state: PlannerState = { ...initialState(gameIndex), item: axe.state, target: axe.target, inventory: { ...initialState(gameIndex).inventory, ...axe.inventory } };
+  const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
+  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
+  const exploring: SolveProgress = { stage: 'allRoutes', states: 123456, pass: null, chanceAtLeast: null, alternative: null };
+  const calls: string[] = [];
+  const panel = (status: PlanPanelProps['status'], elapsedMs: number) =>
+    createElement(PlanPanel, {
+      index: gameIndex,
+      state,
+      status,
+      onOutcome: noop,
+      elapsedMs,
+      onCancel: () => calls.push('cancel'),
+      onRetry: () => calls.push('retry'),
+      onRetryDependence: () => calls.push('retryDependence'),
+    });
+  const render = (status: PlanPanelProps['status'], elapsedMs: number): string => renderToStaticMarkup(panel(status, elapsedMs));
+  /** The contents of every polite live region in a markup. */
+  const liveRegions = (html: string): string[] => [...html.matchAll(/<p[^>]*role="status"[^>]*>([\s\S]*?)<\/p>/g)].map((m) => m[1] ?? '');
+  const buttons = (status: PlanPanelProps['status'], elapsedMs: number, className: string) =>
+    hostElements(panel(status, elapsedMs)).filter((e) => e.type === 'button' && e.props.className === className);
+  const click = (status: PlanPanelProps['status'], elapsedMs: number, className: string): string[] => {
+    calls.length = 0;
+    const found = buttons(status, elapsedMs, className);
+    expect(found, className).toHaveLength(1);
+    const onClick = found[0]?.props.onClick;
+    if (typeof onClick !== 'function') throw new Error('no onClick');
+    (onClick as () => void)();
+    return [...calls];
+  };
+
+  it('shows only the short text while a fast solve runs, with no detail and no Cancel', () => {
+    const html = render({ kind: 'solving', progress: exploring }, 250);
+    expect(html).toContain(STRINGS.verdict.solving);
+    expect(html).not.toContain(STRINGS.progress.stages.allRoutes);
+    expect(html).not.toContain(STRINGS.progress.cancel);
+    expect(html).not.toContain('progress-detail');
+  });
+
+  it('shows the stage in the live region and the counters, elapsed time and Cancel beside it', () => {
+    const html = render({ kind: 'solving', progress: exploring }, 4200);
+    expect(html).toContain(STRINGS.progress.stages.allRoutes);
+    expect(html).toContain(STRINGS.progress.states(new Intl.NumberFormat('ru-RU').format(123456)));
+    expect(html).toContain(STRINGS.progress.elapsed(4));
+    expect(html).toContain(`<button type="button" class="progress-cancel">${STRINGS.progress.cancel}</button>`);
+    const live = liveRegions(html);
+    expect(live).toHaveLength(1);
+    expect(live[0]).toContain(STRINGS.verdict.solving);
+    expect(live[0]).toContain(STRINGS.progress.stages.allRoutes);
+    // The live region holds no counters: their ticking is not read out.
+    for (const counter of ['Просмотрено', 'Прошло', 'Проход', '%', STRINGS.progress.cancel]) expect(live[0], counter).not.toContain(counter);
+    expect(html.indexOf('class="progress-detail"')).toBeGreaterThan(html.indexOf('class="progress-status"'));
+  });
+
+  it('cancels the running main solve from its Cancel button', () => {
+    expect(click({ kind: 'solving', progress: exploring }, 1000, 'progress-cancel')).toEqual(['cancel']);
+    expect(buttons({ kind: 'solving', progress: exploring }, 100, 'progress-cancel')).toHaveLength(0);
+  });
+
+  it('renders the cancelled state with a run-again button', () => {
+    const html = render({ kind: 'cancelled' }, 0);
+    expect(html).toContain(STRINGS.verdict.cancelled);
+    expect(html).toContain(STRINGS.verdict.retry);
+    expect(html).not.toContain(STRINGS.progress.cancel);
+    expect(click({ kind: 'cancelled' }, 0, 'plan-retry')).toEqual(['retry']);
+  });
+
+  it('shows the running dependence check with its alternative, and cancels it', () => {
+    const progress: SolveProgress = { stage: 'riskyChance', states: 900, pass: 7, chanceAtLeast: null, alternative: { index: 2, count: 2 } };
+    const status = { kind: 'ready' as const, result, ...flags, dependencePending: true, dependenceProgress: progress };
+    const html = render(status, 1500);
+    expect(html).toContain(BADGE_TEXT.safe.label);
+    expect(html).toContain(STRINGS.next.heading);
+    const live = liveRegions(html).find((t) => t.includes(STRINGS.verdict.dependencePending)) ?? '';
+    expect(live).toContain(STRINGS.progress.alternative(2, 2));
+    expect(live).toContain(STRINGS.progress.stages.riskyChance);
+    expect(live).not.toContain(STRINGS.progress.pass(7));
+    expect(html).toContain(STRINGS.progress.pass(7));
+    // Not an exploring stage: no state count.
+    expect(html).not.toContain('Просмотрено');
+    expect(click(status, 1500, 'progress-cancel')).toEqual(['cancel']);
+  });
+
+  it('marks a cancelled dependence check as not checked, with a check-again button and no badge', () => {
+    const status = { kind: 'ready' as const, result: { ...result, dependsOn: ['families' as const], dependenceChecked: false }, ...flags, dependenceCancelled: true };
+    const html = render(status, 0);
+    expect(html).toContain(STRINGS.verdict.dependenceCancelled);
+    expect(html).toContain(STRINGS.verdict.retryDependence);
+    expect(html).not.toContain(BADGE_TEXT.dependsOn.label);
+    expect(html).not.toContain(STRINGS.verdict.dependsHeading);
+    expect(html).not.toContain(STRINGS.verdict.dependencePending);
+    expect(click(status, 0, 'dependence-retry')).toEqual(['retryDependence']);
+  });
+
+  it('offers one Cancel, the confirming solve\'s, while a followed step is confirmed', () => {
+    const status = { kind: 'ready' as const, result, ...flags, confirming: true, dependencePending: true };
+    expect(buttons(status, 100, 'progress-cancel')).toHaveLength(0);
+    const html = render(status, 800);
+    expect(html.match(/class="progress-cancel"/g)).toHaveLength(1);
+    expect(html).toMatch(/<div class="plan-confirming"><p role="status">[^<]*<\/p><button type="button" class="progress-cancel">/);
+    expect(click(status, 800, 'progress-cancel')).toEqual(['cancel']);
   });
 });

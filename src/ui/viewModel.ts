@@ -15,6 +15,7 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS } from '../rules/assum
 import { classifyRow, classifyRows } from '../rules/classify.ts';
 import { MAX_ROWS, type AssumptionId, type Assumptions, type ItemState, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
+import { chanceFloorPercent, type SolveProgress, type SolveStage } from '../solver/progress.ts';
 import type { ExpectedMaterials, NextStep, RiskyRoute, RouteStep, SolveReason, SolveResult, StepAction, StepRow, VerdictKind } from '../solver/types.ts';
 import { legalAffixNames } from './affixOptions.ts';
 import type { InventoryInput, PlannerAction, PlannerState } from './reducer.ts';
@@ -377,6 +378,8 @@ export interface ResultView {
   dependsOn: readonly string[];
   /** "Checking dependence on unverified rules…" while that check runs; null once it answered. */
   dependencePending: string | null;
+  /** The dependence check was cancelled: the "not checked" notice; null otherwise. */
+  dependenceCancelled: string | null;
   /** A followed step whose confirming solve is still running: the status line; null otherwise. */
   confirming: string | null;
   /** The confirming solve changed the followed step or verdict: the notice; null otherwise. */
@@ -399,6 +402,7 @@ export interface ResultFlow {
   confirming?: boolean;
   changed?: boolean;
   dependencePending?: boolean;
+  dependenceCancelled?: boolean;
 }
 
 function costWarningView(index: GameIndex, result: SolveResult): CostWarningView | null {
@@ -419,16 +423,21 @@ function costWarningView(index: GameIndex, result: SolveResult): CostWarningView
 export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult, flow: ResultFlow = {}): ResultView {
   const { item, target } = state;
   const pending = flow.dependencePending === true;
+  const cancelled = !pending && flow.dependenceCancelled === true;
+  // Only a checked result says anything about dependence: an empty list of an
+  // unchecked one is not independence.
+  const checked = result.dependenceChecked && !pending && !cancelled;
   return {
     verdict: result.verdict,
     line: verdictLine(result.verdict),
-    dependsOnBadge: !pending && result.dependsOn.length > 0 ? badge('dependsOn') : null,
+    dependsOnBadge: checked && result.dependsOn.length > 0 ? badge('dependsOn') : null,
     successChance: result.verdict === 'risky' ? `${STRINGS.verdict.successChance}: ${formatChance(result.successChance)}` : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),
     farmAlternatives: result.farmOptions.slice(1).map((set) => set.map((p) => prismName(index, p)).join(' + ')),
-    dependsOn: pending ? [] : result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label),
+    dependsOn: checked ? result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label) : [],
     dependencePending: pending ? STRINGS.verdict.dependencePending : null,
+    dependenceCancelled: cancelled ? STRINGS.verdict.dependenceCancelled : null,
     confirming: flow.confirming === true ? STRINGS.verdict.confirming : null,
     changed: flow.changed === true ? STRINGS.verdict.changed : null,
     estimateAssumptions: result.estimates ? result.estimateAssumptions.map((id) => ASSUMPTION_TEXT[id].label) : [],
@@ -443,6 +452,64 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
     route: result.steps.slice(1).map((s) => stepView(index, s)),
     routesHeading: result.verdict === 'safeNeedsPrisms' ? STRINGS.routes.alternativesHeading : STRINGS.routes.heading,
     routes: result.routes.map((r, i) => routeView(index, r, i + 1)),
+  };
+}
+
+// --- Progress ---------------------------------------------------------------
+
+/** How long a request runs before its progress detail and the Cancel button appear, so fast solves flash neither. */
+export const PROGRESS_DETAIL_DELAY_MS = 300;
+
+/** The stages that explore states: only they show the state count. */
+const EXPLORING_STAGES: ReadonlySet<SolveStage> = new Set<SolveStage>(['safeSearch', 'allRoutes', 'prisms']);
+
+const COUNT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+
+export interface ProgressDetailView {
+  /** The stage name; null before the first report. */
+  stage: string | null;
+  /** "вариант k из n" of the dependence check; null otherwise. */
+  alternative: string | null;
+  /** The state count (exploring stages only), the pass, the lower-bound chance: whichever the report carries. */
+  counters: readonly string[];
+  /** Whole seconds since the request started. */
+  elapsed: string;
+}
+
+export interface ProgressView {
+  /** The short text: "Планирую…" or the dependence-pending text. */
+  text: string;
+  /** The detail; null for the first `PROGRESS_DETAIL_DELAY_MS` of a request. */
+  detail: ProgressDetailView | null;
+  /** Whether the Cancel button is shown: with the detail. */
+  cancel: boolean;
+}
+
+/**
+ * What the page shows while a request runs: the short text at once, and
+ * after `PROGRESS_DETAIL_DELAY_MS` the stage, its counters, the elapsed
+ * time and the Cancel button. Exploration has no total, so no percentage or
+ * "N of M" is shown for it; the chance is a lower bound, rounded down.
+ */
+export function progressView(progress: SolveProgress | null, elapsedMs: number, request: 'solve' | 'dependence'): ProgressView {
+  const text = request === 'solve' ? STRINGS.verdict.solving : STRINGS.verdict.dependencePending;
+  if (elapsedMs < PROGRESS_DETAIL_DELAY_MS) return { text, detail: null, cancel: false };
+  const elapsed = STRINGS.progress.elapsed(Math.floor(elapsedMs / 1000));
+  if (progress === null) return { text, detail: { stage: null, alternative: null, counters: [], elapsed }, cancel: true };
+  const counters: string[] = [];
+  if (progress.states !== null && EXPLORING_STAGES.has(progress.stage)) counters.push(STRINGS.progress.states(COUNT.format(progress.states)));
+  if (progress.pass !== null) counters.push(STRINGS.progress.pass(progress.pass));
+  if (progress.chanceAtLeast !== null) counters.push(STRINGS.progress.chanceAtLeast(NUMBER.format(chanceFloorPercent(progress.chanceAtLeast))));
+  const a = progress.alternative;
+  return {
+    text,
+    detail: {
+      stage: STRINGS.progress.stages[progress.stage],
+      alternative: a === null ? null : STRINGS.progress.alternative(a.index, a.count),
+      counters,
+      elapsed,
+    },
+    cancel: true,
   };
 }
 

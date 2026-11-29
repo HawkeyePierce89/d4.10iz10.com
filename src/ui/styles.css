@@ -406,9 +406,27 @@ summary:focus-visible {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.plan-confirming,
-.dependence-pending {
+.plan-confirming > p,
+.dependence-pending .progress-status {
   font-style: italic;
+}
+
+/* A running request: the live status line, then its counters, elapsed time
+   and Cancel button on one wrapping line. */
+.progress-detail,
+.plan-confirming,
+.plan-cancelled,
+.dependence-cancelled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.progress-detail {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .plan-changed {

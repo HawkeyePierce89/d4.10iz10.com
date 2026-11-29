@@ -50,19 +50,26 @@ export function OutcomeButtons({ next, onOutcome }: OutcomeButtonsProps) {
 export interface NextActionProps {
   view: ResultView;
   onOutcome: (action: ReportOutcomeAction) => void;
+  /** Cancels the confirming solve of a followed step; null while the Cancel button is not shown. */
+  onCancel?: (() => void) | null;
 }
 
 /** The next step as the primary card: what to do, the rows it can change, its safety and the outcome buttons. */
-export function NextAction({ view, onOutcome }: NextActionProps) {
+export function NextAction({ view, onOutcome, onCancel = null }: NextActionProps) {
   const next = view.next;
   if (next === null) return null;
   return (
     <section className="next-action card" aria-labelledby="next-heading">
       <h2 id="next-heading">{STRINGS.next.heading}</h2>
       {view.confirming !== null && (
-        <p className="plan-confirming" role="status" aria-busy="true">
-          {view.confirming}
-        </p>
+        <div className="plan-confirming">
+          <p role="status">{view.confirming}</p>
+          {onCancel !== null && (
+            <button type="button" className="progress-cancel" onClick={onCancel}>
+              {STRINGS.progress.cancel}
+            </button>
+          )}
+        </div>
       )}
       <p className="action-title">
         <strong>{next.title}</strong> — {next.detail}

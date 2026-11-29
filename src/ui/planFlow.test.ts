@@ -48,6 +48,8 @@ const SEEDS = [1, 2, 3, 4, 5];
 const MAX_STEPS = 12;
 const TIMEOUT_MS = 600_000;
 const noop = (): void => {};
+/** The plan panel's controls with no request running. */
+const idle = { elapsedMs: 0, onCancel: noop, onRetry: noop, onRetryDependence: noop };
 
 function plannerOf(c: { state: ItemState; target: PlannerState['target']; inventory: RegressionCase['inventory'] }): PlannerState {
   const inventory = Object.fromEntries(gameIndex.prisms.map((p) => [p.id, c.inventory[p.id] ?? null]));
@@ -571,7 +573,7 @@ describe('the deferred dependence check', () => {
     if (request === null) return;
     const pending = readyOf(flow, family);
     expect(pending.dependencePending).toBe(true);
-    const render = (status: ReturnType<typeof readyOf>) => renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: family, status, onOutcome: noop }));
+    const render = (status: ReturnType<typeof readyOf>) => renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: family, status, onOutcome: noop, ...idle }));
     const before = render(pending);
     expect(before).toContain(STRINGS.verdict.dependencePending);
     expect(before).not.toContain(BADGE_TEXT.dependsOn.label);
