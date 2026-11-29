@@ -268,17 +268,17 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 
 ### Task 8: Update documentation
 
-- [ ] README:
+- [x] README:
   - the worker protocol: progress messages carry the request id, the first is posted at once and the rest are throttled to 10 per second; the client drops progress not for the running request;
   - what the page shows while planning: the stages, the state count without a total, the pass and the lower-bound chance and when it is shown, "вариант k из n", the elapsed time and the 300 ms delay;
   - Cancel and the retry buttons, including the dependence check left "not checked";
   - the single autocomplete field and its keys.
-- [ ] `CLAUDE.md`:
+- [x] `CLAUDE.md`:
   - under the worker boundary: the progress sink is worker-side only and progress messages are plain data handled in `protocol.ts`;
   - the solver: long loops report in-loop (explorer every 1024 states, a sweep or fixpoint round per pass), and `perf.test.ts` asserts the largest gap between raw reports on the slow entries under `PERF` on;
   - the planning flow: progress, cancel, retry and retryDependence events, with stale progress ignored by ticket and by running state;
   - the combobox: pure logic in `combobox.ts`, a hook-free view tested through `hostElements`.
-- [ ] Update the README performance table only if the figures moved materially (they should not).
+- [x] Update the README performance table only if the figures moved materially (they should not). Not updated: Task 1's profiling gave 4,196 ms (ring) and 26,589 ms (amulet) against the table's 4,498 and 26,381 ms.
 
 ## Notes
 
