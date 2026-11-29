@@ -122,10 +122,10 @@ export interface CostWarning {
   operations: number;
   /**
    * Prisms at zero (and not among the prisms to farm) whose availability
-   * alone lowers the estimate, best first; empty when none does, or when the
-   * graph with every prism exceeds the state cap.
+   * alone lowers the estimate, best first; empty when none does. Null when
+   * they were not evaluated: the graph with every prism exceeds the state cap.
    */
-  cheaperWith: readonly CheaperPrism[];
+  cheaperWith: readonly CheaperPrism[] | null;
 }
 
 export interface RiskyRoute {

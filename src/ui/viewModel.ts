@@ -370,9 +370,13 @@ export interface ResultFlow {
 function costWarningView(index: GameIndex, result: SolveResult): CostWarningView | null {
   const w = result.costWarning;
   if (w === null || (result.verdict !== 'safe' && result.verdict !== 'safeNeedsPrisms')) return null;
+  const text = STRINGS.verdict.costWarning(formatEstimate(w.operations));
+  // Not evaluated (the graph with every prism exceeds the state cap): say so
+  // rather than claim that no prism helps.
+  if (w.cheaperWith === null) return { text, cheaperHeading: STRINGS.verdict.costWarningCheaperUnknown, cheaper: [] };
   const cheaper = w.cheaperWith.slice(0, COST_WARNING_PRISMS).map((c) => STRINGS.verdict.costWarningCheaperLine(prismName(index, c.prism), formatEstimate(c.operations)));
   return {
-    text: STRINGS.verdict.costWarning(formatEstimate(w.operations)),
+    text,
     cheaperHeading: cheaper.length > 0 ? STRINGS.verdict.costWarningCheaper : STRINGS.verdict.costWarningNoCheaper,
     cheaper,
   };

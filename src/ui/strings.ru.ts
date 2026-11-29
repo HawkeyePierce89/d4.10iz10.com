@@ -111,6 +111,7 @@ export const STRINGS = {
     costWarningCheaper: 'Маршрут станет дешевле, если добыть одну из призм (оценка с этой призмой):',
     costWarningCheaperLine: (prism: string, operations: string) => `${prism}: ожидаемое число операций ${operations}.`,
     costWarningNoCheaper: 'Ни одна недостающая призма сама по себе не делает маршрут дешевле.',
+    costWarningCheaperUnknown: 'Не удалось проверить, сделает ли маршрут дешевле недостающая призма: со всеми призмами вариантов слишком много.',
   },
 
   next: {

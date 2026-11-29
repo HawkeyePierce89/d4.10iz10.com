@@ -35,7 +35,7 @@ export function PlanPanel({ index, state, status, onOutcome }: PlanPanelProps) {
       <VerdictPanel view={view} />
       <NextAction view={view} />
       {view.next !== null && next !== null && (
-        <OutcomePicker key={JSON.stringify(state.item)} outcomes={view.next.outcomes} onApply={(o) => onOutcome(o, next)} />
+        <OutcomePicker key={JSON.stringify([state.item, next])} outcomes={view.next.outcomes} onApply={(o) => onOutcome(o, next)} />
       )}
       <RiskyRoutes view={view} />
     </div>

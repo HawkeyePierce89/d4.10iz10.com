@@ -250,7 +250,7 @@ export function buildSafeResult(
 }
 
 /** The cost warning for a route of `operations` estimated operations, or null when it is not expensive. */
-export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[]): CostWarning | null {
+export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[] | null): CostWarning | null {
   return operations > EXPENSIVE_ROUTE_OPERATIONS ? { operations, cheaperWith } : null;
 }
 
@@ -396,19 +396,19 @@ function solveCore(
   // `prisms`; the candidates are the other missing prisms. The safe-only
   // graph with every prism is explored only for an expensive route with a
   // candidate (the farming analysis may have explored it already); past the
-  // state cap the warning names no prism.
+  // state cap the prisms are not evaluated (`cheaperWith` is null).
   let fullSafeGraph: ExploredGraph | null = null;
   const withWarning = (result: SolveResult, plan: SafePlan, g: ExploredGraph, prisms: readonly string[]): SolveResult => {
     const operations = result.materials?.operations ?? 0;
     if (options.costWarning === false || operations <= EXPENSIVE_ROUTE_OPERATIONS) return result;
     const used = new Set(prisms);
     const candidates = missing.filter((p) => !used.has(p));
-    const cheaperWith = time('costWarning', () => {
+    const cheaperWith = time('costWarning', (): CheaperPrism[] | null => {
       if (candidates.length === 0) return [];
       try {
         fullSafeGraph ??= explorer.graph(safeOnly());
       } catch (error) {
-        if (error instanceof ExplorationCapError) return [];
+        if (error instanceof ExplorationCapError) return null;
         throw error;
       }
       return cheaperPrisms(fullSafeGraph, { g, plan }, prisms, candidates);

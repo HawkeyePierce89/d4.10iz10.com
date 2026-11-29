@@ -371,7 +371,7 @@ describe('cost warning', () => {
     { prism: prismId('Resourceful Tuning Prism'), operations: 873.5 },
     { prism: prismId('Pragmatic Tuning Prism'), operations: 2354.8 },
   ];
-  function expensive(name: CaseName, cheaperWith: readonly CheaperPrism[]): ResultView {
+  function expensive(name: CaseName, cheaperWith: readonly CheaperPrism[] | null): ResultView {
     return resultView(gameIndex, CASES[name], { ...result(name), costWarning: { operations: 2849.27, cheaperWith } });
   }
 
@@ -400,6 +400,15 @@ describe('cost warning', () => {
     expect(v.costWarning?.cheaper).toEqual([]);
     expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningNoCheaper);
     expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v }))).toContain(STRINGS.verdict.costWarningNoCheaper);
+  });
+
+  it('does not claim that no prism helps when the prisms were not evaluated (state cap)', () => {
+    const v = expensive('safe', null);
+    expect(v.costWarning?.cheaper).toEqual([]);
+    expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningCheaperUnknown);
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    expect(html).toContain(STRINGS.verdict.costWarningCheaperUnknown);
+    expect(html).not.toContain(STRINGS.verdict.costWarningNoCheaper);
   });
 
   it('is absent when the solver sets none, and for any verdict that is not safe', () => {

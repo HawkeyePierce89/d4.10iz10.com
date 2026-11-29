@@ -539,6 +539,17 @@ describe('cost warning', () => {
     TIMEOUT_MS,
   );
 
+  it('marks the cheaper prisms as not evaluated when the graph with every prism exceeds the state cap', () => {
+    // Case 1's boots with every prism at zero: the safe route at hand fits a
+    // cap of 1,164 states, the graph with every prism does not.
+    const c = CASES.boots;
+    const full = run(c.state, c.target, NO_PRISMS, {}, { checkDependence: false });
+    expect(full.costWarning?.cheaperWith?.length ?? 0).toBeGreaterThan(0);
+    const capped = run(c.state, c.target, NO_PRISMS, {}, { checkDependence: false, cap: 1_164 });
+    expect(routeOf(capped)).toEqual(routeOf(full));
+    expect(capped.costWarning).toEqual({ operations: full.costWarning?.operations, cheaperWith: null });
+  });
+
   it('is null for every verdict but safe and safe if you farm', () => {
     expect(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, NO_PRISMS).costWarning).toBeNull();
     expect(run(CASES.amulet.state, CASES.amulet.target).costWarning).toBeNull();

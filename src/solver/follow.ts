@@ -102,7 +102,7 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   const warning = result.costWarning;
   return {
     ...followed,
-    costWarning: warning === null ? null : costWarningFor(operations, warning.cheaperWith.filter((c) => c.operations < operations)),
+    costWarning: warning === null ? null : costWarningFor(operations, warning.cheaperWith?.filter((c) => c.operations < operations) ?? null),
     verdict: result.verdict,
     prismsToFarm: result.prismsToFarm,
     farmOptions: result.farmOptions,

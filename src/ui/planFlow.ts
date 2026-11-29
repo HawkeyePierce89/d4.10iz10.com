@@ -176,11 +176,9 @@ export function followShown(state: PlanFlowState, current: PlanInputs, after: Pl
   const shown = state.shown;
   if (shown === null || state.ticket.key !== inputsKey(current)) return null;
   const { target, assumptions } = state.inputs;
-  try {
-    return followPlan({ target, assumptions, result: shown.result }, after.item, after.inventory, index === undefined ? {} : { index });
-  } catch {
-    return null;
-  }
+  // followPlan returns null when the plan cannot be followed; anything it
+  // throws is a bug and propagates.
+  return followPlan({ target, assumptions, result: shown.result }, after.item, after.inventory, index === undefined ? {} : { index });
 }
 
 /**

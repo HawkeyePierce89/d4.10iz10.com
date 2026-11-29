@@ -236,7 +236,7 @@ describe('the cost warning of a followed step', () => {
         const carried = prev.result.costWarning;
         if (operations > EXPENSIVE_ROUTE_OPERATIONS && carried !== null) {
           warned++;
-          const cheaperWith = carried.cheaperWith.filter((x) => x.operations < operations);
+          const cheaperWith = carried.cheaperWith?.filter((x) => x.operations < operations) ?? null;
           expect(followed.costWarning).toEqual({ operations, cheaperWith });
         } else {
           expect(followed.costWarning).toBeNull();
@@ -261,10 +261,15 @@ describe('the cost warning of a followed step', () => {
 
       // A listed prism costed above the followed route is not shown as cheaper.
       const dearer = { prism: 'dearer', operations: operations + 1 };
-      const listed = { ...result, costWarning: { ...result.costWarning, cheaperWith: [...result.costWarning.cheaperWith, dearer] } };
+      const listed = { ...result, costWarning: { ...result.costWarning, cheaperWith: [...(result.costWarning.cheaperWith ?? []), dearer] } };
       const followed = followPlan({ target: c.target, assumptions: A, result: listed }, o.state, c.inventory);
       expect(followed?.costWarning?.cheaperWith).toEqual(plain?.costWarning?.cheaperWith);
-      expect(followed?.costWarning?.cheaperWith.map((x) => x.prism)).not.toContain('dearer');
+      expect(followed?.costWarning?.cheaperWith?.map((x) => x.prism)).not.toContain('dearer');
+
+      // Prisms not evaluated for the plan (state cap) stay not evaluated.
+      const unevaluated = { ...result, costWarning: { ...result.costWarning, cheaperWith: null } };
+      const capped = followPlan({ target: c.target, assumptions: A, result: unevaluated }, o.state, c.inventory);
+      expect(capped?.costWarning).toEqual({ operations, cheaperWith: null });
 
       // No prism was costed for a plan without a warning: no "no prism helps" claim.
       const unwarned = followPlan({ target: c.target, assumptions: A, result: { ...result, costWarning: null } }, o.state, c.inventory);
