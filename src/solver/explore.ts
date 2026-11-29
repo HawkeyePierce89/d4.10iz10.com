@@ -9,9 +9,10 @@
 // capped; hitting the cap throws, it never drops states silently.
 
 import {
-  abstractRows,
   enumerateAbstractActions,
   isAbstractGoal,
+  stateCode,
+  stateCodeBits,
   stateKey,
   type AbstractActionAnalysis,
   type AbstractContext,
@@ -101,7 +102,9 @@ export class GraphExplorer {
   private readonly cap: number;
   private readonly states: AbstractState[] = [];
   private readonly keys: string[] = [];
-  private readonly ids = new Map<string, number>();
+  /** State id by `stateCode`. */
+  private readonly ids = new Map<number, number>();
+  private readonly bits: number;
   private readonly goal: boolean[] = [];
   private readonly expansions: (Expansion | undefined)[] = [];
   /**
@@ -114,6 +117,7 @@ export class GraphExplorer {
   constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP) {
     this.context = actx;
     this.cap = cap;
+    this.bits = stateCodeBits(actx);
     this.held = new Set([...start.live, ...(start.enchanted === null ? [] : [start.enchanted])].filter((t) => actx.tokens[t]?.ready === true));
     this.intern(start);
   }
@@ -124,14 +128,14 @@ export class GraphExplorer {
   }
 
   private intern(s: AbstractState): number {
-    const key = stateKey(s);
-    const known = this.ids.get(key);
+    const code = stateCode(s, this.bits);
+    const known = this.ids.get(code);
     if (known !== undefined) return known;
     if (this.states.length >= this.cap) throw new ExplorationCapError(this.cap);
     const id = this.states.length;
-    this.ids.set(key, id);
+    this.ids.set(code, id);
     this.states.push(s);
-    this.keys.push(key);
+    this.keys.push(stateKey(s));
     this.goal.push(isAbstractGoal(this.context, s));
     return id;
   }
@@ -148,35 +152,48 @@ export class GraphExplorer {
     const e: Expansion = {
       analyses,
       actions: new Array<MdpAction | undefined>(analyses.length),
-      nothingToKeep: abstractRows(this.context, s).every((r) => !r.protected && !r.ready),
+      nothingToKeep: this.context.protectedRows.length === 0 && !this.hasReadyRow(s),
     };
     this.expansions[id] = e;
     return e;
+  }
+
+  private hasReadyRow(s: AbstractState): boolean {
+    const { tokens } = this.context;
+    if (s.enchanted !== null && tokens[s.enchanted]?.ready === true) return true;
+    return s.live.some((t) => tokens[t]?.ready === true);
   }
 
   private action(e: Expansion, k: number): MdpAction {
     const known = e.actions[k];
     if (known !== undefined) return known;
     const a = e.analyses[k] as AbstractActionAnalysis;
-    const byTarget = new Map<number, number>();
+    // Outcomes into the same state are summed, in the order the states first appear.
+    const outcomes: { to: number; probability: number }[] = [];
     for (const o of a.outcomes) {
       const to = o.next === null ? FAIL : this.intern(o.next);
-      byTarget.set(to, (byTarget.get(to) ?? 0) + o.probability);
+      let j = 0;
+      while (j < outcomes.length && (outcomes[j] as MdpOutcome).to !== to) j++;
+      const at = outcomes[j];
+      if (at !== undefined) at.probability += o.probability;
+      else outcomes.push({ to, probability: o.probability });
     }
-    const m = toMdpAction(a, [...byTarget].map(([to, probability]) => ({ to, probability })), this.held, e.nothingToKeep);
+    const m = toMdpAction(a, outcomes, this.held, e.nothingToKeep);
     e.actions[k] = m;
     return m;
   }
 
   /** The graph reachable from the start through the kept actions (every action without `keep`). */
   graph(keep?: (a: AbstractActionAnalysis) => boolean): ExploredGraph {
-    const local = new Map<number, number>();
+    // Local number by explorer id, -1 until visited; grows as states are interned.
+    const local: number[] = [];
     const order: number[] = [];
     const visit = (id: number): number => {
-      let n = local.get(id);
-      if (n === undefined) {
+      while (local.length <= id) local.push(-1);
+      let n = local[id] as number;
+      if (n < 0) {
         n = order.length;
-        local.set(id, n);
+        local[id] = n;
         order.push(id);
       }
       return n;
@@ -193,7 +210,7 @@ export class GraphExplorer {
         e.analyses.forEach((a, k) => {
           if (keep !== undefined && !keep(a)) return;
           const m = this.action(e, k);
-          stateActions.push({ ...m, outcomes: m.outcomes.map((o) => ({ to: o.to === FAIL ? FAIL : visit(o.to), probability: o.probability })) });
+          stateActions.push(renumbered(m, visit));
           stateAnalyses.push(a);
         });
       }
@@ -210,6 +227,17 @@ export class GraphExplorer {
       actions,
     };
   }
+}
+
+/**
+ * The action with its outcomes renumbered; the action itself when no
+ * number changes (a graph numbered like the explorer, the first one built).
+ */
+function renumbered(m: MdpAction, visit: (s: number) => number): MdpAction {
+  let same = true;
+  for (const o of m.outcomes) if (o.to !== FAIL && visit(o.to) !== o.to) same = false;
+  if (same) return m;
+  return { ...m, outcomes: m.outcomes.map((o) => ({ to: o.to === FAIL ? FAIL : visit(o.to), probability: o.probability })) };
 }
 
 /**

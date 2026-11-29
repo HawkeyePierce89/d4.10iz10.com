@@ -13,10 +13,10 @@
 // optimal policy. They are sorted by estimated chance of loss, then routes
 // whose first step cannot hit a ready row come first, then by cost.
 
-import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValues, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
+import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
 import type { ExploredGraph } from './explore.ts';
 import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
-import { almostSureWinning, reachesGoal } from './winning.ts';
+import { almostSureWinning, mdpEdges, reachesGoalByAnyAction } from './winning.ts';
 
 const TOLERANCE = 1e-13;
 const OPTIMAL = 1e-9;
@@ -41,18 +41,21 @@ function foldedQ(s: number, a: MdpAction, v: Float64Array): number | null {
  */
 export function maxSuccessProbability(mdp: Mdp): Float64Array {
   const n = mdp.goal.length;
-  const sure = almostSureWinning(mdp, () => true).win;
-  const can = reachesGoal(
-    mdp,
-    mdp.actions.map((list) => list.map((_, i) => i)),
-  );
+  const edges = mdpEdges(mdp);
+  const sure = almostSureWinning(mdp, () => true, edges).win;
+  const can = reachesGoalByAnyAction(mdp, edges);
   const v = new Float64Array(n);
   for (let s = 0; s < n; s++) if (sure[s] === true) v[s] = 1;
 
+  // Predecessor states of each state, self-loops left out, in ascending order.
   const preds: number[][] = Array.from({ length: n }, () => []);
-  mdp.actions.forEach((list, s) => {
-    for (const a of list) for (const o of a.outcomes) if (o.to !== FAIL && o.to !== s && o.probability > 0) preds[o.to]?.push(s);
-  });
+  for (let t = 0; t < n; t++) {
+    const list = preds[t] as number[];
+    for (let j = edges.inStart[t] as number; j < (edges.inStart[t + 1] as number); j++) {
+      const s = edges.actState[edges.inAct[j] as number] as number;
+      if (s !== t && list[list.length - 1] !== s) list.push(s);
+    }
+  }
   const order = backwardOrder(preds, sure, (s) => can[s] === true);
 
   for (let sweep = 0; sweep < MAX_SWEEPS; sweep++) {
@@ -183,12 +186,13 @@ interface PolicyTotals {
 }
 
 function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[]): PolicyTotals {
-  return {
-    loss: policyValues(mdp, policy, (a) => (a as RiskyMdpAction).loss, 'loss'),
-    operations: policyValues(mdp, policy, (a) => a.operations, 'operations'),
-    prisms: policyValues(mdp, policy, (a) => a.prisms, 'prisms'),
-    byKey: new Map(keys.map((k) => [k, policyValues(mdp, policy, (a) => a.materials[k] ?? 0, k)] as const)),
-  };
+  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, [
+    { name: 'loss', cost: (a) => (a as RiskyMdpAction).loss },
+    { name: 'operations', cost: (a) => a.operations },
+    { name: 'prisms', cost: (a) => a.prisms },
+    ...keys.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
+  ]) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
+  return { loss, operations, prisms, byKey: new Map(keys.map((k, i) => [k, byKey[i] as Float64Array] as const)) };
 }
 
 /**

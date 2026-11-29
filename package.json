@@ -14,7 +14,7 @@
     "check:dist": "node scripts/check-dist.ts dist",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "PERF=off vitest run --coverage",
     "typecheck": "tsc -b",
     "data:generate": "node scripts/data/generate.ts"
   },

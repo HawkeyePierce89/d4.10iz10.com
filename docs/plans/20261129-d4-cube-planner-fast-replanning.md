@@ -151,24 +151,34 @@ Scope decision from Q&A: the plan is followed instantly only for the `safe` and 
 
 Apply these in the order the Task 3 phase timings justify, measuring after each. Keep only the changes that pay off.
 
-- [ ] Numeric state keys. Encode an `AbstractState` as one safe integer: Legendary bit, protected slot, enchanted token + 1, and up to four sorted live tokens, with bit widths taken from the context's token count. Intern through `Map<number, number>`. Keep the string `stateKey` for display and for the follow table (Task 6).
-- [ ] Per-state caching in `enumerateAbstractActions`. Compute `abstractRows` once per state and `abstractPool` once per (prism, replaced row), and avoid array copies and spreads in the hot paths.
-- [ ] Replace the outer loop of `almostSureWinning` with a worklist version that computes the same greatest fixpoint. When a state leaves W, it invalidates only its predecessors' actions. Reuse the shared predecessor lists across the three `planSafe` calls and `maxSuccessProbability`.
-- [ ] Value iteration:
+- [x] Numeric state keys. Encode an `AbstractState` as one safe integer: Legendary bit, protected slot, enchanted token + 1, and up to four sorted live tokens, with bit widths taken from the context's token count. Intern through `Map<number, number>`. Keep the string `stateKey` for display and for the follow table (Task 6).
+- [x] Per-state caching in `enumerateAbstractActions`. Compute `abstractRows` once per state and `abstractPool` once per (prism, replaced row), and avoid array copies and spreads in the hot paths.
+- [x] Replace the outer loop of `almostSureWinning` with a worklist version that computes the same greatest fixpoint. When a state leaves W, it invalidates only its predecessors' actions. Reuse the shared predecessor lists across the three `planSafe` calls and `maxSuccessProbability`.
+- [x] Value iteration:
   - precompute predecessor arrays once per compiled MDP;
   - evaluate the policy's material keys in one pass over a single compiled policy instead of one `compile` per key.
 
   Tolerances and tie rules stay as they are.
-- [ ] Turn `perf.test.ts` into the performance test, timing the main result with the dependence check off:
+- [x] Turn `perf.test.ts` into the performance test, timing the main result with the dependence check off:
   - every v1 regression case ≤ 1 s;
   - the three probes ≤ 4 s;
   - it fails when a figure exceeds its target by more than 50% (`PERF_MARGIN = 1.5`).
 
   Skip the assertions (log only) when `PERF=off`, and set `PERF=off` in the `test:coverage` script, because v8 instrumentation distorts the timings.
-- [ ] Unit tests:
+- [x] Unit tests:
   - the worklist winning set equals the v1 fixpoint on the synthetic MDPs in `testMdp.ts`;
   - numeric keys are collision-free and round-trip on random states.
-- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 5. If a target is missed, record the exact best figures in the task notes for the README.
+- [x] Run `npm test` and `npm run typecheck`; both must pass before Task 5. If a target is missed, record the exact best figures in the task notes for the README.
+  - Done. Every change keeps the solver's arithmetic: a scratch snapshot of 132 solves (cases, probes and seeded random items, risky and farming paths included) stayed byte-identical to v1 after each step, and the exactness corpus passes. 837 tests pass; `npm run typecheck` passes; `npm run test:coverage` passes with `PERF=off`.
+  - Why bit-identical matters: on the no-prism pants probe, v1's value iteration stops about 1.2e-7 (relative) short of the true fixpoint, so any change to the sweep schedule (SCC order, policy iteration, a tighter tolerance) would move results past the fixture's 1e-9. Value iteration therefore keeps v1's Gauss-Seidel sweeps, order and summation order exactly, and only skips work that cannot change a value.
+  - Kept, in the order measured:
+    - Value iteration (`cost.ts`): pre-sized compiled arrays with predecessor arrays built once per compiled MDP (they give the sweep order); one compile and one sweep loop for all the costs of a policy (`policyValuesOf`, used by `evaluatePolicy` and the risky route totals). The main gain is lazy action evaluation. Costs are never negative and the sweeps start from 0, so values only grow, and an action's last computed value is a lower bound on its value now. The previous best action is computed first. Another action is computed only while its bound is below the best value, and the whole scan is skipped while the smallest bound of the other actions is no better. On the ring probe this cuts the Q evaluations from about 19 to about 1.3 per state per sweep. Costs are checked to be non-negative.
+    - Numeric state keys (`stateCode`, `decodeStateCode`, `stateCodeBits` in `abstract.ts`), interned through `Map<number, number>`; the string `stateKey` stays in `ExploredGraph.keys`.
+    - Per-state caching in `enumerateAbstractActions`: rows once per state, pools once per (prism, replaced row), one Occultist offer per row (candidates, a shared `groupedOfferChances` memo signature, shared hit lists), numeric merge keys, and no spreads or splices in the outcome loops. The explorer reuses an action object when a graph's numbering matches its own (the first graph), and numbers states through an array, not a map.
+    - Worklist `almostSureWinning` over shared `MdpEdges` (built once in `planSafe` for its three fixpoints, and once in `maxSuccessProbability`).
+  - Tried and dropped: skipping states none of whose successors changed. Almost every state changes on every sweep in the slow cases, and marking predecessors cost more than it saved: the ring probe's planSafe went from 1.6 s without it to 3.4 s with it. Also dropped: canonical shared state objects for outcomes, which gave no gain.
+  - The performance test (`perf.test.ts`) runs in its own Vitest project group after every other file (`vitest.config.ts`), because with the other workers busy its figures more than doubled. Each figure is the best of 3 solves. It also logs the solve time with the dependence check.
+  - Figures (Node, dependence check off, total ms, quiet machine; v1 baseline in brackets): 1 magic boots 61-98 (162); 4 legendary pants 170-200 (390); 5 rare ring 950-1060 (1862); 6 rare boots 270-340 (677); probe ring, no prisms 3050-3380 (7488); probe pants, no prisms 1450-1870 (3484); probe empty amulet 2470-2850 (5148). The axe, amulet and skill-rank cases stay at 4 ms or less. Every probe meets its 4 s target. The ring case is on the edge of its 1 s target, between 950 and 1060 ms across runs. Its exploration (about 550-650 ms, mostly allocation and garbage collection for 12 148 states and 368 000 actions) is the remaining cost. Under heavy load from other processes on the machine (load average about 60 on 12 cores), the figures more than doubled and the test failed once. They are machine-dependent.
 
 ### Task 5: Deferred dependence check and solve timing across the worker
 

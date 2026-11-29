@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FAIL, type MdpAction } from './mdp.ts';
-import { act, mdp } from './testMdp.ts';
-import { almostSureWinning, policyReachable, policyReachesGoalSurely, reachesGoal } from './winning.ts';
+import { makeRng } from '../test/prng.ts';
+import { act, mdp, randomMdp } from './testMdp.ts';
+import { referenceAlmostSureWinning } from './testReference.ts';
+import { almostSureWinning, mdpEdges, policyReachable, policyReachesGoalSurely, reachesGoal, reachesGoalByAnyAction, type ActionFilter } from './winning.ts';
 
 const safeOnly = (_: number, a: MdpAction): boolean => a.safe;
 
@@ -76,5 +78,46 @@ describe('policy checks', () => {
   it('computes positive reachability through given actions', () => {
     expect(reachesGoal(m, [[1], [0], [], [0]])).toEqual([false, false, true, false]);
     expect(reachesGoal(m, [[0], [0], [], [0]])).toEqual([true, true, true, false]);
+  });
+});
+
+describe('worklist fixpoint', () => {
+  const filters: readonly [string, ActionFilter][] = [
+    ['every action', () => true],
+    ['safe', (_, a) => a.safe],
+    ['safe, not hitting a held row', (_, a) => a.safe && !a.hitsHeld],
+    ['safe, not hitting a ready row', (_, a) => a.safe && !a.hitsReady],
+  ];
+
+  it('equals the v1 fixpoint on random MDPs, with and without shared edges', () => {
+    const rng = makeRng(4242);
+    let lost = 0;
+    for (let n = 0; n < 400; n++) {
+      const m = randomMdp(rng, rng.int(1, 40));
+      const edges = mdpEdges(m);
+      for (const [, allowed] of filters) {
+        const expected = referenceAlmostSureWinning(m, allowed);
+        expect(almostSureWinning(m, allowed)).toEqual(expected);
+        expect(almostSureWinning(m, allowed, edges)).toEqual(expected);
+        lost += expected.win.filter((w) => !w).length;
+      }
+      expect(reachesGoalByAnyAction(m, edges)).toEqual(reachesGoal(m, m.actions.map((list) => list.map((_, i) => i))));
+    }
+    // The samples exercise states leaving the set, not only trivial wins.
+    expect(lost).toBeGreaterThan(1000);
+  });
+
+  it('equals the v1 fixpoint on the hand-built MDPs above', () => {
+    const cases = [
+      mdp([false, true, false, false], [[act([[1, 0.5], [2, 0.5]]), act([[3, 1]])], [], [], [act([[1, 1]])]]),
+      mdp([false, true, false], [[act([[1, 0.99], [2, 0.01]])], [], [act([[2, 1]])]]),
+      mdp([false, true], [[act([[0, 1]])], []]),
+      mdp([false, true], [[act([[1, 0.9], [FAIL, 0.1]]), act([[1, 1]], { safe: false })], []]),
+      mdp(
+        [false, false, false, false, false, true],
+        [[act([[1, 0.5], [3, 0.5]])], [act([[2, 0.5], [4, 0.5]])], [act([[5, 1]])], [act([[5, 1]])], [act([[4, 1]])], []],
+      ),
+    ];
+    for (const m of cases) for (const [, allowed] of filters) expect(almostSureWinning(m, allowed)).toEqual(referenceAlmostSureWinning(m, allowed));
   });
 });

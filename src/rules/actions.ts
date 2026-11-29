@@ -161,7 +161,8 @@ export function cubeSourceRows(ctx: RulesContext, state: ItemState, prism: strin
 
 // --- Occultist offer --------------------------------------------------------
 
-const offerMemo = new Map<string, number>();
+/** Offer chances by offer (`k` and the groups) and then by group; cleared when it grows large. */
+const offerMemo = new Map<string, Map<number, number>>();
 
 /**
  * Chance that at least one member of group `target` is among `k` options
@@ -169,32 +170,50 @@ const offerMemo = new Map<string, number>();
  * members of weight `weights[j]` each.
  */
 export function groupedOfferChance(counts: readonly number[], weights: readonly number[], target: number, k: number): number {
+  return groupedOfferChances(counts, weights, k)(target);
+}
+
+/**
+ * `groupedOfferChance` for every group of one offer: the groups' signature
+ * and totals are computed once, for callers that ask about several groups.
+ */
+export function groupedOfferChances(counts: readonly number[], weights: readonly number[], k: number): (target: number) => number {
   const totalMembers = counts.reduce((n, c) => n + c, 0);
-  if ((counts[target] ?? 0) <= 0 || k <= 0) return 0;
-  if (k >= totalMembers) return 1;
-  const key = `${k}|${target}|${counts.map((c, j) => `${c}:${weights[j] ?? 0}`).join(',')}`;
-  const memo = offerMemo.get(key);
-  if (memo !== undefined) return memo;
-  const left = [...counts];
-  const notDrawn = (total: number, draws: number): number => {
-    if (draws === 0) return 1;
-    if (total <= 0) return 0;
-    let p = 0;
-    for (let j = 0; j < left.length; j++) {
-      const c = left[j] ?? 0;
-      if (j === target || c <= 0) continue;
-      const w = weights[j] ?? 0;
-      left[j] = c - 1;
-      p += ((c * w) / total) * notDrawn(total - w, draws - 1);
-      left[j] = c;
+  let byGroup: Map<number, number> | null = null;
+  return (target) => {
+    if ((counts[target] ?? 0) <= 0 || k <= 0) return 0;
+    if (k >= totalMembers) return 1;
+    if (byGroup === null) {
+      const key = `${k}|${counts.map((c, j) => `${c}:${weights[j] ?? 0}`).join(',')}`;
+      byGroup = offerMemo.get(key) ?? null;
+      if (byGroup === null) {
+        if (offerMemo.size > 20_000) offerMemo.clear();
+        byGroup = new Map();
+        offerMemo.set(key, byGroup);
+      }
     }
-    return p;
+    const memo = byGroup.get(target);
+    if (memo !== undefined) return memo;
+    const left = [...counts];
+    const notDrawn = (total: number, draws: number): number => {
+      if (draws === 0) return 1;
+      if (total <= 0) return 0;
+      let p = 0;
+      for (let j = 0; j < left.length; j++) {
+        const c = left[j] ?? 0;
+        if (j === target || c <= 0) continue;
+        const w = weights[j] ?? 0;
+        left[j] = c - 1;
+        p += ((c * w) / total) * notDrawn(total - w, draws - 1);
+        left[j] = c;
+      }
+      return p;
+    };
+    const total = counts.reduce((n, c, j) => n + c * (weights[j] ?? 0), 0);
+    const chance = 1 - notDrawn(total, k);
+    byGroup.set(target, chance);
+    return chance;
   };
-  const total = counts.reduce((n, c, j) => n + c * (weights[j] ?? 0), 0);
-  const chance = 1 - notDrawn(total, k);
-  if (offerMemo.size > 50_000) offerMemo.clear();
-  offerMemo.set(key, chance);
-  return chance;
 }
 
 /**
