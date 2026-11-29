@@ -225,7 +225,7 @@ describe('the plan panel', () => {
   const axe = REGRESSION.axeNoAdept;
   const state: PlannerState = { ...initialState(gameIndex), item: axe.state, target: axe.target, inventory: { ...initialState(gameIndex).inventory, ...axe.inventory } };
   const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
-  const flags = { confirming: false, changed: false, dependencePending: false };
+  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
   const panel = (onOutcome: (action: ReportOutcomeAction) => void, f = flags) =>
     createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...f }, onOutcome });
   const render = (f = flags) => renderToStaticMarkup(panel(noop, f));
@@ -295,7 +295,7 @@ describe('the plan panel', () => {
   });
 
   it('renders a followed step being confirmed, with the dependence check pending', () => {
-    const html = render({ confirming: true, changed: false, dependencePending: true });
+    const html = render({ ...flags, confirming: true, dependencePending: true });
     expect(html).toContain(STRINGS.verdict.confirming);
     expect(html).toContain('class="plan-confirming" role="status" aria-busy="true"');
     expect(html).toContain(STRINGS.verdict.dependencePending);
@@ -306,7 +306,7 @@ describe('the plan panel', () => {
   });
 
   it('renders the change notice as an alert once the confirmation differs', () => {
-    const html = render({ confirming: false, changed: true, dependencePending: false });
+    const html = render({ ...flags, changed: true });
     expect(html).toContain(STRINGS.verdict.changed);
     expect(html).toContain('role="alert"');
     expect(html).not.toContain(STRINGS.verdict.confirming);

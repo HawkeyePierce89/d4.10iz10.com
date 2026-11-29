@@ -137,21 +137,21 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - Modify: `src/ui/planFlow.ts`
 - Modify: `src/ui/planFlow.test.ts`
 
-- [ ] State:
+- [x] State:
   - `main` gains `'cancelled'`;
   - `dependence` gains `'cancelled'`;
   - new `progress: { request: 'solve' | 'dependence'; value: SolveProgress } | null`.
-- [ ] Events:
+- [x] Events:
   - `{ type: 'progress', ticket, request, progress }` is applied only for the current ticket, and only while that request is running (`main === 'running'` for solve; `dependence === 'pending'` with a `dependenceRequest` for dependence);
   - `{ type: 'cancel' }`: a running main solve becomes `main: 'cancelled'` with `shown: null`, `solveRequest: null` and `progress: null`. A followed step being confirmed is dropped too. A running dependence check becomes `dependence: 'cancelled'` with `dependenceRequest: null`; the shown result keeps `dependenceChecked: false`. In any other state, cancel is a no-op;
   - `{ type: 'retry' }` restarts the main solve for `state.inputs` with a new run number;
   - `{ type: 'retryDependence' }` builds a fresh `dependenceRequest` from the shown result under a new run of the same key.
-- [ ] `solved`, `dependenceChecked` and `failed` clear `progress`. An edit or a reported outcome starts afresh as today.
-- [ ] `PlanStatus`:
+- [x] `solved`, `dependenceChecked` and `failed` clear `progress`. An edit or a reported outcome starts afresh as today.
+- [x] `PlanStatus`:
   - `solving` carries `progress: SolveProgress | null` (null when the flow is for other inputs);
   - new `{ kind: 'cancelled' }`;
   - `ready` carries `dependenceCancelled` and `dependenceProgress`.
-- [ ] Tests:
+- [x] Tests:
   - progress for a stale ticket, or after cancel with the same ticket, changes nothing;
   - cancel during the main solve, during the confirming solve and during the dependence check gives the states above;
   - cancel when idle is a no-op;
@@ -160,7 +160,7 @@ Cancelling the confirming solve of a followed step drops the followed step and s
   - retryDependence after a cancel gives a new dependence request;
   - an edit after cancel plans afresh;
   - `flowStatus` maps every new state.
-- [ ] Run `npx vitest run src/ui/planFlow.test.ts`. It must pass before Task 4.
+- [x] Run `npx vitest run src/ui/planFlow.test.ts`. It must pass before Task 4.
 
 ### Task 4: Progress view, Cancel and retry on the page
 

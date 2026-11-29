@@ -15,10 +15,16 @@
 //   answer for another ticket is stale and ignored. The run tells apart two
 //   reports that leave the inputs unchanged (a "not offered" on a row that
 //   already holds the Occultist slot).
+// - The running request reports progress as events with its ticket; they are
+//   kept only while that request runs. Cancel stops the running request: a
+//   cancelled main solve shows nothing (a followed step being confirmed is
+//   dropped) until a retry or an edit; a cancelled dependence check keeps the
+//   plan, marked as not checked, until a retry of the check or an edit.
 
 import type { GameIndex } from '../data/gameData.ts';
 import type { AssumptionId } from '../rules/types.ts';
 import { followPlan } from '../solver/follow.ts';
+import type { SolveProgress } from '../solver/progress.ts';
 import type { DependenceMain, SolveRequestOptions } from '../solver/protocol.ts';
 import { sameNextAction } from '../solver/solve.ts';
 import type { SolveResult } from '../solver/types.ts';
@@ -66,22 +72,34 @@ export interface FlowDependenceRequest {
 
 export type ShownSource = 'solve' | 'followed';
 
+/** Which request of the flow a progress report belongs to. */
+export type FlowRequestKind = 'solve' | 'dependence';
+
+/** The latest progress report of the running request. */
+export interface FlowProgress {
+  request: FlowRequestKind;
+  value: SolveProgress;
+}
+
 export interface PlanFlowState {
   ticket: FlowTicket;
   inputs: PlanInputs;
   /** The result on the page, and where it came from; null while the first solve runs. */
   shown: { result: SolveResult; source: ShownSource } | null;
-  /** The main solve; `done` too when there is nothing to solve (no target). */
-  main: 'running' | 'done' | 'error';
+  /** The main solve; `done` too when there is nothing to solve (no target); `cancelled` until a retry or an edit. */
+  main: 'running' | 'done' | 'error' | 'cancelled';
   /** The main solve's error, as the page shows it. */
   error: string | null;
-  dependence: 'pending' | 'done' | 'notNeeded';
+  /** The dependence check; `cancelled` keeps the shown result, not checked, until a retry or an edit. */
+  dependence: 'pending' | 'done' | 'notNeeded' | 'cancelled';
   /** The confirming solve changed the verdict or the next step of the followed result. */
   changed: boolean;
   /** The solve to run for this ticket; null when there is no target. */
   solveRequest: FlowSolveRequest | null;
   /** The dependence check to run; null until the main result is in, and when none is needed. */
   dependenceRequest: FlowDependenceRequest | null;
+  /** The running request's latest progress; null when none has arrived or nothing runs. */
+  progress: FlowProgress | null;
 }
 
 export type PlanFlowEvent =
@@ -89,7 +107,11 @@ export type PlanFlowEvent =
   | { type: 'outcomeReported'; inputs: PlanInputs; followed: SolveResult | null }
   | { type: 'solved'; ticket: FlowTicket; result: SolveResult }
   | { type: 'dependenceChecked'; ticket: FlowTicket; dependsOn: readonly AssumptionId[] }
-  | { type: 'failed'; ticket: FlowTicket; message: string };
+  | { type: 'failed'; ticket: FlowTicket; message: string }
+  | { type: 'progress'; ticket: FlowTicket; request: FlowRequestKind; progress: SolveProgress }
+  | { type: 'cancel' }
+  | { type: 'retry' }
+  | { type: 'retryDependence' };
 
 function started(prev: PlanFlowState | null, inputs: PlanInputs, shown: PlanFlowState['shown']): PlanFlowState {
   const ticket = { key: inputsKey(inputs), run: (prev?.ticket.run ?? 0) + 1 };
@@ -106,6 +128,7 @@ function started(prev: PlanFlowState | null, inputs: PlanInputs, shown: PlanFlow
     changed: false,
     solveRequest: hasTarget ? { ticket, inputs: own, options } : null,
     dependenceRequest: null,
+    progress: null,
   };
 }
 
@@ -116,6 +139,15 @@ export function initialFlow(inputs: PlanInputs): PlanFlowState {
 
 function sameTicket(a: FlowTicket, b: FlowTicket): boolean {
   return a.key === b.key && a.run === b.run;
+}
+
+function dependenceRequestOf(ticket: FlowTicket, inputs: PlanInputs, result: SolveResult): FlowDependenceRequest {
+  return { ticket, inputs, main: { verdict: result.verdict, next: result.next?.action ?? null } };
+}
+
+/** The request reporting progress is the one running for the flow's ticket. */
+function isRunning(state: PlanFlowState, request: FlowRequestKind): boolean {
+  return request === 'solve' ? state.main === 'running' : state.dependence === 'pending' && state.dependenceRequest !== null;
 }
 
 /** The result differs from the other in verdict or next action. */
@@ -144,7 +176,8 @@ export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): Pla
         main: 'done',
         changed,
         dependence: needed ? 'pending' : 'notNeeded',
-        dependenceRequest: needed ? { ticket: state.ticket, inputs: state.inputs, main: { verdict: result.verdict, next: result.next?.action ?? null } } : null,
+        dependenceRequest: needed ? dependenceRequestOf(state.ticket, state.inputs, result) : null,
+        progress: null,
       };
     }
     case 'dependenceChecked': {
@@ -154,11 +187,32 @@ export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): Pla
         shown: { ...state.shown, result: { ...state.shown.result, dependsOn: event.dependsOn, dependenceChecked: true } },
         dependence: 'done',
         dependenceRequest: null,
+        progress: null,
       };
     }
     case 'failed':
-      if (!sameTicket(event.ticket, state.ticket) || state.main === 'error') return state;
-      return { ...state, shown: null, main: 'error', error: event.message, dependenceRequest: null };
+      // Only a running request can fail; an answer to a cancelled or finished one is stale.
+      if (!sameTicket(event.ticket, state.ticket) || !(isRunning(state, 'solve') || isRunning(state, 'dependence'))) return state;
+      return { ...state, shown: null, main: 'error', error: event.message, dependenceRequest: null, progress: null };
+    case 'progress':
+      if (!sameTicket(event.ticket, state.ticket) || !isRunning(state, event.request)) return state;
+      return { ...state, progress: { request: event.request, value: event.progress } };
+    case 'cancel':
+      if (state.main === 'running') {
+        // A followed step that was never confirmed is not left on screen.
+        return { ...state, shown: null, main: 'cancelled', changed: false, solveRequest: null, progress: null };
+      }
+      if (isRunning(state, 'dependence')) return { ...state, dependence: 'cancelled', dependenceRequest: null, progress: null };
+      return state;
+    case 'retry':
+      if (state.main !== 'cancelled') return state;
+      return started(state, state.inputs, null);
+    case 'retryDependence': {
+      if (state.dependence !== 'cancelled' || state.shown === null) return state;
+      // A new run of the same inputs, so an answer to the cancelled check is stale.
+      const ticket = { key: state.ticket.key, run: state.ticket.run + 1 };
+      return { ...state, ticket, dependence: 'pending', dependenceRequest: dependenceRequestOf(ticket, state.inputs, state.shown.result), progress: null };
+    }
   }
 }
 
@@ -198,7 +252,12 @@ export function outcomeEvent(state: PlanFlowState, current: PlanInputs, after: P
 /** Where the page's planning stands. */
 export type PlanStatus =
   | { kind: 'noTarget' }
-  | { kind: 'solving' }
+  | {
+      kind: 'solving';
+      /** The main solve's latest progress; null before the first report and when the flow is for other inputs. */
+      progress: SolveProgress | null;
+    }
+  | { kind: 'cancelled' }
   | { kind: 'error'; message: string }
   | {
       kind: 'ready';
@@ -209,6 +268,10 @@ export type PlanStatus =
       changed: boolean;
       /** The dependence check has not answered yet. */
       dependencePending: boolean;
+      /** The dependence check was cancelled: the result is not checked against the unconfirmed rules. */
+      dependenceCancelled: boolean;
+      /** The running dependence check's latest progress; null when none runs or none has arrived. */
+      dependenceProgress: SolveProgress | null;
     };
 
 /**
@@ -218,14 +281,18 @@ export type PlanStatus =
  */
 export function flowStatus(state: PlanFlowState, current: PlanInputs): PlanStatus {
   if (current.target.affixes.length === 0) return { kind: 'noTarget' };
-  if (state.ticket.key !== inputsKey(current)) return { kind: 'solving' };
+  if (state.ticket.key !== inputsKey(current)) return { kind: 'solving', progress: null };
   if (state.main === 'error') return { kind: 'error', message: state.error ?? '' };
-  if (state.shown === null) return { kind: 'solving' };
+  if (state.main === 'cancelled') return { kind: 'cancelled' };
+  const progress = state.progress;
+  if (state.shown === null) return { kind: 'solving', progress: progress?.request === 'solve' ? progress.value : null };
   return {
     kind: 'ready',
     result: state.shown.result,
     confirming: state.shown.source === 'followed' && state.main === 'running',
     changed: state.changed,
     dependencePending: state.dependence === 'pending',
+    dependenceCancelled: state.dependence === 'cancelled',
+    dependenceProgress: progress?.request === 'dependence' ? progress.value : null,
   };
 }

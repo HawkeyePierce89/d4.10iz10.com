@@ -710,9 +710,10 @@ describe('plan panel, errors and footer', () => {
     const render = (status: Parameters<typeof PlanPanel>[0]['status']): string =>
       renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state, status, onOutcome: noop }));
     expect(render({ kind: 'noTarget' })).toContain(STRINGS.verdict.noTarget);
-    expect(render({ kind: 'solving' })).toContain(STRINGS.verdict.solving);
+    expect(render({ kind: 'solving', progress: null })).toContain(STRINGS.verdict.solving);
+    expect(render({ kind: 'cancelled' })).toContain(STRINGS.verdict.cancelled);
     expect(render({ kind: 'error', message: 'boom' })).toContain('boom');
-    const flags = { confirming: false, changed: false, dependencePending: false };
+    const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
     const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
     expect(ready).toContain(STRINGS.next.heading);

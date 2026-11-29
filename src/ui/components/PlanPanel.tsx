@@ -19,6 +19,7 @@ export interface PlanPanelProps {
 export function PlanPanel({ index, state, status, onOutcome }: PlanPanelProps) {
   if (status.kind === 'noTarget') return <p className="plan-status">{STRINGS.verdict.noTarget}</p>;
   if (status.kind === 'solving') return <p className="plan-status" aria-busy="true">{STRINGS.verdict.solving}</p>;
+  if (status.kind === 'cancelled') return <p className="plan-status">{STRINGS.verdict.cancelled}</p>;
   if (status.kind === 'error') return <p className="plan-status problems" role="alert">{status.message}</p>;
   const view = resultView(index, state, status.result, status);
   return (
