@@ -207,7 +207,7 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - Modify: `src/ui/affixOptions.ts`
 - Create: `src/ui/combobox.test.ts`; modify `src/ui/affixOptions.test.ts` (if present; otherwise add the cases to `combobox.test.ts`)
 
-- [ ] `ComboboxState { query: string; open: boolean; active: number }`, where `active` is -1 for none. `comboboxStep(state, event, matches)` returns `{ state, add: string | null, preventDefault: boolean }` for these events:
+- [x] `ComboboxState { query: string; open: boolean; active: number }`, where `active` is -1 for none. `comboboxStep(state, event, matches)` returns `{ state, add: string | null, preventDefault: boolean }` for these events:
   - `focus` and `input(text)` open the list; input resets `active`;
   - `ArrowDown` and `ArrowUp` open the list if it is closed and move with wrap-around;
   - `Enter` adds `matches[active]`, or the only match when there is exactly one, then clears the query and resets `active`. In all other cases it adds nothing;
@@ -215,12 +215,12 @@ Cancelling the confirming solve of a followed step drops the followed step and s
   - `Tab` closes without adding and does not prevent default;
   - `blur` closes;
   - `select(name)` adds only a name present in `matches`.
-- [ ] Free text is never added.
-- [ ] `matchRanges(name, query)` in `affixOptions.ts` uses the same normalization as `searchAffixes`, with offsets kept against the original name. It returns the segments `{ text, match }` used to mark the matched parts.
-- [ ] Tests:
+- [x] Free text is never added.
+- [x] `matchRanges(name, query)` in `affixOptions.ts` uses the same normalization as `searchAffixes`, with offsets kept against the original name. It returns the segments `{ text, match }` used to mark the matched parts.
+- [x] Tests:
   - every key path, including wrap-around, Enter with one match, Enter with none, Enter with several matches and no active option, Escape keeping the text, Tab not adding, and select of a name outside the matches being refused;
   - `matchRanges` on multi-word, apostrophe and case variants, and on an empty query.
-- [ ] Run `npx vitest run src/ui/combobox.test.ts`. It must pass before Task 6.
+- [x] Run `npx vitest run src/ui/combobox.test.ts`. It must pass before Task 6.
 
 ### Task 6: AffixCombobox replaces AffixPicker in both lists
 
