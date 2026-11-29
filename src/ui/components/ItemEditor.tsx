@@ -1,29 +1,27 @@
 import type { Dispatch } from 'react';
 import type { GameIndex } from '../../data/gameData.ts';
 import { checkItemState } from '../../rules/state.ts';
-import { MAX_ROWS, type ItemState, type Rarity } from '../../rules/types.ts';
-import { legalAffixNames } from '../affixOptions.ts';
-import type { PlannerAction, RowFlag } from '../reducer.ts';
+import type { ItemState, Rarity, Target } from '../../rules/types.ts';
+import type { PlannerAction } from '../reducer.ts';
 import { itemTypeLabel, RARITY_LABELS, stateProblemText, STRINGS } from '../strings.ru.ts';
+import { affixListsView } from '../viewModel.ts';
 import { AffixPicker } from './AffixPicker.tsx';
+import { KeptMark } from './KeptMark.tsx';
 
 export interface ItemEditorProps {
   index: GameIndex;
   item: ItemState;
+  target: Target;
   dispatch: Dispatch<PlannerAction>;
 }
 
 const RARITIES: readonly Rarity[] = ['nonLegendary', 'legendary'];
 
-const FLAGS: readonly { flag: RowFlag; label: string; title: string }[] = [
-  { flag: 'enchanted', label: STRINGS.item.enchanted, title: STRINGS.item.enchantedTitle },
-];
-
 /** The left column: item type, rarity and the item's rows. */
-export function ItemEditor({ index, item, dispatch }: ItemEditorProps) {
-  const used = item.rows.map((r) => r.affix);
+export function ItemEditor({ index, item, target, dispatch }: ItemEditorProps) {
+  const list = affixListsView(index, { item, target }).current;
   const problems = checkItemState(index, item);
-  const full = item.rows.length >= MAX_ROWS;
+  const full = list.full;
 
   return (
     <section className="column item-editor" aria-labelledby="item-heading">
@@ -55,22 +53,18 @@ export function ItemEditor({ index, item, dispatch }: ItemEditorProps) {
       <h3>{STRINGS.item.rowsHeading}</h3>
       {item.rows.length === 0 && <p className="empty">{STRINGS.item.noRows}</p>}
       <ol className="rows">
-        {item.rows.map((row, i) => (
-          <li key={`${i}-${row.affix}`} className="row">
-            <AffixPicker
-              label={`${STRINGS.item.rowsHeading} ${i + 1}`}
-              options={legalAffixNames(index, item.itemType, used.filter((a) => a !== row.affix))}
-              value={row.affix}
-              onChange={(affix) => dispatch({ type: 'setRowAffix', index: i, affix })}
-            />
+        {list.rows.map((row) => (
+          <li key={row.key} className={row.kept ? 'row kept' : 'row'}>
+            <span className="affix-name">
+              {row.kept && <KeptMark />}
+              {row.affix}
+            </span>
             <div className="row-flags">
-              {FLAGS.map(({ flag, label, title }) => (
-                <label key={flag} title={title} className="toggle">
-                  <input type="checkbox" checked={row[flag]} onChange={() => dispatch({ type: 'toggleRowFlag', index: i, flag })} />
-                  {label}
-                </label>
-              ))}
-              <button type="button" onClick={() => dispatch({ type: 'removeRow', index: i })}>
+              <label title={STRINGS.item.enchantedTitle} className="toggle">
+                <input type="checkbox" checked={row.enchanted} onChange={() => dispatch({ type: 'toggleEnchanted', index: row.index })} />
+                {STRINGS.item.enchanted}
+              </label>
+              <button type="button" onClick={() => dispatch({ type: 'removeRow', index: row.index })}>
                 {STRINGS.item.removeRow}
               </button>
             </div>
@@ -84,7 +78,7 @@ export function ItemEditor({ index, item, dispatch }: ItemEditorProps) {
         <div className="add-row">
           <AffixPicker
             label={STRINGS.item.addRow}
-            options={legalAffixNames(index, item.itemType, used)}
+            options={list.addOptions}
             value={null}
             onChange={(affix) => dispatch({ type: 'addRow', affix })}
           />

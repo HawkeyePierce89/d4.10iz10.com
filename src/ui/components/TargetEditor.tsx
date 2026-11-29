@@ -1,22 +1,23 @@
 import type { Dispatch } from 'react';
 import type { GameIndex } from '../../data/gameData.ts';
-import { MAX_ROWS, type Target } from '../../rules/types.ts';
-import { legalAffixNames } from '../affixOptions.ts';
+import type { ItemState, Target } from '../../rules/types.ts';
 import type { PlannerAction } from '../reducer.ts';
 import { STRINGS } from '../strings.ru.ts';
+import { affixListsView } from '../viewModel.ts';
 import { AffixPicker } from './AffixPicker.tsx';
+import { KeptMark } from './KeptMark.tsx';
 
 export interface TargetEditorProps {
   index: GameIndex;
-  itemType: string;
+  item: ItemState;
   target: Target;
   dispatch: Dispatch<PlannerAction>;
 }
 
 /** The right column: the target affixes. */
-export function TargetEditor({ index, itemType, target, dispatch }: TargetEditorProps) {
-  const used = target.affixes;
-  const full = target.affixes.length >= MAX_ROWS;
+export function TargetEditor({ index, item, target, dispatch }: TargetEditorProps) {
+  const list = affixListsView(index, { item, target }).wanted;
+  const full = list.full;
 
   return (
     <section className="column target-editor" aria-labelledby="target-heading">
@@ -25,16 +26,14 @@ export function TargetEditor({ index, itemType, target, dispatch }: TargetEditor
 
       {target.affixes.length === 0 && <p className="empty">{STRINGS.target.noAffixes}</p>}
       <ol className="rows">
-        {target.affixes.map((affix, i) => (
-          <li key={`${i}-${affix}`} className="row">
-            <AffixPicker
-              label={`${STRINGS.target.heading} ${i + 1}`}
-              options={legalAffixNames(index, itemType, used.filter((a) => a !== affix))}
-              value={affix}
-              onChange={(next) => dispatch({ type: 'setTargetAffix', index: i, affix: next })}
-            />
+        {list.rows.map((row) => (
+          <li key={row.key} className={row.kept ? 'row kept' : 'row'}>
+            <span className="affix-name">
+              {row.kept && <KeptMark />}
+              {row.affix}
+            </span>
             <div className="row-flags">
-              <button type="button" onClick={() => dispatch({ type: 'removeTargetAffix', index: i })}>
+              <button type="button" onClick={() => dispatch({ type: 'removeTargetAffix', index: row.index })}>
                 {STRINGS.target.removeAffix}
               </button>
             </div>
@@ -48,7 +47,7 @@ export function TargetEditor({ index, itemType, target, dispatch }: TargetEditor
         <div className="add-row">
           <AffixPicker
             label={STRINGS.target.addAffix}
-            options={legalAffixNames(index, itemType, used)}
+            options={list.addOptions}
             value={null}
             onChange={(affix) => dispatch({ type: 'addTargetAffix', affix })}
           />

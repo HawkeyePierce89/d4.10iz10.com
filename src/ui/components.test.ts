@@ -38,7 +38,7 @@ describe('component smoke renders', () => {
   });
 
   it('renders the item editor with rows, toggles and an add-row picker', () => {
-    const html = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength+ench']), dispatch: noop }));
+    const html = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength+ench']), target: target(), dispatch: noop }));
     expect(html).toContain(STRINGS.item.heading);
     expect(html).toContain(ITEM_TYPE_LABELS.Boots);
     expect(html).toContain(RARITY_LABELS.nonLegendary);
@@ -50,18 +50,32 @@ describe('component smoke renders', () => {
     expect(html).not.toContain('role="alert"');
   });
 
+  it('marks an affix in both lists as kept, in both editors', () => {
+    const it2 = item('Boots', ['Movement Speed', 'Armor']);
+    const t = target('Movement Speed', 'Strength');
+    const left = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: it2, target: t, dispatch: noop }));
+    const right = renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, item: it2, target: t, dispatch: noop }));
+    for (const html of [left, right]) {
+      expect(html.match(/class="kept-mark"/g)).toHaveLength(1);
+      expect(html).toContain(STRINGS.lists.kept);
+    }
+    // No in-place affix change: only the add picker has a select.
+    expect(left.match(/<select/g)).toHaveLength(3);
+    expect(right.match(/<select/g)).toHaveLength(1);
+  });
+
   it('renders a full item without an add-row picker, and shows problems', () => {
-    const full = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], 'nonLegendary'), dispatch: noop }));
+    const full = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], 'nonLegendary'), target: target(), dispatch: noop }));
     expect(full).toContain(STRINGS.item.full);
     expect(full).toContain('role="alert"');
   });
 
   it('renders the target editor without a GA toggle', () => {
-    const html = renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, itemType: 'Boots', target: target('Movement Speed', 'Strength'), dispatch: noop }));
+    const html = renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, item: item('Boots', []), target: target('Movement Speed', 'Strength'), dispatch: noop }));
     expect(html).toContain(STRINGS.target.heading);
     expect(html).not.toContain('type="checkbox"');
     expect(html).toContain(STRINGS.target.addAffix);
-    expect(renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, itemType: 'Boots', target: target(), dispatch: noop }))).toContain(STRINGS.target.noAffixes);
+    expect(renderToStaticMarkup(createElement(TargetEditor, { index: gameIndex, item: item('Boots', []), target: target(), dispatch: noop }))).toContain(STRINGS.target.noAffixes);
   });
 
   it('renders the app with both columns, restoring a saved session', () => {

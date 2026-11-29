@@ -1,5 +1,6 @@
 // Planner state: the current item, the target, the assumption settings and
-// the prism inventory, with the edits the page makes to them. Pure: the
+// the prism inventory, with the edits the page makes to them. Rows and target
+// affixes are only added and removed, never changed in place. Pure: the
 // reducer is built over a game index and imports no React.
 //
 // Invariants the reducer keeps:
@@ -24,17 +25,14 @@ export interface PlannerState {
   inventory: InventoryInput;
 }
 
-export type RowFlag = 'enchanted';
-
 export type PlannerAction =
   | { type: 'setItemType'; itemType: string }
   | { type: 'setRarity'; rarity: Rarity }
   | { type: 'addRow'; affix: string }
-  | { type: 'setRowAffix'; index: number; affix: string }
   | { type: 'removeRow'; index: number }
-  | { type: 'toggleRowFlag'; index: number; flag: RowFlag }
+  /** Toggle the row's Occultist enchant; enchanting one row clears the others. */
+  | { type: 'toggleEnchanted'; index: number }
   | { type: 'addTargetAffix'; affix: string }
-  | { type: 'setTargetAffix'; index: number; affix: string }
   | { type: 'removeTargetAffix'; index: number }
   | { type: 'setAssumption'; id: AssumptionId; value: Assumptions[AssumptionId] }
   | { type: 'setPrismCount'; prism: string; count: number | null }
@@ -62,10 +60,6 @@ export function initialState(index: GameIndex): PlannerState {
 /** Four rows make the item Legendary. */
 function withRows(item: ItemState, rows: readonly Row[]): ItemState {
   return { ...item, rows, rarity: rows.length >= MAX_ROWS ? 'legendary' : item.rarity };
-}
-
-function replaceAt<T>(list: readonly T[], index: number, value: T): T[] {
-  return list.map((v, i) => (i === index ? value : v));
 }
 
 function removeAt<T>(list: readonly T[], index: number): T[] {
@@ -135,34 +129,22 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
         if (item.rows.some((r) => r.affix === action.affix)) return state;
         return { ...state, item: withRows(item, [...item.rows, makeRow(action.affix)]) };
       }
-      case 'setRowAffix': {
-        const row = item.rows[action.index];
-        if (row === undefined || !legal(item.itemType, action.affix)) return state;
-        if (item.rows.some((r, i) => i !== action.index && r.affix === action.affix)) return state;
-        return { ...state, item: withRows(item, replaceAt(item.rows, action.index, { ...row, affix: action.affix })) };
-      }
       case 'removeRow': {
         if (!inRange(item.rows, action.index)) return state;
         return { ...state, item: withRows(item, removeAt(item.rows, action.index)) };
       }
-      case 'toggleRowFlag': {
+      case 'toggleEnchanted': {
         const row = item.rows[action.index];
         if (row === undefined) return state;
-        const on = !row[action.flag];
-        let rows = replaceAt(item.rows, action.index, { ...row, [action.flag]: on });
+        const on = !row.enchanted;
         // The Occultist slot is single: enchanting one row clears the others.
-        if (action.flag === 'enchanted' && on) rows = rows.map((r, i) => (i === action.index ? r : { ...r, enchanted: false }));
+        const rows = item.rows.map((r, i) => (i === action.index ? { ...r, enchanted: on } : on ? { ...r, enchanted: false } : r));
         return { ...state, item: withRows(item, rows) };
       }
       case 'addTargetAffix': {
         if (target.affixes.length >= MAX_ROWS || !legal(item.itemType, action.affix)) return state;
         if (target.affixes.includes(action.affix)) return state;
         return { ...state, target: { affixes: [...target.affixes, action.affix] } };
-      }
-      case 'setTargetAffix': {
-        if (!inRange(target.affixes, action.index) || !legal(item.itemType, action.affix)) return state;
-        if (target.affixes.some((t, i) => i !== action.index && t === action.affix)) return state;
-        return { ...state, target: { affixes: replaceAt(target.affixes, action.index, action.affix) } };
       }
       case 'removeTargetAffix': {
         if (!inRange(target.affixes, action.index)) return state;

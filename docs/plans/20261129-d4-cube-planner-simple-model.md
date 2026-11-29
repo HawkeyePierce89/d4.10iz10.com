@@ -190,26 +190,26 @@ Decisions taken while planning:
 - Modify: `src/ui/reducer.ts`, `src/ui/viewModel.ts`, `src/ui/strings.ru.ts`, `src/ui/session.ts`
 - Tests: `src/ui/reducer.test.ts`, `viewModel.test.ts`, `session.test.ts`
 
-- [ ] Reducer:
+- [x] Reducer:
   - actions are `addRow`, `removeRow`, `toggleEnchanted` (keeps at most one enchanted row), `addTargetAffix` and `removeTargetAffix`;
   - remove `setRowAffix`, `setTargetAffix` and `RowFlag`;
   - item type, rarity, assumptions, prism counts, `reportOutcome`, `replaceItem` and `reset` are unchanged.
-- [ ] View model:
+- [x] View model:
   - `affixListsView(state)`: current rows and target entries, each with `kept` (the affix is in both lists) and the add-picker options for legal, unused affixes;
   - `advancedView(assumptions, inventory)`: a short Russian notice, or null when every assumption is at its default and every prism count is blank (for example "изменено: 1 правило, заданы запасы 2 призм");
   - a verdict-line view;
   - outcome views grouped for buttons, each carrying its `reportOutcome` action;
   - drop the GA, protection and ready texts.
-- [ ] Strings: add the kept label, the enchanted-toggle label, the Advanced heading and the notice templates. Remove every GA, protection and ready string.
-- [ ] Session:
+- [x] Strings: add the kept label, the enchanted-toggle label, the Advanced heading and the notice templates. Remove every GA, protection and ready string.
+- [x] Session:
   - a format-1 envelope (with `ga`/`manualProtect`) is discarded and the initial state loads without error;
   - the saved state contains no `ga` or `manualProtect` key.
-- [ ] Tests (criteria 4 and 7):
+- [x] Tests (criteria 4 and 7):
   - an affix in both lists is `kept` in both views;
   - default settings give a null notice;
   - changing a prism count or one assumption gives a notice;
   - serialized state and view output hold no GA or protection field.
-- [ ] Run `npm run typecheck` and `npm test`. Both must pass before Task 6.
+- [x] Run `npm run typecheck` and `npm test`. Both must pass before Task 6.
 
 ### Task 6: Components and styles
 

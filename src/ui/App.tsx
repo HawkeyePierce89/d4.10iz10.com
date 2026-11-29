@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useReducer } from 'react';
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { createSolverClient, type SolverClient } from '../solver/client.ts';
-import type { NextStep } from '../solver/types.ts';
 import { ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Settings } from './components/Settings.tsx';
@@ -10,7 +9,7 @@ import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
 import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer } from './planFlow.ts';
-import { applyOutcome, errorMessage, footerView, type OutcomeView } from './viewModel.ts';
+import { errorMessage, footerView, type ReportOutcomeAction } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -87,8 +86,7 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
 
   // A reported outcome follows the shown plan at once when it can, and the
   // confirming solve runs behind it.
-  const onOutcome = (outcome: OutcomeView, next: NextStep): void => {
-    const action = applyOutcome(outcome, next);
+  const onOutcome = (action: ReportOutcomeAction): void => {
     const event = outcomeEvent(flow, inputs, reducer(state, action), index);
     dispatch(action);
     send(event);
@@ -107,8 +105,8 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
         </button>
       </header>
       <div className="columns">
-        <ItemEditor index={index} item={state.item} dispatch={dispatch} />
-        <TargetEditor index={index} itemType={state.item.itemType} target={state.target} dispatch={dispatch} />
+        <ItemEditor index={index} item={state.item} target={state.target} dispatch={dispatch} />
+        <TargetEditor index={index} item={state.item} target={state.target} dispatch={dispatch} />
       </div>
       <PlanPanel index={index} state={state} status={status} onOutcome={onOutcome} />
       <Settings index={index} assumptions={state.assumptions} inventory={state.inventory} dispatch={dispatch} />

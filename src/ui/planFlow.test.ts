@@ -30,7 +30,7 @@ import {
 } from './planFlow.ts';
 import { makeReducer, type PlannerState } from './reducer.ts';
 import { BADGE_TEXT, STRINGS } from './strings.ru.ts';
-import { applyOutcome, outcomeViews } from './viewModel.ts';
+import { outcomeViews } from './viewModel.ts';
 
 const A = DEFAULT_ASSUMPTIONS;
 const reducer = makeReducer(gameIndex);
@@ -102,9 +102,9 @@ describe('the AC1 walk: following, then confirming, as the page runs it', () => 
             const o = drawOutcome(shown, rng);
             if (o === null || shown.next === null) break;
             // Report it through the view, as the outcome picker does.
-            const view = outcomeViews(planner.item, planner.target, shown.next.analysis).find((v) => JSON.stringify(v.item) === JSON.stringify(o.state));
+            const view = outcomeViews(planner.item, planner.target, shown.next).find((v) => JSON.stringify(v.item) === JSON.stringify(o.state));
             if (view === undefined) throw new Error('the drawn outcome has no view');
-            const after = reducer(planner, applyOutcome(view, shown.next));
+            const after = reducer(planner, view.action);
             const f = followShown(flow, planner, after);
             planner = after;
             flow = planFlowReducer(flow, { type: 'outcomeReported', inputs: after, followed: f });
@@ -180,8 +180,8 @@ describe('an outcome that adds a target affix (a new kept row)', () => {
             const shown = readyOf(flow, planner).result;
             const next = shown.next;
             if (next === null) break;
-            for (const view of outcomeViews(planner.item, planner.target, next.analysis)) {
-              const after = reducer(planner, applyOutcome(view, next));
+            for (const view of outcomeViews(planner.item, planner.target, next)) {
+              const after = reducer(planner, view.action);
               if (isGoalMet(after.item, after.target) || keptCount(after.item, after.target) <= keptCount(planner.item, planner.target)) continue;
               const event = outcomeEvent(flow, planner, after, gameIndex);
               if (event.type !== 'outcomeReported') throw new Error('not an outcome event');
@@ -200,9 +200,9 @@ describe('an outcome that adds a target affix (a new kept row)', () => {
             }
             const o = drawOutcome(shown, rng);
             if (o === null) break;
-            const view = outcomeViews(planner.item, planner.target, next.analysis).find((v) => JSON.stringify(v.item) === JSON.stringify(o.state));
+            const view = outcomeViews(planner.item, planner.target, next).find((v) => JSON.stringify(v.item) === JSON.stringify(o.state));
             if (view === undefined) throw new Error('the drawn outcome has no view');
-            const after = reducer(planner, applyOutcome(view, next));
+            const after = reducer(planner, view.action);
             if (isGoalMet(after.item, after.target)) break;
             flow = solvedFlow(planFlowReducer(flow, outcomeEvent(flow, planner, after, gameIndex)));
             planner = after;
@@ -225,8 +225,8 @@ describe('the plan flow', () => {
     const shown = readyOf(flow, planner).result;
     const next = shown.next;
     if (next === null) throw new Error('no next step');
-    for (const view of outcomeViews(planner.item, planner.target, next.analysis)) {
-      const after = reducer(planner, applyOutcome(view, next));
+    for (const view of outcomeViews(planner.item, planner.target, next)) {
+      const after = reducer(planner, view.action);
       const followed = followShown(flow, planner, after);
       if (followed !== null) return { flow: planFlowReducer(flow, { type: 'outcomeReported', inputs: after, followed }), after, followed };
     }
@@ -260,7 +260,7 @@ describe('the plan flow', () => {
     const flow = firstFlow(c);
     const next = flow.shown?.result.next;
     if (next == null) throw new Error('no next step');
-    const after = reducer(planner, applyOutcome(outcomeViews(planner.item, planner.target, next.analysis)[0]!, next));
+    const after = reducer(planner, outcomeViews(planner.item, planner.target, next)[0]!.action);
     expect(followShown(flow, { ...planner, target: target('Movement Speed') }, after)).toBeNull();
     expect(followShown(initialFlow(planner), planner, after)).toBeNull();
   });
@@ -351,9 +351,9 @@ describe('the plan flow', () => {
     const next = readyOf(flow, planner).result.next;
     if (next === null) throw new Error('no next step');
     let followedOutcomes = 0;
-    for (const view of outcomeViews(planner.item, planner.target, next.analysis)) {
+    for (const view of outcomeViews(planner.item, planner.target, next)) {
       // As the page does it: the event from the planner before and after the report.
-      const after = reducer(planner, applyOutcome(view, next));
+      const after = reducer(planner, view.action);
       const event = outcomeEvent(flow, planner, after, gameIndex);
       if (event.type !== 'outcomeReported') throw new Error('not an outcome event');
       expect(event.inputs).toEqual({ item: after.item, target: after.target, assumptions: after.assumptions, inventory: after.inventory });
@@ -435,8 +435,8 @@ describe('the deferred dependence check', () => {
     const checked = planFlowReducer(flow, { type: 'dependenceChecked', ticket: flow.ticket, dependsOn: [] });
     const next = checked.shown?.result.next;
     if (next == null) throw new Error('no next step');
-    for (const view of outcomeViews(planner.item, planner.target, next.analysis)) {
-      const after = reducer(planner, applyOutcome(view, next));
+    for (const view of outcomeViews(planner.item, planner.target, next)) {
+      const after = reducer(planner, view.action);
       const f = followShown(checked, planner, after);
       if (f === null) continue;
       const followed = planFlowReducer(checked, { type: 'outcomeReported', inputs: after, followed: f });

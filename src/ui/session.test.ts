@@ -1,7 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { buildIndex, gameData, gameIndex } from '../data/gameData.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
+import { App } from './App.tsx';
+import { STRINGS } from './strings.ru.ts';
 import { MemoryStorage } from './testStorage.ts';
 import { loadSession, parseSession, saveSession, serializeSession, sessionKey, SESSION_FORMAT, SESSION_KEY_PREFIX } from './session.ts';
 
@@ -103,6 +107,14 @@ describe('session persistence', () => {
     expect(storage.map.has(sessionKey(gameIndex))).toBe(false);
     // Even with the current format number, the old shapes do not parse.
     expect(parseSession(gameIndex, JSON.stringify({ ...old, format: SESSION_FORMAT }))).toBeNull();
+
+    // The page then starts from the initial state, without error.
+    storage.setItem(sessionKey(gameIndex), JSON.stringify(old));
+    const html = renderToStaticMarkup(createElement(App, { storage }));
+    expect(html).toContain(STRINGS.verdict.noTarget);
+    expect(html).not.toContain('Movement Speed');
+    // Loading removed it; effects do not run in a server render, so nothing was saved back.
+    expect(storage.map.has(sessionKey(gameIndex))).toBe(false);
   });
 
   it('saves no Greater Affix or protection key', () => {

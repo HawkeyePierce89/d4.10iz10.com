@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
-import { analyzeAction, enumerateActions } from '../rules/actions.ts';
+import { analyzeAction, enumerateActions, type ActionAnalysis } from '../rules/actions.ts';
 import { ASSUMPTION_IDS, ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
 import { isGoalMet } from '../rules/target.ts';
@@ -22,17 +22,20 @@ import { Settings } from './components/Settings.tsx';
 import { VerdictPanel } from './components/VerdictPanel.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { saveSession } from './session.ts';
-import { ASSUMPTION_TEXT, BADGE_TEXT, STRINGS, type BadgeKind } from './strings.ru.ts';
+import { ASSUMPTION_TEXT, BADGE_TEXT, ruPlural, STRINGS, type BadgeKind } from './strings.ru.ts';
+import { serializeSession } from './session.ts';
 import { MemoryStorage } from './testStorage.ts';
 import {
   actionView,
-  applyOutcome,
+  advancedView,
+  affixListsView,
   COST_WARNING_PRISMS,
   errorMessage,
   footerView,
   formatChance,
   formatEstimate,
   itemRowText,
+  outcomeGroups,
   outcomeViews,
   parseCountInput,
   prismCountsView,
@@ -42,6 +45,7 @@ import {
   settingsView,
   stepRowText,
   stepView,
+  verdictLine,
   type ResultView,
 } from './viewModel.ts';
 
@@ -55,6 +59,9 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 const noop = (): void => {};
+
+/** An analysed action as the next step it would be. */
+const asNext = (analysis: ActionAnalysis): NextStep => ({ action: analysis.action, analysis });
 
 interface Case {
   item: ItemState;
@@ -445,7 +452,7 @@ describe('outcome reporting', () => {
 
     const picked = outcomes[0];
     if (picked === undefined) throw new Error('no outcome');
-    const after = reducer(state, applyOutcome(picked, must(r.next)));
+    const after = reducer(state, picked.action);
     expect(after.item).toEqual(picked.item);
     expect(after.item).not.toEqual(state.item);
     expect(after.target).toEqual(state.target);
@@ -469,21 +476,21 @@ describe('outcome reporting', () => {
         (o) => !isGoalMet(o.item, two.target) && usesAdept(solve(o.item, two.target, DEFAULT_ASSUMPTIONS, base.inventory, { checkDependence: false })),
       ),
     );
-    const one = reducer(two, applyOutcome(picked, next));
+    const one = reducer(two, picked.action);
     expect(one.item).toEqual(picked.item);
     expect(one.inventory[ADEPT]).toBe(1);
     // Other counts are untouched.
     expect({ ...one.inventory, [ADEPT]: 2 }).toEqual(two.inventory);
-    const zero = reducer(one, applyOutcome(picked, next));
+    const zero = reducer(one, picked.action);
     expect(zero.inventory[ADEPT]).toBe(0);
-    expect(reducer(zero, applyOutcome(picked, next)).inventory[ADEPT]).toBe(0);
+    expect(reducer(zero, picked.action).inventory[ADEPT]).toBe(0);
     // At zero the next solve treats the prism as unavailable: no step of its plan uses it.
     expect(isPrismAvailable(zero.inventory, ADEPT)).toBe(false);
     const atZero = solve(zero.item, zero.target, zero.assumptions, zero.inventory, { checkDependence: false });
     expect(atZero.verdict).toBe('safe');
     expect(usesAdept(atZero)).toBe(false);
     // A blank count stays blank.
-    const blank = reducer({ ...two, inventory: base.inventory }, applyOutcome(picked, next));
+    const blank = reducer({ ...two, inventory: base.inventory }, picked.action);
     expect(blank.inventory[ADEPT]).toBeNull();
   });
 
@@ -492,8 +499,9 @@ describe('outcome reporting', () => {
     const state = { ...plannerState('safe'), inventory: Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 3])) };
     const action = { kind: 'occultist' as const, row: 1, affix: 'Weapon Damage' };
     const analysis = must(analyzeAction(ctxWith(), state.item, state.target, action));
-    const o = must(outcomeViews(state.item, state.target, analysis)[0]);
-    expect(reducer(state, applyOutcome(o, { action, analysis })).inventory).toEqual(state.inventory);
+    const o = must(outcomeViews(state.item, state.target, { action, analysis })[0]);
+    expect(o.action.prism).toBeNull();
+    expect(reducer(state, o.action).inventory).toEqual(state.inventory);
   });
 
   it('offers "not offered" on a non-keep Occultist step, with chances for one enchant (AC6)', () => {
@@ -514,7 +522,7 @@ describe('outcome reporting', () => {
     // Reported, it keeps the affix and GA, marks the row enchanted, and the next solve plans with the slot taken.
     const reducer = makeReducer(gameIndex);
     const before: PlannerState = { item: state, target: t, assumptions: { ...DEFAULT_ASSUMPTIONS }, inventory: initialState(gameIndex).inventory };
-    const after = reducer(before, applyOutcome(missed, next));
+    const after = reducer(before, missed.action);
     expect(after.item.rows[3]).toEqual({ ...state.rows[3], enchanted: true });
     expect(after.inventory).toEqual(before.inventory);
     const again = solve(after.item, after.target, after.assumptions, after.inventory, { checkDependence: false });
@@ -525,7 +533,7 @@ describe('outcome reporting', () => {
     expect(again.next?.action).toMatchObject({ kind: 'occultist', row: 3 });
     // A keep is certain: its chance is not labelled per enchant.
     const keep = { kind: 'occultist' as const, row: 0, affix: 'Strength' };
-    const kept = outcomeViews(state, t, must(analyzeAction(ctxWith(), state, t, keep)));
+    const kept = outcomeViews(state, t, asNext(must(analyzeAction(ctxWith(), state, t, keep))));
     expect(kept.map((o) => o.chance)).toEqual([formatChance(1)]);
   });
 
@@ -541,7 +549,7 @@ describe('outcome reporting', () => {
     const t = target('Z');
     const reroll = analyzeAction(ctx, state, t, { kind: 'cube', operation: 'focusedReroll', recipe: 'focusedReroll_P', prism: 'P' });
     if (reroll === null) throw new Error('reroll not legal');
-    const views = outcomeViews(state, t, reroll);
+    const views = outcomeViews(state, t, asNext(reroll));
     expect(views).toHaveLength(reroll.outcomes.length);
     const rowOf = new Map(reroll.outcomes.map((o, i) => [String(i), o.sourceRow ?? -1]));
     const rows = views.map((v) => rowOf.get(v.key) ?? -2);
@@ -557,7 +565,7 @@ describe('outcome reporting', () => {
 
     const remove = analyzeAction(ctx, state, t, { kind: 'cube', operation: 'removeAffix', recipe: 'removeAffix_none', prism: null });
     if (remove === null) throw new Error('remove not legal');
-    expect(outcomeViews(state, t, remove).map((v) => v.text)).toEqual([0, 1].map((i) => STRINGS.outcome.removed(itemRowText(state, t, i))));
+    expect(outcomeViews(state, t, asNext(remove)).map((v) => v.text)).toEqual([0, 1].map((i) => STRINGS.outcome.removed(itemRowText(state, t, i))));
   });
 
   it('offers every member of a junk class as an Occultist outcome', () => {
@@ -720,5 +728,150 @@ describe('plan panel, errors and footer', () => {
     const html = renderToStaticMarkup(createElement(App, { storage, solver: { solve: () => new Promise<SolveResult>(noop), dependence: () => new Promise<AssumptionId[]>(noop), dispose: noop } }));
     expect(html).toContain(STRINGS.verdict.solving);
     expect(html).not.toContain(STRINGS.verdict.noTarget);
+  });
+});
+
+describe('affix lists (criterion 4)', () => {
+  const state = { item: item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier']), target: target('Weapon Damage', 'Strength', 'Life On Hit') };
+
+  it('marks an affix in both lists as kept, in both lists', () => {
+    const { current, wanted } = affixListsView(gameIndex, state);
+    expect(current.rows.map((r) => [r.affix, r.kept, r.enchanted])).toEqual([
+      ['Strength', true, false],
+      ['Life On Hit', true, true],
+      ['Fire Damage Multiplier', false, false],
+    ]);
+    expect(wanted.rows.map((r) => [r.affix, r.kept])).toEqual([
+      ['Weapon Damage', false],
+      ['Strength', true],
+      ['Life On Hit', true],
+    ]);
+    expect(wanted.rows.every((r) => !r.enchanted)).toBe(true);
+    expect(current.rows.map((r) => r.index)).toEqual([0, 1, 2]);
+    expect(new Set([...current.rows, ...wanted.rows].map((r) => r.key)).size).toBe(6);
+  });
+
+  it('offers the legal affixes not in the list yet, and none in a full list', () => {
+    const { current, wanted } = affixListsView(gameIndex, state);
+    const legal = gameIndex.legalAffixes('Axe').map((a) => a.name);
+    expect(current.addOptions).toEqual(legal.filter((a) => !['Strength', 'Life On Hit', 'Fire Damage Multiplier'].includes(a)));
+    expect(wanted.addOptions).toEqual(legal.filter((a) => !['Weapon Damage', 'Strength', 'Life On Hit'].includes(a)));
+    // An affix on the item can still be wanted, and the other way round.
+    expect(wanted.addOptions).toContain('Fire Damage Multiplier');
+    expect(current.addOptions).toContain('Weapon Damage');
+    expect(current.addOptions).not.toContain('Movement Speed');
+    expect(current.full || wanted.full).toBe(false);
+
+    const full = affixListsView(gameIndex, { item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target: target() });
+    expect(full.current.full).toBe(true);
+    expect(full.current.addOptions).toEqual([]);
+    expect(full.current.rows.every((r) => !r.kept)).toBe(true);
+    expect(full.wanted.addOptions).toEqual(legal);
+  });
+});
+
+describe('the Advanced notice (criterion 7)', () => {
+  const blank = initialState(gameIndex).inventory;
+  const [first, second] = ASSUMPTION_IDS;
+  if (first === undefined || second === undefined) throw new Error('fewer than two assumptions');
+  const changed = (id: AssumptionId) => {
+    const other = (ASSUMPTIONS[id].choices as readonly { value: unknown }[]).find((c) => c.value !== DEFAULT_ASSUMPTIONS[id]);
+    return { ...DEFAULT_ASSUMPTIONS, [id]: must(other).value };
+  };
+
+  it('has no notice at the default settings and blank prism counts', () => {
+    expect(advancedView(DEFAULT_ASSUMPTIONS, blank)).toEqual({ heading: STRINGS.advanced.heading, notice: null });
+  });
+
+  it('notes a non-default assumption', () => {
+    for (const id of ASSUMPTION_IDS) expect(advancedView(changed(id), blank).notice).toBe('изменено: 1 правило');
+    const two = { ...changed(first), [second]: changed(second)[second] };
+    expect(advancedView(two, blank).notice).toBe('изменено: 2 правила');
+  });
+
+  it('notes an entered prism count, zero included', () => {
+    expect(advancedView(DEFAULT_ASSUMPTIONS, { ...blank, [ADEPT]: 0 }).notice).toBe('заданы запасы 1 призмы');
+    expect(advancedView(DEFAULT_ASSUMPTIONS, { ...blank, [ADEPT]: 3, [PROTECTOR]: 1 }).notice).toBe('заданы запасы 2 призм');
+    expect(advancedView(changed(first), { ...blank, [ADEPT]: 3, [PROTECTOR]: 1 }).notice).toBe('изменено: 1 правило, заданы запасы 2 призм');
+  });
+
+  it('agrees with the planner state the reducer keeps', () => {
+    const reducer = makeReducer(gameIndex);
+    let s = initialState(gameIndex);
+    s = reducer(s, { type: 'setPrismCount', prism: ADEPT, count: 2 });
+    expect(advancedView(s.assumptions, s.inventory).notice).not.toBeNull();
+    s = reducer(s, { type: 'setPrismCount', prism: ADEPT, count: null });
+    expect(advancedView(s.assumptions, s.inventory).notice).toBeNull();
+  });
+
+  it('picks the Russian plural form', () => {
+    const forms = [1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map((n) => ruPlural(n, 'one', 'few', 'many'));
+    expect(forms).toEqual(['one', 'few', 'few', 'many', 'many', 'many', 'many', 'one', 'few', 'many', 'many']);
+  });
+});
+
+describe('the verdict line and the outcome buttons', () => {
+  it('gives one verdict line with glyph, label and meaning', () => {
+    for (const kind of ['done', 'safe', 'safeNeedsPrisms', 'risky', 'impossible'] as const) {
+      expect(verdictLine(kind)).toEqual({ kind, glyph: BADGE_TEXT[kind].glyph, label: BADGE_TEXT[kind].label, text: STRINGS.verdict[kind] });
+    }
+    expect(view('safe').line).toEqual(verdictLine('safe'));
+    expect(view('risky').line.kind).toBe('risky');
+  });
+
+  it('groups the outcomes by the row they change, each carrying the action that reports it', () => {
+    const c = plannerState('risky');
+    const next = must(result('risky').next);
+    const groups = outcomeGroups(c.item, c.target, next);
+    const flat = outcomeViews(c.item, c.target, next);
+    expect(groups.flatMap((g) => g.outcomes)).toEqual(flat);
+    expect(new Set(groups.map((g) => g.key)).size).toBe(groups.length);
+    for (const g of groups) {
+      expect(g.label).toBe(g.key === '' ? STRINGS.next.outcomesAdded : g.key);
+      for (const o of g.outcomes) expect(o.group).toBe(g.key);
+    }
+    const prism = next.action.kind === 'cube' ? next.action.prism : null;
+    for (const o of flat) expect(o.action).toEqual({ type: 'reportOutcome', item: o.item, prism });
+    expect(actionView(gameIndex, c.item, c.target, next).outcomeGroups).toEqual(groups);
+    // A kept row the step can change is marked in its group label.
+    expect(groups.some((g) => g.label.includes(STRINGS.row.kept))).toBe(true);
+  });
+
+  it('puts the outcomes that add a row in their own group', () => {
+    const c = plannerState('safe');
+    const next = must(result('safe').next);
+    expect(next.action).toMatchObject({ kind: 'cube', operation: 'addAffix' });
+    const groups = outcomeGroups(c.item, c.target, next);
+    expect(groups.map((g) => g.label)).toEqual([STRINGS.next.outcomesAdded]);
+    expect(must(groups[0]).outcomes.every((o) => o.action.type === 'reportOutcome')).toBe(true);
+  });
+});
+
+describe('no Greater Affix or protection field (criterion 4)', () => {
+  /** Every key of every object in a parsed JSON value. */
+  function keys(value: unknown, out: string[] = []): string[] {
+    if (Array.isArray(value)) for (const v of value) keys(v, out);
+    else if (typeof value === 'object' && value !== null) {
+      for (const [k, v] of Object.entries(value)) {
+        out.push(k);
+        keys(v, out);
+      }
+    }
+    return out;
+  }
+
+  it('holds none in the serialized state nor in the views', () => {
+    const state = plannerState('risky');
+    const outputs = [
+      serializeSession(gameIndex, state),
+      JSON.stringify(affixListsView(gameIndex, state)),
+      JSON.stringify(advancedView(state.assumptions, state.inventory)),
+      ...(['safe', 'farm', 'risky', 'done', 'family'] as const).map((n) => JSON.stringify(view(n))),
+    ];
+    for (const text of outputs) {
+      for (const k of keys(JSON.parse(text))) expect(k).not.toMatch(/^ga$|protect|ready|greater/i);
+      // Nor any text about them: no Greater Affix, no protected rows.
+      expect(text).not.toMatch(/Greater Affix|\bGA\b|защищ/i);
+    }
   });
 });
