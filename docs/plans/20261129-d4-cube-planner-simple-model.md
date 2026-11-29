@@ -170,19 +170,19 @@ Decisions taken while planning:
 - Modify: `src/solver/exactness.test.ts`, `src/solver/perf.test.ts`
 - Create: `src/solver/fixtures/exactness.json`
 
-- [ ] Rebuild the corpus definition:
+- [x] Rebuild the corpus definition:
   - the regression cases and probes, with the dependence check, through both paths (`solve`, and the split worker path);
   - 200 `randomStart` samples and 100 `randomKeptStart` samples without the check, skipping seeds that hit the cap or are already done.
-- [ ] Record mode `RECORD_EXACTNESS_FIXTURE=1` writes `fixtures/exactness.json` once, from this change's solver. The header and `note` say it holds the kept-row model's results and must not be re-recorded from a later optimisation.
-- [ ] Compare mode is the default, with the same projection and the same 1e-9 relative tolerance, plus the input check against the regenerated definition.
-- [ ] Run `perf.test.ts`:
+- [x] Record mode `RECORD_EXACTNESS_FIXTURE=1` writes `fixtures/exactness.json` once, from this change's solver. The header and `note` say it holds the kept-row model's results and must not be re-recorded from a later optimisation.
+- [x] Compare mode is the default, with the same projection and the same 1e-9 relative tolerance, plus the input check against the regenerated definition.
+- [x] Run `perf.test.ts`:
   - each regression case's main result ≤ 1 s;
   - each probe ≤ 4 s;
   - each `followPlan` call ≤ 50 ms;
   - margin 1.5.
 
   Cases 4 and 5 and the probes now take the risky path. If any figure misses its target, record it in the Notes instead of weakening exactness.
-- [ ] Run `npm test`. It must pass before Task 5.
+- [x] Run `npm test`. It must pass before Task 5.
 
 ### Task 5: Page logic: two lists, kept marks, Advanced summary, outcome buttons
 
@@ -300,7 +300,8 @@ Confirmed in Task 3: the results that differ from the previous model, from a com
   - No verdict moves from safe to impossible, and no sample hits the state cap. The largest safe route in this corpus is about 65 operations, far below `EXPENSIVE_ROUTE_OPERATIONS`.
 - Acceptance tests added: criterion 1 in `property.test.ts` (seeded random items and targets of every item type, four assumption sets; every safe result's `policySteps` has empty `keptHits`, and seeded concrete walks with `followPlan` check every step with the rules layer's `analyzeAction`), criterion 2 in `regression.test.ts`, criterion 3 in `keptWalk.test.ts` (every safe case and probe, 20 seeded walks each; the walks hold a target affix obtained mid-route, and a negative control shows the concrete check flags every unsafe action on the pants). The concrete walk is shared in `testFollow.ts` (`walkSafePlan`, `changesKeptRow`).
 
-- Performance (Task 4 confirms): case 5's ring (about 4.5 s, target 1 s) and the empty-amulet probe (about 34 s, target 4 s) miss their targets. Both take the risky path now, and `planRisky` dominates (about 3.8 s and 27.5 s). They are listed in `KNOWN_OVER_TARGET` in `perf.test.ts`, logged and not asserted. Case 4 (about 0.2 s) and the other probes stay within target.
+- Performance, confirmed in Task 4 (`perf.test.ts` alone, best of 3, margin 1.5): two figures miss their targets, both on the risky path, where `planRisky` dominates. Case 5's ring takes about 4.9 s (target 1 s; `planRisky` about 4.0 s) and the empty-amulet probe about 27.2 s (target 4 s; `planRisky` about 21.7 s). They are listed in `KNOWN_OVER_TARGET` in `perf.test.ts`, logged and not asserted; exactness was not traded for them. Every other entry is within target: case 4 about 0.2 s, case 6 about 0.15 s, case 1 about 0.05 s, the others under 2 ms; the probes "ring, no prisms" about 2.5 s and "pants, no prisms" about 0.06 s. `followPlan` stays far below 50 ms (at most about 0.2 ms per call; only cases 1, 2 and 6 are followable now). The deferred dependence check (logged only) is slow on the risky entries: about 8.5 s for case 5, 5.6 s for the ring probe and 70 s for the empty amulet, since each possibility assumption re-solves the risky path.
+- Exactness fixture, recorded in Task 4 (`fixtures/exactness.json`, solver `kept-row`, from the solver at commit 244c4a8): the 12 regression cases and probes with the dependence check, 200 `general` samples (seeds 20261129 to 20261395; 67 seeds skipped at the state cap or already done) and 100 `kept` samples (seeds 1000000 to 1000099, none skipped). Verdicts: named 4 safe, 1 safe if you farm, 5 risky, 2 impossible; general 125 safe, 26 safe if you farm, 19 risky, 30 impossible; kept 44 safe, 10 safe if you farm, 21 risky, 25 impossible. The comparison is spread over three files (`exactness.test.ts` for the definition, record mode and random samples, `exactness.named.test.ts` for `solve` with the check, `exactness.split.test.ts` for the split worker path) with shared helpers in `testExactness.ts`, so the slow risky entries run in parallel: the empty-amulet probe takes about 95 s per path with the dependence check, and the slowest random samples up to about 45 s. `npm test` takes about 6.5 minutes in all, the perf test included.
 
 ## Post-Completion
 

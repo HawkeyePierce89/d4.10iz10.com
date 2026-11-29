@@ -42,7 +42,8 @@ const FOLLOW_MAX_STEPS = 30;
  * Entries known to miss their target. Under the kept-row model case 5's ring
  * and the empty-amulet probe have no safe route, so they take the risky path:
  * the graph with every action, and the success-probability iteration over it
- * (`planRisky`), which dominates (measured about 4.5 s and 34 s).
+ * (`planRisky`), which dominates (measured in Task 4 of the kept-row plan: about
+ * 4.9 s and 27 s in all, of which `planRisky` about 4.0 s and 21.7 s).
  */
 const KNOWN_OVER_TARGET: Readonly<Record<string, string>> = {
   '5 rare ring': 'risky path under the kept-row model (planRisky)',
