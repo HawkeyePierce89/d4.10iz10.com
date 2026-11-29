@@ -4,9 +4,10 @@ import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '
 import { checkItemState } from '../rules/state.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
-import { ExplorationCapError } from './explore.ts';
+import { buildContext, toAbstract } from './abstract.ts';
+import { ExplorationCapError, GraphExplorer } from './explore.ts';
 import { CASES } from './regressionCases.ts';
-import { ESTIMATE_ASSUMPTIONS, prismShortfalls, smallestSets, solve, type SolveOptions } from './solve.ts';
+import { ESTIMATE_ASSUMPTIONS, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
 
@@ -203,6 +204,47 @@ describe('exploration with the prisms at hand first', () => {
     const r = run(state, t, { B: 0 }, {}, { index, cap });
     expect(r.verdict).toBe('safe');
     expect(routeOf(r)).toEqual(routeOf(run(state, t, { B: 0 }, {}, { index })));
+  });
+});
+
+describe('exploration through safe actions first', () => {
+  const sizes = (state: ItemState, t: Target): { safe: number; all: number } => {
+    const all = gameIndex.prisms.map((p) => p.id);
+    const actx = buildContext({ index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS }, state, t, all);
+    const start = toAbstract(actx, state);
+    if (start === null) throw new Error('no start');
+    const ex = new GraphExplorer(actx, start);
+    return { safe: ex.graph((a) => a.safe).states.length, all: ex.graph().states.length };
+  };
+
+  it('finds a safe route under a cap that the graph with the unsafe actions exceeds', () => {
+    const { safe, all } = sizes(SLOT_TAKEN, SLOT_TAKEN_TARGET);
+    expect(safe).toBeLessThan(all);
+    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET, {}, {}, { cap: safe, checkDependence: false });
+    expect(r.verdict).toBe('safe');
+    expect(routeOf(r)).toEqual(routeOf(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, {}, {}, { checkDependence: false })));
+  });
+
+  it('extends the graph with the unsafe actions when no route is safe', () => {
+    const { all } = sizes(TWO_GA, TWO_GA_TARGET);
+    const r = run(TWO_GA, TWO_GA_TARGET, {}, {}, { cap: all, checkDependence: false });
+    expect(r.verdict).toBe('risky');
+    expect(() => run(TWO_GA, TWO_GA_TARGET, {}, {}, { cap: all - 1, checkDependence: false })).toThrow(ExplorationCapError);
+  });
+});
+
+describe('phase profile', () => {
+  it('gives the result of a solve without the dependence check and a time per phase', () => {
+    for (const [state, t, inventory] of [
+      [SLOT_TAKEN, SLOT_TAKEN_TARGET, {}],
+      [TWO_GA, TWO_GA_TARGET, {}],
+      [CASES.axeEnchantedNoAdept.state, CASES.axeEnchantedNoAdept.target, CASES.axeEnchantedNoAdept.inventory],
+    ] as const) {
+      const { result, phases } = profileSolve(state, t, DEFAULT_ASSUMPTIONS, inventory);
+      expect(result).toEqual(run(state, t, inventory, {}, { checkDependence: false }));
+      expect(Object.keys(phases).sort()).toEqual([...SOLVE_PHASES].sort());
+      for (const p of SOLVE_PHASES) expect(phases[p]).toBeGreaterThanOrEqual(0);
+    }
   });
 });
 

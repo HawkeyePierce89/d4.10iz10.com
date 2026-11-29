@@ -17,9 +17,12 @@
 // expected consumption never changes the verdict or the route; it only adds
 // a non-blocking shortfall warning.
 //
-// The graph is explored with the prisms at hand first; the graph with every
-// prism is explored only when that is not safe, so prisms the player lacks
-// cannot push a safe solve over the state cap.
+// The graph is explored through the safe actions with the prisms at hand
+// first. Only when that is not safe is it extended with the unsafe actions
+// (for the risky routes) and with every prism, safe actions first (for the
+// prisms to farm); the graph with every action and every prism is explored
+// only for a risky route that needs a missing prism. So prisms the player
+// lacks, and unsafe actions, cannot push a safe solve over the state cap.
 //
 // The possibility assumptions (`families`, `chaoticDestination`) are
 // re-solved with their alternative value; when the verdict or the next step
@@ -32,9 +35,9 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue 
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { buildContext, toAbstract, type AbstractContext } from './abstract.ts';
+import { buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
 import { evaluatePolicy, planSafe, type SafePlan } from './cost.ts';
-import { ExplorationCapError, explore, restrictGraph, type ExploredGraph } from './explore.ts';
+import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
 import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
 import type { ExpectedMaterials, NextStep, PrismShortfall, RiskyRoute, SolveReason, SolveResult } from './types.ts';
@@ -107,13 +110,43 @@ export function smallestSets<T>(missing: readonly string[], test: (set: readonly
   return [];
 }
 
+/** Solver phases timed by `profileSolve`; each call is counted in the outermost phase it runs in. */
+export const SOLVE_PHASES = ['exploreAtHand', 'planSafe', 'exploreFull', 'farming', 'planRisky', 'routeValues', 'safeResult'] as const;
+export type SolvePhase = (typeof SOLVE_PHASES)[number];
+export type PhaseTimes = Record<SolvePhase, number>;
+
+/** Runs a phase of the solve, timing it when profiling. */
+type Clock = <T>(phase: SolvePhase, f: () => T) => T;
+
+const untimed: Clock = (_phase, f) => f();
+
+function phaseClock(times: PhaseTimes): Clock {
+  let active = false;
+  return (phase, f) => {
+    if (active) return f();
+    active = true;
+    const t0 = performance.now();
+    try {
+      return f();
+    } finally {
+      times[phase] += performance.now() - t0;
+      active = false;
+    }
+  };
+}
+
 interface Core {
+  time: Clock;
   actx: AbstractContext;
   state: ItemState;
   inventory: PrismInventory;
 }
 
 function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
+  return core.time('safeResult', () => buildSafeResult(core, g, plan));
+}
+
+function buildSafeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
   const { policy } = plan.ssp;
   const a = g.analyses[g.start]?.[policy[g.start] ?? -1];
   if (a === undefined) throw new Error('the safe plan has no action at the start');
@@ -141,6 +174,10 @@ interface RankedRoute {
 }
 
 function riskyRoutes(core: Core, g: ExploredGraph, plan: RiskyPlan): RankedRoute[] {
+  return core.time('routeValues', () => rankRoutes(core, g, plan));
+}
+
+function rankRoutes(core: Core, g: ExploredGraph, plan: RiskyPlan): RankedRoute[] {
   return riskyRouteValues(g, plan).map((r) => {
     const a = g.analyses[g.start]?.[r.first];
     if (a === undefined) throw new Error(`no action ${r.first} at the start`);
@@ -175,7 +212,15 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
   };
 }
 
-function solveCore(index: GameIndex, state: ItemState, target: Target, assumptions: Assumptions, inventory: PrismInventory, cap: number | undefined): SolveResult {
+function solveCore(
+  index: GameIndex,
+  state: ItemState,
+  target: Target,
+  assumptions: Assumptions,
+  inventory: PrismInventory,
+  cap: number | undefined,
+  time: Clock = untimed,
+): SolveResult {
   const problems = checkItemState(index, state);
   if (problems.length > 0) return emptyResult('impossible', [{ kind: 'invalidItem', problems }]);
   if (isGoalMet(state, target)) return emptyResult('done');
@@ -193,23 +238,35 @@ function solveCore(index: GameIndex, state: ItemState, target: Target, assumptio
     const set = new Set(prisms);
     return (a: { prism: string | null }) => a.prism === null || set.has(a.prism);
   };
-  const core: Core = { actx, state, inventory };
+  const core: Core = { time, actx, state, inventory };
 
-  const atHand = explore(actx, start, cap, missing.length === 0 ? undefined : usable(available));
-  const safeAtHand = planSafe(atHand);
-  if (safeAtHand.win.win[atHand.start] === true) return safeResult(core, atHand, safeAtHand);
+  // Every graph comes from one explorer, so each extends the states and
+  // actions the earlier ones built. `planSafe` only uses safe actions, so it
+  // runs on graphs explored through safe actions alone.
+  const explorer = new GraphExplorer(actx, start, cap);
+  const inHand = missing.length === 0 ? undefined : usable(available);
+  const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
 
-  // Not safe with the prisms at hand: the farming analysis needs every prism.
-  const full = missing.length === 0 ? atHand : explore(actx, start, cap);
-  const withPrisms = (prisms: readonly string[]): ExploredGraph => (prisms.length === all.length ? full : restrictGraph(full, usable(prisms)));
+  const safeAtHandGraph = time('exploreAtHand', () => explorer.graph(safeOnly(inHand)));
+  const safeAtHand = time('planSafe', () => planSafe(safeAtHandGraph));
+  if (safeAtHand.win.win[safeAtHandGraph.start] === true) return safeResult(core, safeAtHandGraph, safeAtHand);
 
-  const riskyAtHand = planRisky(atHand);
-  if (missing.length > 0 && planSafe(full).win.win[full.start] === true) {
-    const options = smallestSets(missing, (set) => {
-      const g = withPrisms([...available, ...set]);
-      const plan = planSafe(g);
-      return plan.win.win[g.start] === true ? { g, plan } : null;
-    });
+  // Not safe with the prisms at hand: the risky search needs the unsafe
+  // actions too, and the farming analysis needs every prism.
+  const atHand = time('exploreAtHand', () => explorer.graph(inHand));
+  const riskyAtHand = time('planRisky', () => planRisky(atHand));
+
+  const fullSafe = missing.length === 0 ? null : time('exploreFull', () => explorer.graph(safeOnly()));
+  const fullSafePlan = fullSafe === null ? null : time('planSafe', () => planSafe(fullSafe));
+  if (fullSafe !== null && fullSafePlan?.win.win[fullSafe.start] === true) {
+    const options = time('farming', () =>
+      smallestSets(missing, (set) => {
+        if (set.length === missing.length) return { g: fullSafe, plan: fullSafePlan };
+        const g = restrictGraph(fullSafe, usable([...available, ...set]));
+        const plan = planSafe(g);
+        return plan.win.win[g.start] === true ? { g, plan } : null;
+      }),
+    );
     const cost = (o: (typeof options)[number]): [number, number] => [o.value.plan.ssp.operations[o.value.g.start] ?? Infinity, o.value.plan.ssp.prisms[o.value.g.start] ?? Infinity];
     const ranked = [...options].sort((x, y) => {
       const [xo, xp] = cost(x);
@@ -231,13 +288,20 @@ function solveCore(index: GameIndex, state: ItemState, target: Target, assumptio
   const risky = riskyResult(core, atHand, riskyAtHand);
   if (risky !== null) return risky;
 
-  if (missing.length > 0 && (planRisky(full).success[full.start] ?? 0) > 0) {
-    const options = smallestSets(missing, (set) => {
-      const g = withPrisms([...available, ...set]);
-      const plan = planRisky(g);
-      if ((plan.success[g.start] ?? 0) <= 0) return null;
-      return riskyResult(core, g, plan);
-    });
+  // Only a risky route that needs a prism the player lacks is left: that
+  // takes every action with every prism.
+  if (missing.length > 0) {
+    const full = time('exploreFull', () => explorer.graph());
+    const fullRisky = time('planRisky', () => planRisky(full));
+    if ((fullRisky.success[full.start] ?? 0) <= 0) return emptyResult('impossible', [{ kind: 'unreachable' }]);
+    const options = time('farming', () =>
+      smallestSets(missing, (set) => {
+        const g = set.length === missing.length ? full : restrictGraph(full, usable([...available, ...set]));
+        const plan = set.length === missing.length ? fullRisky : planRisky(g);
+        if ((plan.success[g.start] ?? 0) <= 0) return null;
+        return riskyResult(core, g, plan);
+      }),
+    );
     const ranked = [...options].sort(
       (x, y) => y.value.successChance - x.value.successChance || (x.value.materials?.operations ?? 0) - (y.value.materials?.operations ?? 0),
     );
@@ -245,6 +309,27 @@ function solveCore(index: GameIndex, state: ItemState, target: Target, assumptio
     if (best !== undefined) return { ...best.value, prismsToFarm: best.set, farmOptions: ranked.map((o) => o.set) };
   }
   return emptyResult('impossible', [{ kind: 'unreachable' }]);
+}
+
+/**
+ * Solve without the dependence check, timing each phase: the performance
+ * test's breakdown. The result equals `solve(..., { checkDependence: false })`.
+ */
+export function profileSolve(
+  state: ItemState,
+  target: Target,
+  assumptions: Assumptions,
+  inventory: PrismInventory,
+  options: Omit<SolveOptions, 'checkDependence'> = {},
+): { result: SolveResult; phases: PhaseTimes } {
+  const phases = Object.fromEntries(SOLVE_PHASES.map((p) => [p, 0])) as PhaseTimes;
+  const result = solveCore(options.index ?? gameIndex, state, target, assumptions, inventory, options.cap, phaseClock(phases));
+  return { result: { ...result, dependsOn: [], ...estimatesOf(result) }, phases };
+}
+
+function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'estimateAssumptions'> {
+  const estimates = result.verdict !== 'done' && result.verdict !== 'impossible';
+  return { estimates, estimateAssumptions: estimates ? ESTIMATE_ASSUMPTIONS : [] };
 }
 
 function sameNext(a: NextStep | null, b: NextStep | null): boolean {
@@ -277,6 +362,5 @@ export function solve(state: ItemState, target: Target, assumptions: Assumptions
       if (other.verdict !== result.verdict || !sameNext(other.next, result.next)) dependsOn.push(id);
     }
   }
-  const estimates = result.verdict !== 'done' && result.verdict !== 'impossible';
-  return { ...result, dependsOn, estimates, estimateAssumptions: estimates ? ESTIMATE_ASSUMPTIONS : [] };
+  return { ...result, dependsOn, ...estimatesOf(result) };
 }

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
+import type { GameIndex } from '../data/gameData.ts';
 import type { ItemState, Target } from '../rules/types.ts';
-import { buildContext, toAbstract } from './abstract.ts';
-import { ExplorationCapError, explore, restrictGraph, type ExploredGraph } from './explore.ts';
+import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis } from './abstract.ts';
+import { planSafe } from './cost.ts';
+import { ExplorationCapError, explore, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL } from './mdp.ts';
+import { CASES } from './regressionCases.ts';
+import { recipe, syntheticIndex, THING } from './testData.ts';
 
 const ALL_PRISMS = gameIndex.prisms.map((p) => p.id);
 
@@ -157,5 +161,122 @@ describe('action flags for the safe plan', () => {
     expect(rank('addAffix')).toBeLessThan(rank('focusedReroll'));
     expect(rank('focusedReroll')).toBeLessThan(rank('chaoticReroll'));
     expect(rank('chaoticReroll')).toBeLessThan(rank('occultist'));
+  });
+});
+
+interface GraphCase {
+  name: string;
+  index: GameIndex;
+  state: ItemState;
+  target: Target;
+}
+
+function explorerOf(c: GraphCase, cap?: number): GraphExplorer {
+  const actx = buildContext({ ...ctxWith(), index: c.index }, c.state, c.target, c.index.prisms.map((p) => p.id));
+  const start = toAbstract(actx, c.state);
+  if (start === null) throw new Error('no start');
+  return new GraphExplorer(actx, start, cap);
+}
+
+const safe = (a: AbstractActionAnalysis): boolean => a.safe;
+const noPrism = (a: AbstractActionAnalysis): boolean => a.prism === null;
+const analysisKey = (a: AbstractActionAnalysis | undefined): string | null => (a === undefined ? null : `${actionKey(a.action)}|${a.prism}`);
+
+const GRAPH_CASES: readonly GraphCase[] = [
+  // Synthetic: a protected enchanted row, a GA row to keep, and rows only the Cube can change.
+  {
+    name: 'synthetic: strip or reroll J',
+    index: syntheticIndex(
+      ['A', 'B'],
+      [{ name: 'X' }, { name: 'J', prisms: ['A', 'B'] }, { name: 'T', prisms: ['B'] }, { name: 'Z', prisms: ['A', 'B'] }, { name: 'Y', category: 1 }],
+      [recipe('removeAffix', 'A'), recipe('focusedReroll', 'B'), recipe('addAffix', null)],
+    ),
+    state: item(THING, ['X+ga', 'J', 'Y+ench+prot']),
+    target: target('X+ga', 'T'),
+  },
+  {
+    name: 'synthetic: removals that can hit X',
+    index: syntheticIndex(
+      ['A', 'B', 'C'],
+      [{ name: 'X', prisms: ['A', 'B'] }, { name: 'J', prisms: ['A', 'B'] }, { name: 'K', prisms: ['A'] }, { name: 'T', prisms: ['C'] }, { name: 'Y', category: 1 }],
+      [recipe('removeAffix', 'A'), recipe('removeAffix', 'B'), recipe('addAffix', 'C')],
+    ),
+    state: item(THING, ['X+ga', 'J', 'K', 'Y+ench+prot']),
+    target: target('X+ga', 'T'),
+  },
+  ...[CASES.boots, CASES.axe, CASES.axeEnchantedNoAdept, CASES.pants].map((c) => ({ name: c.name, index: gameIndex, state: c.state, target: c.target })),
+  {
+    name: 'Legendary axe with two GA rows to keep',
+    index: gameIndex,
+    state: item('Axe', ['Strength+ga', 'Life On Hit+ga', 'Fire Damage Multiplier', 'Life on Kill']),
+    target: target('Strength+ga', 'Life On Hit+ga', 'Weapon Damage', 'Maximum Life'),
+  },
+];
+
+describe('safe-only graphs', () => {
+  for (const c of GRAPH_CASES) {
+    it(`give the same safe plan as the full graph (${c.name})`, () => {
+      const full = explorerOf(c).graph();
+      const safeOnly = explorerOf(c).graph(safe);
+      expect(safeOnly.analyses.flat().every(safe)).toBe(true);
+      const byKey = new Map(full.keys.map((k, s) => [k, s] as const));
+      const fullPlan = planSafe(full);
+      const safePlan = planSafe(safeOnly);
+      expect(safePlan.win.win[safeOnly.start]).toBe(fullPlan.win.win[full.start]);
+      safeOnly.keys.forEach((key, s) => {
+        const f = byKey.get(key);
+        if (f === undefined) throw new Error(`state ${key} of the safe-only graph is missing from the full graph`);
+        expect(safePlan.win.win[s], key).toBe(fullPlan.win.win[f]);
+        expect(safePlan.held.win[s], key).toBe(fullPlan.held.win[f]);
+        expect(safePlan.clean.win[s], key).toBe(fullPlan.clean.win[f]);
+        expect(analysisKey(safeOnly.analyses[s]?.[safePlan.ssp.policy[s] ?? -1]), key).toBe(analysisKey(full.analyses[f]?.[fullPlan.ssp.policy[f] ?? -1]));
+        for (const values of ['operations', 'prisms'] as const) {
+          const x = safePlan.ssp[values][s] ?? NaN;
+          const y = fullPlan.ssp[values][f] ?? NaN;
+          if (Number.isFinite(y)) expect(Math.abs(x - y), key).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(y)));
+          else expect(x, key).toBe(y);
+        }
+      });
+    });
+  }
+
+  it('leave out the states only unsafe actions reach', () => {
+    const smaller = GRAPH_CASES.filter((c) => {
+      const ex = explorerOf(c);
+      return ex.graph(safe).states.length < ex.graph().states.length;
+    });
+    expect(smaller.length).toBeGreaterThan(0);
+  });
+});
+
+describe('graph extension', () => {
+  for (const c of GRAPH_CASES) {
+    it(`equals a fresh exploration (${c.name})`, () => {
+      const ex = explorerOf(c);
+      const start = toAbstract(ex.context, c.state);
+      if (start === null) throw new Error('no start');
+      const safeNoPrism = ex.graph((a) => safe(a) && noPrism(a));
+      expect(safeNoPrism).toEqual(explore(ex.context, start, undefined, (a) => safe(a) && noPrism(a)));
+      // Unsafe actions without a prism, then every prism, safe only, then everything.
+      expect(ex.graph(noPrism)).toEqual(explore(ex.context, start, undefined, noPrism));
+      expect(ex.graph(safe)).toEqual(explore(ex.context, start, undefined, safe));
+      const full = ex.graph();
+      expect(full).toEqual(explore(ex.context, start));
+      expect(ex.stateCount).toBe(full.states.length);
+      // Asking again builds nothing new and gives the same graph.
+      expect(ex.graph(safe)).toEqual(explore(ex.context, start, undefined, safe));
+      expect(ex.stateCount).toBe(full.states.length);
+    });
+  }
+
+  it('applies the cap to every state seen, and only throws where a fresh exploration would', () => {
+    const c = GRAPH_CASES.find((g) => g.name.startsWith('Legendary axe')) as GraphCase;
+    const safeSize = explorerOf(c).graph(safe).states.length;
+    const fullSize = explorerOf(c).graph().states.length;
+    expect(safeSize).toBeLessThan(fullSize);
+    const ex = explorerOf(c, safeSize);
+    expect(ex.graph(safe).states.length).toBe(safeSize);
+    expect(() => ex.graph()).toThrow(ExplorationCapError);
+    expect(explorerOf(c, fullSize).graph().states.length).toBe(fullSize);
   });
 });

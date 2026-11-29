@@ -111,22 +111,36 @@ Scope decision from Q&A: the plan is followed instantly only for the `safe` and 
 - Modify: `src/solver/perf.test.ts`
 - Modify: `src/solver/explore.test.ts`, `src/solver/solve.test.ts`
 
-- [ ] Add per-phase timing to `perf.test.ts`, logged only:
+- [x] Add per-phase timing to `perf.test.ts`, logged only:
   - explore at hand, planSafe, explore full, farming subsets, planRisky, route values;
   - for every case and probe, with the dependence check off.
 
   Record the v1 baseline in the task notes.
-- [ ] Explore safe actions first:
+- [x] Explore safe actions first:
   - Explore the at-hand graph through `a.safe` actions only, and run `planSafe` on it. This is exact because `planSafe` only uses safe actions.
   - Only when the verdict is not safe, explore the unsafe actions as well, for `planRisky`. Extend the safe graph instead of starting over, so states already interned are not rebuilt.
-- [ ] Farming:
+- [x] Farming:
   - Run the all-prism `planSafe` and the subset search of `smallestSets` on a safe-only full graph, through `restrictGraph`.
   - Explore the all-action full graph only for the last branch (a risky route that needs a prism).
-- [ ] Drop actions whose every outcome changes a protected row (all outcomes FAIL). Such an action is never safe and never probability-optimal at a live state, and a first action with zero success is already filtered out of the routes.
-- [ ] Extend the explore tests:
+- [x] (not applied: not exact, see the notes) Drop actions whose every outcome changes a protected row (all outcomes FAIL). Such an action is never safe and never probability-optimal at a live state, and a first action with zero success is already filtered out of the routes.
+- [x] Extend the explore tests:
   - the safe-only graph gives the same `planSafe` as the full graph on the synthetic and regression graphs;
   - the extension equals a fresh full exploration.
-- [ ] Run `npm test` (exactness corpus included); it must pass before Task 4.
+- [x] Run `npm test` (exactness corpus included); it must pass before Task 4.
+  - Done: `profileSolve` in `solve.ts` times the phases exploreAtHand, planSafe, exploreFull, farming, planRisky, routeValues and safeResult. A call counts in the outermost phase it runs in, so farming includes its subset solves. `perf.test.ts` logs the table. All graphs of a solve now come from one `GraphExplorer` (`explore.ts`). Each `graph(keep)` call returns the graph reachable through the kept actions, numbered as a fresh `explore` with that filter. States, enumerated actions and the outcomes of kept actions are built once, so the at-hand graph extends the safe-only one. The cap counts every state the explorer has seen, which is never more than the largest graph v1 explored. 826 tests pass, including all 312 exactness entries; `npm run typecheck` passes.
+  - Numbering: a safe result now comes from the safe-only graph. On items where that graph is smaller than v1's at-hand graph, `policySteps` (start first, then by state number) can list the same steps in a different order: the order the safe actions find the states. The recorded projection and the routes do not depend on that order.
+  - Not applied: dropping the all-FAIL actions. In v1 such a first action keeps a success chance of about 1e-16 (its loss sum rounds to 0.9999999999999999), so it passes the `successChance > 0` filter and is listed as a route. "2 rare axe, a row enchanted, no Adept's" lists two such chaotic rerolls among its six routes, and seven random entries fail the same way. The risky search's tie tolerance (`OPTIMAL = 1e-9`) would also make such an action optimal at a live state whose success chance is at most 1e-9. The actions stay in the graph. Listing near-certain-loss routes is a v1 quirk that the fixture pins.
+  - v1 baseline (Node, dependence check off, in ms: exploreAtHand / planSafe / safeResult / total). Every case and probe is safe at hand, so exploreFull, farming, planRisky and routeValues are 0. The exception is "2 rare axe, a row enchanted, no Adept's" (safeNeedsPrisms, 2 ms in total).
+    - 1 magic boots: 99 / 56 / 2 / 162
+    - 2 rare axe (all three variants): 2 or less in total
+    - 3 rare amulet and 7 two skill ranks: impossible up front, 0
+    - 4 legendary pants: 211 / 176 / 3 / 390
+    - 5 rare ring: 1132 / 726 / 4 / 1862
+    - 6 rare boots, three unwanted affixes: 390 / 286 / 2 / 677
+    - probe ring, no prisms: 908 / 5595 / 985 / 7488
+    - probe pants, no prisms: 188 / 3031 / 264 / 3484
+    - probe empty amulet: 3183 / 1957 / 8 / 5148
+  - After this task the figures are within noise of the baseline (ring 2030, probe ring 7662, probe pants 3466, probe amulet 5318 ms in total). On these items nothing is protected, or every action is safe, so the safe-only graph is the whole at-hand graph: for example 12 148 states for the ring and 24 388 for the empty amulet. The saving applies to items with protected rows, such as a Legendary item that keeps GA rows. Task 4 should start with planSafe and safeResult on the no-prism probes, and with exploration (`enumerateAbstractActions`) on the ring and the amulet.
 
 ### Task 4: Cheaper interning, fixpoints and value iteration; performance targets
 
