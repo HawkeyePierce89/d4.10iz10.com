@@ -9,6 +9,7 @@
 // capped; hitting the cap throws, it never drops states silently.
 
 import {
+  abstractActionByKey,
   enumerateAbstractActions,
   isAbstractGoal,
   stateCode,
@@ -31,6 +32,9 @@ export class ExplorationCapError extends Error {
     this.cap = cap;
   }
 }
+
+/** Keeps an action of the state with the given `stateKey`; a filter drops the rest before their outcomes are explored. */
+export type ActionFilter = (a: AbstractActionAnalysis, key: string) => boolean;
 
 export interface ExploredGraph extends Mdp {
   context: AbstractContext;
@@ -77,6 +81,36 @@ function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], held: Re
   };
 }
 
+/** Ready live rows of a state: the held set when it is the start. */
+function heldTokens(actx: AbstractContext, s: AbstractState): ReadonlySet<number> {
+  return new Set([...s.live, ...(s.enchanted === null ? [] : [s.enchanted])].filter((t) => actx.tokens[t]?.ready === true));
+}
+
+function hasReadyRow(actx: AbstractContext, s: AbstractState): boolean {
+  const { tokens } = actx;
+  if (s.enchanted !== null && tokens[s.enchanted]?.ready === true) return true;
+  return s.live.some((t) => tokens[t]?.ready === true);
+}
+
+/** The item has nothing to keep: no protected row and no ready row. */
+function nothingToKeep(actx: AbstractContext, s: AbstractState): boolean {
+  return actx.protectedRows.length === 0 && !hasReadyRow(actx, s);
+}
+
+/** Outcomes into the same state summed, in the order the states first appear; `intern` numbers the states. */
+function mergedOutcomes(a: AbstractActionAnalysis, intern: (s: AbstractState) => number): MdpOutcome[] {
+  const outcomes: MdpOutcome[] = [];
+  for (const o of a.outcomes) {
+    const to = o.next === null ? FAIL : intern(o.next);
+    let j = 0;
+    while (j < outcomes.length && (outcomes[j] as MdpOutcome).to !== to) j++;
+    const at = outcomes[j];
+    if (at !== undefined) at.probability += o.probability;
+    else outcomes.push({ to, probability: o.probability });
+  }
+  return outcomes;
+}
+
 /** The actions of an expanded state, with each MDP action built once, the first time a graph keeps it. */
 interface Expansion {
   analyses: readonly AbstractActionAnalysis[];
@@ -108,17 +142,23 @@ export class GraphExplorer {
   private readonly goal: boolean[] = [];
   private readonly expansions: (Expansion | undefined)[] = [];
   /**
-   * Ready live rows of the start: the target affixes the player has now. A
-   * target token is one affix and an item holds no affix twice, so a live
-   * row with such a token is that row for as long as no step changes it.
+   * Ready live rows of the start (or of `heldFrom`): the target affixes the
+   * player has now. A target token is one affix and an item holds no affix
+   * twice, so a live row with such a token is that row for as long as no
+   * step changes it.
    */
   private readonly held: ReadonlySet<number>;
 
-  constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP) {
+  /**
+   * `heldFrom` is the state whose ready rows form the held set, the start by
+   * default. A solve that continues a plan passes the plan's origin, so the
+   * held set, and with it the choice among safe actions, stays the plan's.
+   */
+  constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP, heldFrom: AbstractState = start) {
     this.context = actx;
     this.cap = cap;
     this.bits = stateCodeBits(actx);
-    this.held = new Set([...start.live, ...(start.enchanted === null ? [] : [start.enchanted])].filter((t) => actx.tokens[t]?.ready === true));
+    this.held = heldTokens(actx, heldFrom);
     this.intern(start);
   }
 
@@ -152,39 +192,23 @@ export class GraphExplorer {
     const e: Expansion = {
       analyses,
       actions: new Array<MdpAction | undefined>(analyses.length),
-      nothingToKeep: this.context.protectedRows.length === 0 && !this.hasReadyRow(s),
+      nothingToKeep: nothingToKeep(this.context, s),
     };
     this.expansions[id] = e;
     return e;
-  }
-
-  private hasReadyRow(s: AbstractState): boolean {
-    const { tokens } = this.context;
-    if (s.enchanted !== null && tokens[s.enchanted]?.ready === true) return true;
-    return s.live.some((t) => tokens[t]?.ready === true);
   }
 
   private action(e: Expansion, k: number): MdpAction {
     const known = e.actions[k];
     if (known !== undefined) return known;
     const a = e.analyses[k] as AbstractActionAnalysis;
-    // Outcomes into the same state are summed, in the order the states first appear.
-    const outcomes: { to: number; probability: number }[] = [];
-    for (const o of a.outcomes) {
-      const to = o.next === null ? FAIL : this.intern(o.next);
-      let j = 0;
-      while (j < outcomes.length && (outcomes[j] as MdpOutcome).to !== to) j++;
-      const at = outcomes[j];
-      if (at !== undefined) at.probability += o.probability;
-      else outcomes.push({ to, probability: o.probability });
-    }
-    const m = toMdpAction(a, outcomes, this.held, e.nothingToKeep);
+    const m = toMdpAction(a, mergedOutcomes(a, (s) => this.intern(s)), this.held, e.nothingToKeep);
     e.actions[k] = m;
     return m;
   }
 
   /** The graph reachable from the start through the kept actions (every action without `keep`). */
-  graph(keep?: (a: AbstractActionAnalysis) => boolean): ExploredGraph {
+  graph(keep?: ActionFilter): ExploredGraph {
     // Local number by explorer id, -1 until visited; grows as states are interned.
     const local: number[] = [];
     const order: number[] = [];
@@ -207,8 +231,9 @@ export class GraphExplorer {
       const stateAnalyses: AbstractActionAnalysis[] = [];
       if (this.goal[id] !== true) {
         const e = this.expand(id);
+        const key = this.keys[id] as string;
         e.analyses.forEach((a, k) => {
-          if (keep !== undefined && !keep(a)) return;
+          if (keep !== undefined && !keep(a, key)) return;
           const m = this.action(e, k);
           stateActions.push(renumbered(m, visit));
           stateAnalyses.push(a);
@@ -249,9 +274,61 @@ export function explore(
   actx: AbstractContext,
   start: AbstractState,
   cap: number = DEFAULT_STATE_CAP,
-  keep?: (a: AbstractActionAnalysis) => boolean,
+  keep?: ActionFilter,
 ): ExploredGraph {
   return new GraphExplorer(actx, start, cap).graph(keep);
+}
+
+/**
+ * The graph a stationary policy explores from `start`: at each state only the
+ * action `choose` names by the state's key (an `actionKey`), when the state
+ * has it and `keep` keeps it. Only that action is analysed, so the work is
+ * one action per state. The graph equals
+ * `new GraphExplorer(actx, start, cap, heldFrom).graph(filter)` with a filter
+ * that keeps exactly those actions.
+ */
+export function explorePolicy(
+  actx: AbstractContext,
+  start: AbstractState,
+  choose: (key: string) => string | undefined,
+  options: { cap?: number; heldFrom?: AbstractState; keep?: ActionFilter } = {},
+): ExploredGraph {
+  const cap = options.cap ?? DEFAULT_STATE_CAP;
+  const held = heldTokens(actx, options.heldFrom ?? start);
+  const bits = stateCodeBits(actx);
+  const ids = new Map<number, number>();
+  const states: AbstractState[] = [];
+  const keys: string[] = [];
+  const goal: boolean[] = [];
+  const intern = (s: AbstractState): number => {
+    const code = stateCode(s, bits);
+    const known = ids.get(code);
+    if (known !== undefined) return known;
+    if (states.length >= cap) throw new ExplorationCapError(cap);
+    const id = states.length;
+    ids.set(code, id);
+    states.push(s);
+    keys.push(stateKey(s));
+    goal.push(isAbstractGoal(actx, s));
+    return id;
+  };
+  intern(start);
+  const actions: MdpAction[][] = [];
+  const analyses: AbstractActionAnalysis[][] = [];
+  for (let i = 0; i < states.length; i++) {
+    const s = states[i] as AbstractState;
+    const key = keys[i] as string;
+    const chosen = goal[i] === true ? undefined : choose(key);
+    const a = chosen === undefined ? null : abstractActionByKey(actx, s, chosen);
+    if (a === null || (options.keep !== undefined && !options.keep(a, key))) {
+      actions.push([]);
+      analyses.push([]);
+      continue;
+    }
+    actions.push([toMdpAction(a, mergedOutcomes(a, intern), held, nothingToKeep(actx, s))]);
+    analyses.push([a]);
+  }
+  return { context: actx, start: 0, states, keys, analyses, goal, actions };
 }
 
 /**
@@ -260,7 +337,7 @@ export function explore(
  * again: every state and outcome of the smaller action set is already in a
  * graph explored with more prisms.
  */
-export function restrictGraph(g: ExploredGraph, keep: (a: AbstractActionAnalysis) => boolean): ExploredGraph {
+export function restrictGraph(g: ExploredGraph, keep: ActionFilter): ExploredGraph {
   const ids = new Map<number, number>();
   const order: number[] = [];
   const visit = (s: number): number => {
@@ -279,9 +356,10 @@ export function restrictGraph(g: ExploredGraph, keep: (a: AbstractActionAnalysis
     const s = order[i] as number;
     const stateActions: MdpAction[] = [];
     const stateAnalyses: AbstractActionAnalysis[] = [];
+    const key = g.keys[s] as string;
     (g.analyses[s] ?? []).forEach((a, k) => {
       const m = g.actions[s]?.[k];
-      if (m === undefined || !keep(a)) return;
+      if (m === undefined || !keep(a, key)) return;
       stateActions.push({ ...m, outcomes: m.outcomes.map((o) => ({ to: o.to === FAIL ? FAIL : visit(o.to), probability: o.probability })) });
       stateAnalyses.push(a);
     });

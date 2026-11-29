@@ -5,7 +5,7 @@ import type { OperationId } from '../data/schema.ts';
 import type { Action, ActionAnalysis } from '../rules/actions.ts';
 import type { StateProblem } from '../rules/state.ts';
 import type { ImpossibilityReason } from '../rules/target.ts';
-import type { AssumptionId } from '../rules/types.ts';
+import type { AssumptionId, ItemState } from '../rules/types.ts';
 
 export type VerdictKind = 'done' | 'safe' | 'safeNeedsPrisms' | 'risky' | 'impossible';
 
@@ -121,6 +121,26 @@ export type SolveReason =
   /** No sequence of legal actions reaches the goal, even with every prism. */
   | { kind: 'unreachable' };
 
+/**
+ * The recommended safe policy as plain data, so the page can follow it after
+ * an anticipated outcome without solving again (`followPlan`). The keys and
+ * actions are `stateKey` and `actionKey` in the context built from `origin`.
+ */
+export interface PlanPolicy {
+  /** The item the context was built on. */
+  origin: ItemState;
+  /** The prisms the policy may use: the prisms at hand plus `prismsToFarm`. */
+  prisms: readonly string[];
+  /** The policy's action (`actionKey`) at every non-goal state it can reach (`stateKey`). */
+  entries: Readonly<Record<string, string>>;
+  /**
+   * Estimated expected material use of the policy from each state of
+   * `entries` until the goal, from the solve's own evaluation of the policy;
+   * a followed step reads its materials here instead of evaluating again.
+   */
+  materials: Readonly<Record<string, ExpectedMaterials>>;
+}
+
 export interface SolveResult {
   verdict: VerdictKind;
   /** The recommended next action; null for done and impossible. */
@@ -133,6 +153,8 @@ export interface SolveResult {
    * likely path; this covers every branch.
    */
   policySteps: readonly RouteStep[];
+  /** The recommended policy, for following it; set for safe and safeNeedsPrisms, null otherwise. */
+  policy: PlanPolicy | null;
   /** Estimated expected material use of the recommended route; null for done and impossible. */
   materials: ExpectedMaterials | null;
   /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */

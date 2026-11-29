@@ -30,6 +30,12 @@
 // result depends on them. Any other error of the re-solve is a bug and
 // propagates. `solve` runs the check by default; the page runs it as a
 // separate request after the main result is shown.
+//
+// A safe result carries its policy as plain data (`policy`), so the page can
+// follow it after an anticipated outcome (`followPlan`). The solve that
+// confirms a followed step passes the plan's origin (`planOrigin`): it builds
+// the context and the held set from the origin, as the followed plan did, so
+// the two agree; it is otherwise a full fresh solve from the new item.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import type { Action, RulesContext } from '../rules/actions.ts';
@@ -37,12 +43,12 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue 
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
-import { evaluatePolicy, planSafe, type SafePlan } from './cost.ts';
+import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext, type AbstractState } from './abstract.ts';
+import { planSafe, policyUse, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
 import { expandRoute, nextStep, policySteps, readyRowWarnings, toExpectedMaterials } from './steps.ts';
-import type { ExpectedMaterials, PrismShortfall, RiskyRoute, SolveReason, SolveResult, VerdictKind } from './types.ts';
+import type { ExpectedMaterials, PlanPolicy, PrismShortfall, RiskyRoute, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
   /** Game data; the committed Barbarian data by default. */
@@ -51,7 +57,18 @@ export interface SolveOptions {
   cap?: number;
   /** Re-solve with the alternative possibility assumptions (default true). */
   checkDependence?: boolean;
+  /**
+   * The origin of the plan this solve continues (`PlanPolicy.origin`): the
+   * context and the held set are built from it and the item is mapped into
+   * it, so the result agrees with the followed plan. When the item does not
+   * map into the origin's context, the item itself is the origin. Only the
+   * solve confirming a followed step passes it.
+   */
+  planOrigin?: ItemState;
 }
+
+/** The options the solver core reads. */
+type CoreOptions = Pick<SolveOptions, 'cap' | 'planOrigin'>;
 
 /** Assumptions that only change probabilities: every number in a result rests on them. */
 export const ESTIMATE_ASSUMPTIONS: readonly AssumptionId[] = ASSUMPTION_IDS.filter((id) => !ASSUMPTIONS[id].affectsPossibility);
@@ -62,6 +79,7 @@ function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveRea
     next: null,
     steps: [],
     policySteps: [],
+    policy: null,
     materials: null,
     successChance: verdict === 'done' ? 1 : 0,
     readyRowWarnings: [],
@@ -143,30 +161,69 @@ interface Core {
   actx: AbstractContext;
   state: ItemState;
   inventory: PrismInventory;
+  /** The item `actx` was built on: the item itself, or the plan origin it maps into. */
+  origin: ItemState;
 }
 
-function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
-  return core.time('safeResult', () => buildSafeResult(core, g, plan));
+/**
+ * The policy table of a safe plan: its action and expected use at every
+ * non-goal state it can reach, from one evaluation of the policy.
+ */
+function planPolicy(g: ExploredGraph, policy: readonly number[], origin: ItemState, prisms: readonly string[]): PlanPolicy {
+  const use = policyUse(g, policy, g.start);
+  const entries: Record<string, string> = {};
+  const materials: Record<string, ExpectedMaterials> = {};
+  for (const s of use.reachable) {
+    if (g.goal[s] === true) continue;
+    const a = g.analyses[s]?.[policy[s] ?? -1];
+    const key = g.keys[s];
+    if (a === undefined || key === undefined) continue;
+    entries[key] = actionKey(a.action);
+    const u = use.at(s);
+    materials[key] = toExpectedMaterials(u.operations, u.prisms, u.materials);
+  }
+  return { origin, prisms: [...prisms].sort(), entries, materials };
 }
 
-function buildSafeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
-  const { policy } = plan.ssp;
+function safeResult(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readonly string[]): SolveResult {
+  return core.time('safeResult', () => {
+    const { policy } = plan.ssp;
+    return buildSafeResult(core.actx, core.state, core.inventory, g, policy, planPolicy(g, policy, core.origin, prisms));
+  });
+}
+
+/**
+ * The safe result of a stationary safe `policy` on graph `g`, explored from
+ * `state` under `actx`, with the plan's policy table: the next step, the
+ * route, every policy step, the materials from the table at the start, and
+ * the warnings. The verdict is `safe`; a caller that needs prisms sets the
+ * rest. A fresh solve and a followed step both build their result here.
+ */
+export function buildSafeResult(
+  actx: AbstractContext,
+  state: ItemState,
+  inventory: PrismInventory,
+  g: ExploredGraph,
+  policy: readonly number[],
+  table: PlanPolicy,
+): SolveResult {
   const a = g.analyses[g.start]?.[policy[g.start] ?? -1];
   if (a === undefined) throw new Error('the safe plan has no action at the start');
-  const next = nextStep(core.actx, core.state, a);
-  const ctx = { state: core.state, step: next };
-  const use = evaluatePolicy(g, policy, g.start);
-  const materials = toExpectedMaterials(use.operations, use.prisms, use.materials);
+  const materials = table.materials[g.keys[g.start] ?? ''];
+  if (materials === undefined) throw new Error('the plan has no expected use at the start');
+  const next = nextStep(actx, state, a);
+  const ctx = { state, step: next };
   const all = policySteps(g, policy, ctx);
   return {
     ...emptyResult('safe'),
     next,
     steps: expandRoute(g, policy, { next: ctx }),
     policySteps: all,
+    policy: table,
     materials,
     successChance: 1,
     readyRowWarnings: readyRowWarnings(all),
-    prismShortfalls: prismShortfalls(core.inventory, materials),
+    prismShortfalls: prismShortfalls(inventory, materials),
   };
 }
 
@@ -215,13 +272,35 @@ function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult
   };
 }
 
+/**
+ * The context built on a plan origin, the item mapped into it and the
+ * origin's held state; null when the item does not map (a protected row of
+ * the origin is gone, a new one appeared, or the item type differs).
+ */
+function mapIntoOrigin(
+  rules: RulesContext,
+  origin: ItemState,
+  state: ItemState,
+  target: Target,
+  prisms: readonly string[],
+): { actx: AbstractContext; start: AbstractState; held: AbstractState; origin: ItemState } | null {
+  try {
+    const actx = buildContext(rules, origin, target, prisms);
+    const start = toAbstract(actx, state);
+    const held = toAbstract(actx, origin);
+    return start === null || held === null ? null : { actx, start, held, origin };
+  } catch {
+    return null;
+  }
+}
+
 function solveCore(
   index: GameIndex,
   state: ItemState,
   target: Target,
   assumptions: Assumptions,
   inventory: PrismInventory,
-  cap: number | undefined,
+  options: CoreOptions,
   time: Clock = untimed,
 ): SolveResult {
   const problems = checkItemState(index, state);
@@ -234,25 +313,26 @@ function solveCore(
   const all = index.prisms.map((p) => p.id);
   const available = all.filter((p) => isPrismAvailable(inventory, p));
   const missing = all.filter((p) => !isPrismAvailable(inventory, p));
-  const actx = buildContext(rules, state, target, all);
-  const start = toAbstract(actx, state);
+  const fromOrigin = options.planOrigin === undefined ? null : mapIntoOrigin(rules, options.planOrigin, state, target, all);
+  const actx = fromOrigin?.actx ?? buildContext(rules, state, target, all);
+  const start = fromOrigin?.start ?? toAbstract(actx, state);
   if (start === null) throw new Error('the current item does not match its own context');
   const usable = (prisms: readonly string[]) => {
     const set = new Set(prisms);
     return (a: { prism: string | null }) => a.prism === null || set.has(a.prism);
   };
-  const core: Core = { time, actx, state, inventory };
+  const core: Core = { time, actx, state, inventory, origin: fromOrigin?.origin ?? state };
 
   // Every graph comes from one explorer, so each extends the states and
   // actions the earlier ones built. `planSafe` only uses safe actions, so it
   // runs on graphs explored through safe actions alone.
-  const explorer = new GraphExplorer(actx, start, cap);
+  const explorer = new GraphExplorer(actx, start, options.cap, fromOrigin?.held ?? start);
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
 
   const safeAtHandGraph = time('exploreAtHand', () => explorer.graph(safeOnly(inHand)));
   const safeAtHand = time('planSafe', () => planSafe(safeAtHandGraph));
-  if (safeAtHand.win.win[safeAtHandGraph.start] === true) return safeResult(core, safeAtHandGraph, safeAtHand);
+  if (safeAtHand.win.win[safeAtHandGraph.start] === true) return safeResult(core, safeAtHandGraph, safeAtHand, available);
 
   // Not safe with the prisms at hand: the risky search needs the unsafe
   // actions too, and the farming analysis needs every prism.
@@ -279,7 +359,7 @@ function solveCore(
     const best = ranked[0];
     if (best !== undefined) {
       return {
-        ...safeResult(core, best.value.g, best.value.plan),
+        ...safeResult(core, best.value.g, best.value.plan, [...available, ...best.set]),
         verdict: 'safeNeedsPrisms',
         prismsToFarm: best.set,
         farmOptions: ranked.map((o) => o.set),
@@ -326,7 +406,7 @@ export function profileSolve(
   options: Omit<SolveOptions, 'checkDependence'> = {},
 ): { result: SolveResult; phases: PhaseTimes } {
   const phases = Object.fromEntries(SOLVE_PHASES.map((p) => [p, 0])) as PhaseTimes;
-  const result = solveCore(options.index ?? gameIndex, state, target, assumptions, inventory, options.cap, phaseClock(phases));
+  const result = solveCore(options.index ?? gameIndex, state, target, assumptions, inventory, options, phaseClock(phases));
   return { result: { ...result, dependsOn: [], dependenceChecked: !needsDependenceCheck(result), ...estimatesOf(result) }, phases };
 }
 
@@ -379,7 +459,7 @@ export function checkDependence(
     if (alternative === undefined) continue;
     let other: SolveResult;
     try {
-      other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options.cap);
+      other = solveCore(index, state, target, { ...assumptions, [id]: alternative }, inventory, options);
     } catch (error) {
       // The alternative can explore more states than the main solve (and hit
       // the cap). The main result stands; independence is not shown, so the
@@ -401,10 +481,10 @@ export function checkDependence(
  */
 export function solve(state: ItemState, target: Target, assumptions: Assumptions, inventory: PrismInventory, options: SolveOptions = {}): SolveResult {
   const index = options.index ?? gameIndex;
-  const result = solveCore(index, state, target, assumptions, inventory, options.cap);
+  const result = solveCore(index, state, target, assumptions, inventory, options);
   const check = options.checkDependence ?? true;
   const main: DependenceMain = { verdict: result.verdict, next: result.next?.action ?? null };
-  const cap = options.cap === undefined ? {} : { cap: options.cap };
-  const dependsOn = check ? checkDependence(state, target, assumptions, inventory, main, { index, ...cap }) : [];
+  const { checkDependence: _check, ...rest } = options;
+  const dependsOn = check ? checkDependence(state, target, assumptions, inventory, main, { ...rest, index }) : [];
   return { ...result, dependsOn, dependenceChecked: check || !needsDependenceCheck(result), ...estimatesOf(result) };
 }

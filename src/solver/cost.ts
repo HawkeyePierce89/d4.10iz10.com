@@ -362,12 +362,17 @@ export function policyValuesOf(mdp: Mdp, policy: readonly number[], costs: reado
   );
 }
 
-/**
- * Expected material use from `start` under a proper policy. Materials the
- * policy never uses from `start` are left out.
- */
-export function evaluatePolicy(mdp: Mdp, policy: readonly number[], start: number): ExpectedUse {
-  const reachable = new Set(policyReachable(mdp, policy, start));
+/** A proper policy evaluated from a start: its expected use from every state it can reach. */
+export interface PolicyUse {
+  /** The states the policy can reach from the start, in ascending order. */
+  reachable: readonly number[];
+  /** Expected use from a reachable state; materials are those the policy uses from the start. */
+  at(s: number): ExpectedUse;
+}
+
+/** Evaluates a proper policy once, from `start`, over every state it can reach. */
+export function policyUse(mdp: Mdp, policy: readonly number[], start: number): PolicyUse {
+  const reachable = policyReachable(mdp, policy, start);
   const keys = new Set<string>();
   for (const s of reachable) {
     const a = mdp.actions[s]?.[policy[s] ?? -1];
@@ -379,13 +384,26 @@ export function evaluatePolicy(mdp: Mdp, policy: readonly number[], start: numbe
     { name: 'prisms', cost: (a) => a.prisms },
     ...sorted.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
   ];
-  const values = policyValuesOf(mdp, policy, costs, reachable);
-  const at = (i: number): number => values[i]?.[start] ?? Infinity;
-  const materials: Record<string, number> = {};
-  sorted.forEach((k, i) => {
-    materials[k] = at(i + 2);
-  });
-  return { operations: at(0), prisms: at(1), materials };
+  const values = policyValuesOf(mdp, policy, costs, new Set(reachable));
+  return {
+    reachable,
+    at(s) {
+      const value = (i: number): number => values[i]?.[s] ?? Infinity;
+      const materials: Record<string, number> = {};
+      sorted.forEach((k, i) => {
+        materials[k] = value(i + 2);
+      });
+      return { operations: value(0), prisms: value(1), materials };
+    },
+  };
+}
+
+/**
+ * Expected material use from `start` under a proper policy. Materials the
+ * policy never uses from `start` are left out.
+ */
+export function evaluatePolicy(mdp: Mdp, policy: readonly number[], start: number): ExpectedUse {
+  return policyUse(mdp, policy, start).at(start);
 }
 
 /**

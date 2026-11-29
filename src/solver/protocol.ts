@@ -17,6 +17,8 @@ export interface SolveRequestOptions {
   cap?: number;
   /** Solve requests only: run the dependence check inside the solve (default true). */
   checkDependence?: boolean;
+  /** The origin of the plan the request continues (`SolveOptions.planOrigin`). */
+  planOrigin?: ItemState;
 }
 
 interface RequestInputs {
@@ -82,8 +84,8 @@ export function runRequest(request: SolveRequest, fns: Partial<SolverFns> = {}):
   const { state, target, assumptions, inventory, options } = request;
   if (request.kind === 'dependence') {
     const main: DependenceMain = request.main;
-    const cap = options.cap === undefined ? {} : { cap: options.cap };
-    return { kind: 'dependence', dependsOn: checkFn(state, target, assumptions, inventory, main, cap) };
+    const { checkDependence: _check, ...rest } = options;
+    return { kind: 'dependence', dependsOn: checkFn(state, target, assumptions, inventory, main, rest) };
   }
   return { kind: 'solve', result: solveFn(state, target, assumptions, inventory, options) };
 }

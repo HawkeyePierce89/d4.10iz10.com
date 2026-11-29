@@ -352,6 +352,37 @@ describe('worker protocol', () => {
     expect(structuredClone(checked)).toEqual(checked);
   });
 
+  it('passes the plan origin to a dependence check, and the solve options to a solve', () => {
+    const seen: unknown[] = [];
+    const base = { id: 5, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
+    const options = { cap: 50, checkDependence: false, planOrigin: CASES.axe.state };
+    handleSolveRequest({ ...base, kind: 'dependence', options, main: { verdict: 'safe', next: null } }, {
+      checkDependence: (...args) => {
+        seen.push(args[5]);
+        return [];
+      },
+    });
+    handleSolveRequest({ ...base, kind: 'solve', options }, {
+      solve: (...args) => {
+        seen.push(args[4]);
+        return solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+      },
+    });
+    expect(seen).toEqual([{ cap: 50, planOrigin: CASES.axe.state }, options]);
+  });
+
+  it('carries the plan origin of a confirming solve through a worker', async () => {
+    const pants = CASES.pants;
+    const first = solve(pants.state, pants.target, DEFAULT_ASSUMPTIONS, pants.inventory, noDependence);
+    const o = first.next?.analysis.outcomes[0];
+    if (o === undefined) throw new Error('no outcome');
+    const client = makeClient(() => fakePort());
+    const confirmed = await client.solve(o.state, pants.target, DEFAULT_ASSUMPTIONS, pants.inventory, { ...noDependence, planOrigin: pants.state });
+    expect(confirmed.policy?.origin).toEqual(pants.state);
+    expect(confirmed).toEqual(solve(o.state, pants.target, DEFAULT_ASSUMPTIONS, pants.inventory, { ...noDependence, planOrigin: pants.state }));
+    client.dispose();
+  });
+
   it('passes only the cap to a dependence check', () => {
     const seen: unknown[] = [];
     const base = { id: 4, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };

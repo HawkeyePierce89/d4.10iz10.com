@@ -5,7 +5,7 @@ import type { GameIndex } from '../data/gameData.ts';
 import type { ItemState, Target } from '../rules/types.ts';
 import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis } from './abstract.ts';
 import { planSafe } from './cost.ts';
-import { ExplorationCapError, explore, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
+import { ExplorationCapError, explore, explorePolicy, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL } from './mdp.ts';
 import { CASES } from './regressionCases.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
@@ -278,5 +278,79 @@ describe('graph extension', () => {
     expect(ex.graph(safe).states.length).toBe(safeSize);
     expect(() => ex.graph()).toThrow(ExplorationCapError);
     expect(explorerOf(c, fullSize).graph().states.length).toBe(fullSize);
+  });
+});
+
+describe('the key-aware filter and policy exploration', () => {
+  /** A safe policy as a key → action key map, from the safe plan on the safe-only graph. */
+  function safePolicyOf(state: ItemState, t: Target): { actx: ReturnType<typeof buildContext>; g: ExploredGraph; choose: Map<string, string> } {
+    const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
+    const start = toAbstract(actx, state);
+    if (start === null) throw new Error('no start');
+    const g = new GraphExplorer(actx, start).graph((a) => a.safe);
+    const plan = planSafe(g);
+    const choose = new Map<string, string>();
+    plan.ssp.policy.forEach((k, s) => {
+      const a = g.analyses[s]?.[k];
+      if (a !== undefined) choose.set(g.keys[s] as string, actionKey(a.action));
+    });
+    return { actx, g, choose };
+  }
+
+  it('passes each state its key', () => {
+    const state = CASES.boots.state;
+    const actx = buildContext(ctxWith(), state, CASES.boots.target, ALL_PRISMS);
+    const start = toAbstract(actx, state);
+    if (start === null) throw new Error('no start');
+    const seen = new Set<string>();
+    const g = new GraphExplorer(actx, start).graph((a, key) => {
+      seen.add(key);
+      return a.safe;
+    });
+    expect([...seen].sort()).toEqual(g.keys.filter((_, s) => g.goal[s] !== true).sort());
+    const restricted = restrictGraph(g, (_a, key) => key === g.keys[0]);
+    expect(restricted.actions[0]?.length).toBe(g.actions[0]?.length);
+    expect(restricted.actions.slice(1).every((a) => a.length === 0)).toBe(true);
+  });
+
+  it.each([
+    ['1 magic boots', CASES.boots],
+    ['4 legendary pants', CASES.pants],
+    ['6 rare boots', CASES.junkBoots],
+  ] as const)('explores exactly the graph the filtered explorer builds for the same policy: %s', (_name, c) => {
+    const { actx, g, choose } = safePolicyOf(c.state, c.target);
+    // From the start and from later states, with the start's held set.
+    const heldFrom = g.states[0];
+    for (const from of g.states.slice(0, 4)) {
+      const keep = (a: AbstractActionAnalysis, key: string) => choose.get(key) === actionKey(a.action);
+      const expected = new GraphExplorer(actx, from, undefined, heldFrom).graph(keep);
+      const actual = explorePolicy(actx, from, (key) => choose.get(key), heldFrom === undefined ? {} : { heldFrom });
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it('drops an action its keep filter refuses and caps the states', () => {
+    const { actx, g, choose } = safePolicyOf(CASES.boots.state, CASES.boots.target);
+    const start = g.states[0];
+    if (start === undefined) throw new Error('no start');
+    const none = explorePolicy(actx, start, (key) => choose.get(key), { keep: () => false });
+    expect(none.states.length).toBe(1);
+    expect(none.actions[0]).toEqual([]);
+    expect(() => explorePolicy(actx, start, (key) => choose.get(key), { cap: 1 })).toThrow(ExplorationCapError);
+    expect(explorePolicy(actx, start, () => 'c:no such recipe').actions[0]).toEqual([]);
+  });
+
+  it('marks the start’s ready rows as held, or those of heldFrom', () => {
+    // Ready Strength on the start: a reroll of the item can hit it.
+    const state = item('Boots', ['Strength', 'Armor']);
+    const t = target('Strength', 'Movement Speed', 'Fury Regeneration');
+    const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
+    const start = toAbstract(actx, state);
+    if (start === null) throw new Error('no start');
+    const hitsHeld = (heldFrom?: typeof start) => new GraphExplorer(actx, start, undefined, heldFrom).graph().actions[0]?.some((a) => a.hitsHeld) ?? false;
+    expect(hitsHeld()).toBe(true);
+    const empty = toAbstract(actx, item('Boots', ['Armor']));
+    if (empty === null) throw new Error('no state');
+    expect(hitsHeld(empty)).toBe(false);
   });
 });

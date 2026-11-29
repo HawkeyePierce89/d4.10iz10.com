@@ -7,6 +7,7 @@ import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
 import { MAX_ROWS, type Assumptions, type ItemState, type Row, type Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
 import {
+  abstractActionByKey,
   actionKey,
   buildContext,
   decodeStateCode,
@@ -364,5 +365,35 @@ describe('numeric state codes', () => {
 
   it('refuse a context with too many tokens for a safe integer', () => {
     expect(() => stateCodeBits({ tokens: Array.from({ length: 512 }) } as unknown as AbstractContext)).toThrow(/do not fit/);
+  });
+});
+
+describe('one abstract action by its key', () => {
+  it.each([
+    ['magic boots', item('Boots', ['Movement Speed+ga', 'Life Regeneration']), target('Movement Speed', 'Strength', 'Fury Regeneration', 'to War Cry')],
+    ['enchanted axe', item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga+ench', 'Strength']), target('Weapon Damage+ga', 'Maximum Life+ga', 'Critical Strike Damage Multiplier')],
+    ['legendary pants', item('Legs', ['Strength', 'Maximum Life', 'Life on Kill', 'Healing Received']), target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements')],
+    ['empty amulet', item('Amulet', []), target('Critical Strike Chance', 'Vulnerable Damage Multiplier')],
+  ] as const)('equals every enumerated action of the state: %s', (_name, state, t) => {
+    const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
+    const s = toAbstract(actx, state);
+    if (s === null) throw new Error('no state');
+    const all = enumerateAbstractActions(actx, s);
+    expect(all.length).toBeGreaterThan(0);
+    for (const a of all) expect(abstractActionByKey(actx, s, actionKey(a.action))).toEqual(a);
+  });
+
+  it('is null for a key the state has no legal action for', () => {
+    const state = item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga+ench', 'Strength']);
+    const actx = buildContext(ctxWith(), state, target('Weapon Damage+ga', 'Maximum Life+ga'), ALL_PRISMS);
+    const s = toAbstract(actx, state);
+    if (s === null) throw new Error('no state');
+    const strength = actx.tokenOf.get('Strength') ?? -1;
+    expect(abstractActionByKey(actx, s, 'c:no such recipe')).toBeNull();
+    // The Occultist slot is taken: no other row can be enchanted.
+    expect(abstractActionByKey(actx, s, `o:l${strength}:keep`)).toBeNull();
+    expect(abstractActionByKey(actx, s, 'o:l999:keep')).toBeNull();
+    expect(abstractActionByKey(actx, s, 'o:p1:x')).toBeNull();
+    expect(abstractActionByKey(actx, s, 'x:p1:keep')).toBeNull();
   });
 });

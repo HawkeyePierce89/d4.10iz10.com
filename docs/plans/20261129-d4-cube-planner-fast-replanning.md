@@ -212,13 +212,15 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 - Create: `src/solver/follow.test.ts`
 - Modify: `src/solver/perf.test.ts`
 
-- [ ] Add `policy: PlanPolicy | null` to `SolveResult`, set for the `safe` and `safeNeedsPrisms` verdicts and null otherwise:
+- [x] Add `policy: PlanPolicy | null` to `SolveResult`, set for the `safe` and `safeNeedsPrisms` verdicts and null otherwise:
   - `PlanPolicy = { origin: ItemState; prisms: readonly string[]; entries: Readonly<Record<string, string>> }`, plain data;
   - `entries` maps the `stateKey` of every state the recommended policy can reach to its `actionKey`;
   - `origin` is the item the context was built on;
   - `prisms` are the prisms the policy may use (at hand plus `prismsToFarm`).
-- [ ] Let `explore`'s `keep` filter also receive the state's string key.
-- [ ] Add `followPlan(prev: { target; assumptions; result }, item, inventory, options): SolveResult | null` in `src/solver/follow.ts`. It returns null when:
+  - Done. One addition beyond the shape above: `materials: Record<stateKey, ExpectedMaterials>`, the policy's expected use from every state of `entries`, taken from the one evaluation of the policy the solve already runs (`policyUse` in `cost.ts`; `evaluatePolicy` is now its value at the start, so fresh results are bit-identical). The ring probe without prisms has 2,651 entries.
+- [x] Let `explore`'s `keep` filter also receive the state's string key.
+  - Done for `GraphExplorer.graph`, `explore` and `restrictGraph` (`ActionFilter`). `GraphExplorer` also takes an optional `heldFrom` state for the held set, the start by default.
+- [x] Add `followPlan(prev: { target; assumptions; result }, item, inventory, options): SolveResult | null` in `src/solver/follow.ts`. It returns null when:
   - the verdict is not `safe` or `safeNeedsPrisms`;
   - `toAbstract` fails or throws;
   - the start state has no entry;
@@ -231,8 +233,13 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
   - keeps the old `prismsToFarm` and `farmOptions`;
   - sets `routes` to empty (the alternatives arrive with confirmation), `dependsOn` to the old value and `dependenceChecked: false`;
   - copies `policy.origin` into the new result, so following can chain.
-- [ ] Measure how often following and a fresh solve disagree. In `follow.test.ts`, walk cases 1, 4, 5 and 6 (at least five seeded outcomes each). At every step, compare `followPlan` with `solve` on the new item (verdict, next action) and log the disagreement rate.
-- [ ] If the rate is not zero, find the cause and remove it at the source instead of leaving disagreements to the change notice. The expected cause is the held set: the followed step uses the origin's ready-at-start rows for the W_held tier, while a fresh solve uses the new item's rows. Candidate fix:
+  - Done, with two exact shortcuts that the main-thread budget needed (the first version, as written above, took up to 976 ms per call on the ring probe without prisms: about 100 ms exploring, 200 ms `planSafe` and 500 to 800 ms evaluating the policy):
+    - `explorePolicy` (`explore.ts`) analyses only the policy's action at each state (`abstractActionByKey` in `abstract.ts`) instead of every legal action. Tests check that it equals the filtered `GraphExplorer` graph, and that `abstractActionByKey` equals each enumerated action.
+    - With one action per state from a policy that reaches the goal with certainty, the subgraph is winning exactly when every non-goal state kept its action, so that check replaces `planSafe`. The materials come from `policy.materials` instead of a new value iteration. `follow.test.ts` compares the result with the slow path (filtered explorer, `planSafe`, fresh `evaluatePolicy`) along seeded walks: next step, steps, policy steps and warnings equal, materials within 1e-9.
+    - The result goes through `buildSafeResult` in `solve.ts`, shared with fresh solves. `followPlan` also returns null for an invalid item, and when the context cannot be built or the exploration hits the cap.
+- [x] Measure how often following and a fresh solve disagree. In `follow.test.ts`, walk cases 1, 4, 5 and 6 (at least five seeded outcomes each). At every step, compare `followPlan` with `solve` on the new item (verdict, next action) and log the disagreement rate.
+  - Done (12 steps at most per walk, seeds 1 to 5, 204 followed steps). A plain fresh solve disagrees on 6 of 204 steps (2.9%): 3 on case 4 and 3 on case 5, none on cases 1 and 6.
+- [x] If the rate is not zero, find the cause and remove it at the source instead of leaving disagreements to the change notice. The expected cause is the held set: the followed step uses the origin's ready-at-start rows for the W_held tier, while a fresh solve uses the new item's rows. Candidate fix:
   - an optional `planOrigin: ItemState` solve option (plain data, carried in the worker `solve` request);
   - with it, the confirming solve builds its context and held set from the plan origin and maps the new item with `toAbstract`, falling back to the item itself when the mapping fails;
   - it is otherwise a full fresh solve: full exploration, routes, farming, warnings;
@@ -240,11 +247,13 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
   - the first solve, manual edits and the fallback solve never pass it, so the exactness corpus is untouched.
 
   An equivalent start-independent choice is acceptable if it keeps the exactness corpus green for fresh solves. After the fix, the walk asserts a disagreement rate of zero for cases 1, 4, 5 and 6, comparing against the confirming solve as the page will run it.
-- [ ] Main-thread budget for `followPlan`, which runs in the page's outcome handler:
+  - Done with the candidate fix: `SolveOptions.planOrigin` (also in the worker's solve and dependence requests). `solveCore` builds the context on the origin, maps the item into it and gives the explorer the origin's held set; when the mapping fails (or the context cannot be built), it solves from the item itself. The confirming solve then disagrees on 0 of 204 steps, and the walk asserts that. Its `policy.origin` stays the plan origin, and `checkDependence` passes the option through. A solve with `planOrigin` equal to the item equals a plain solve, and the exactness corpus stays green.
+- [x] Main-thread budget for `followPlan`, which runs in the page's outcome handler:
   - time every `followPlan` call in `perf.test.ts` along the walks for every regression case and for each probe with a followable verdict;
   - target at most 50 ms per call; the test fails above 50 ms × `PERF_MARGIN`, with assertions skipped when `PERF=off`;
   - log the per-case maximum for the README.
-- [ ] Tests:
+  - Done (5 seeded walks per case, chaining followed results, 30 steps at most, each call the best of 3). Maximum per call, load average about 9: case 1 0.1 ms, case 4 0.6 ms, case 5 0.2 ms, case 6 0.1 ms; ring probe without prisms 35.1 ms (147 calls); pants probe without prisms 1.6 ms; empty amulet probe 0.8 ms. The axe cases reach the goal in one step, so they make no call. On its own, a ring probe call takes about 30 ms (25 ms of it exploring 2,656 states, mostly Chaotic Rerolls), with GC spikes to about 50 ms. Under a load average above 60, the maximum reached 76.5 ms, just over the 75 ms limit.
+- [x] Tests:
   - for cases 1, 4, 5 and 6, every outcome of the next step is either followed or rejected; a followed next step is safe and equals the next step the old policy names for that state;
   - an outcome outside the policy returns null;
   - a prism count dropped to zero that the policy needs returns null;
@@ -252,7 +261,9 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
   - chained following from a followed result works;
   - the result survives `structuredClone`;
   - with `planOrigin` absent, `solve` is unchanged (exactness corpus green).
-- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 7.
+  - Done in `follow.test.ts`, plus: the policy is null for risky, impossible and done verdicts; a safe-if-you-farm plan is followed with the farmed prism at zero; the confirming solve falls back to the item when the mapping fails; the protocol carries `planOrigin` to both request kinds (`client.test.ts`).
+- [x] Run `npm test` and `npm run typecheck`; both must pass before Task 7.
+  - Done. 890 tests pass (performance test included), `npm run typecheck` passes.
 
 ### Task 7: Occultist "not offered" outcome and prism counts on reported outcomes
 

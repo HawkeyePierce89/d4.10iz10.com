@@ -631,6 +631,32 @@ export function enumerateAbstractActions(actx: AbstractContext, s: AbstractState
   return result;
 }
 
+/**
+ * The abstract action with the given `actionKey` on the state, analysed
+ * alone: equal to the matching entry of `enumerateAbstractActions`, or null
+ * when the state has no such legal action. Following a plan computes only
+ * the policy's action at each state this way.
+ */
+export function abstractActionByKey(actx: AbstractContext, s: AbstractState, key: string): AbstractActionAnalysis | null {
+  const rows = abstractRows(actx, s);
+  const sc: StateScratch = { actx, rows, pools: new Map() };
+  if (key.startsWith('c:')) {
+    const id = key.slice(2);
+    const recipe = actx.recipes.find((r) => r.id === id);
+    return recipe === undefined ? null : analyzeCube(sc, s, recipe);
+  }
+  const [kind, ref, into] = key.split(':');
+  if (kind !== 'o' || ref === undefined || into === undefined) return null;
+  const i = rows.findIndex((r) => rowRefKey(r.ref) === ref);
+  const r = rows[i];
+  if (r === undefined) return null;
+  const slotFree = s.protectedSlot === null && s.enchanted === null;
+  if (!slotFree && !r.enchanted) return null;
+  const target = into === 'keep' ? 'keep' : Number(into);
+  if (target !== 'keep' && !Number.isInteger(target)) return null;
+  return analyzeOccultist(sc, s, i, target, occultistOffer(sc, i));
+}
+
 // --- Mapping between concrete and abstract actions --------------------------
 
 /** Index of the concrete row an abstract row stands for; the first match for interchangeable live rows, -1 when none. */
