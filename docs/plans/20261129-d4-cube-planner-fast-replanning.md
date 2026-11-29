@@ -355,20 +355,25 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 - Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/follow.ts`, `src/solver/solve.test.ts`
 - Modify: `src/ui/viewModel.ts`, `src/ui/viewModel.test.ts`, `src/ui/strings.ru.ts`, `src/ui/components/VerdictPanel.tsx`
 
-- [ ] Add `EXPENSIVE_ROUTE_OPERATIONS` in `solve.ts`, a documented named constant.
+- [x] Add `EXPENSIVE_ROUTE_OPERATIONS` in `solve.ts`, a documented named constant.
   - Default: 1,000 estimated operations. It must lie above every v1 regression case's estimate with default inventory and below the pants probe (about 2,850).
   - Pick another value in that range only if a case requires it, and document why.
-- [ ] Add `costWarning: { operations: number; cheaperWith: readonly { prism: string; operations: number }[] } | null` to `SolveResult`.
+  - Done: 1,000, kept. The largest regression case estimate is case 5's ring (about 28), the other probes are about 260 (ring, no prisms) and 31 (empty amulet).
+- [x] Add `costWarning: { operations: number; cheaperWith: readonly { prism: string; operations: number }[] } | null` to `SolveResult`.
   - It is set for `safe` and `safeNeedsPrisms` when `materials.operations` exceeds the threshold.
   - `cheaperWith` lists the prisms set to zero (and not in `prismsToFarm`) whose availability alone lowers the expected operations, best first.
   - It is computed on the safe-only full graph through `restrictGraph`, one `planSafe` per such prism.
   - `followPlan` carries the old `cheaperWith` with the re-evaluated operations.
-- [ ] View model and strings: a clearly worded Russian warning with the estimate (labelled as an estimate) and the top prisms to obtain; the verdict stays "safe".
-- [ ] Tests:
+  - Done (`CostWarning`, `CheaperPrism` in `types.ts`; `cheaperPrisms`, `costWarningFor` in `solve.ts`). One departure: one `planSafe` per prism took about 1.5 s each on the pants probe (about 8 s in all, over the probe target), so each prism is costed by the new `safeOperationsFrom` (`cost.ts`). It computes `planSafe`'s winning sets and allowed actions in the same way, then iterates the operations only over the states those actions can reach from the start: 186 of 2,918 states on the pants probe. The value at the start is the same up to the iteration's tolerance; a test checks this on random MDPs and on a real graph. A restriction with no action beyond the base graph is skipped, because it is the base graph. The dependence check's re-solves skip the warning. If the graph with every prism hits the state cap, the warning names no prism. On the pants probe it names Protector's (about 87 operations), Chromatic (about 260), Pragmatic (about 874), Adept's (about 2,355) and Aggressive (about 2,444). Resourceful adds no safe action there.
+- [x] View model and strings: a clearly worded Russian warning with the estimate (labelled as an estimate) and the top prisms to obtain; the verdict stays "safe".
+  - Done: `costWarning` in `ResultView`, a `role="status"` warning in `VerdictPanel` with the estimate labelled "(оценка)", at most `COST_WARNING_PRISMS` (3) prisms, each with its estimate, and a "no single prism helps" line when none helps. The badge stays safe.
+- [x] Tests:
   - the warning appears for pants with every prism at zero and names at least one prism;
   - it is absent for every v1 regression case with default inventory (AC7);
   - the probes still meet their performance targets with the warning computed.
-- [ ] Run `npm test`; it must pass before Task 10.
+  - Done in `solve.test.ts` (it also checks that the best prism's estimate equals a solve with that prism at hand), `follow.test.ts`, `cost.test.ts` and `viewModel.test.ts`. Pants probe in the performance test: 2,115 ms in all, 516 ms of it for the warning (target 4,000 ms).
+- [x] Run `npm test`; it must pass before Task 10.
+  - Done: 925 tests pass, performance test included; `npm run typecheck` passes.
 
 ### Task 10: Explain and remove the browser slowdown
 

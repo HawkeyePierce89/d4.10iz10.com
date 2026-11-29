@@ -455,6 +455,12 @@ export interface SafePlan {
  * the goal, every state of W does, and the goal is certain.
  */
 export function planSafe(mdp: Mdp): SafePlan {
+  const sets = safeAllowed(mdp);
+  return { ...sets, ssp: lexicographicSsp(mdp, sets.allowed) };
+}
+
+/** The winning sets of a safe plan and the actions its cost search chooses among (`planSafe`, without the search). */
+function safeAllowed(mdp: Mdp): Omit<SafePlan, 'ssp'> {
   const edges = mdpEdges(mdp);
   const win = almostSureWinning(mdp, (_, a) => a.safe, edges);
   const held = almostSureWinning(mdp, (_, a) => a.safe && !a.hitsHeld, edges);
@@ -480,5 +486,33 @@ export function planSafe(mdp: Mdp): SafePlan {
       allowed[s] = tier(s);
     }
   }
-  return { win, clean, held, allowed, ssp: lexicographicSsp(mdp, allowed) };
+  return { win, clean, held, allowed };
+}
+
+/**
+ * The safe plan's expected operations from `start` (`planSafe(mdp).ssp.operations[start]`,
+ * up to the iteration's tolerance), or null when no safe route reaches the
+ * goal with certainty from it. The value of a state under the allowed
+ * actions depends only on the states they can reach from it, so only those
+ * are iterated, for the operations alone: often a small part of the graph,
+ * and the slow-converging states elsewhere are not swept.
+ */
+export function safeOperationsFrom(mdp: Mdp, start: number): number | null {
+  const { win, allowed } = safeAllowed(mdp);
+  if (win.win[start] !== true) return null;
+  const reached = new Uint8Array(mdp.goal.length);
+  reached[start] = 1;
+  const stack = [start];
+  for (let s = stack.pop(); s !== undefined; s = stack.pop()) {
+    for (const i of allowed[s] ?? []) {
+      for (const o of mdp.actions[s]?.[i]?.outcomes ?? []) {
+        if (o.to === FAIL || o.probability <= 0 || reached[o.to] === 1) continue;
+        reached[o.to] = 1;
+        stack.push(o.to);
+      }
+    }
+  }
+  const only = allowed.map((acts, s) => (reached[s] === 1 && mdp.goal[s] !== true ? acts : []));
+  const [operations] = valueIteration(compile(mdp, only, [(a) => a.operations]), mdp.goal, ['operations']) as [Float64Array];
+  return operations[start] ?? null;
 }

@@ -6,8 +6,8 @@ import { item, prismId, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
 import { ExplorationCapError, GraphExplorer } from './explore.ts';
-import { CASES } from './regressionCases.ts';
-import { ESTIMATE_ASSUMPTIONS, checkDependence, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
+import { ALL_CASES, ALL_PROBES, CASES, PROBES } from './regressionCases.ts';
+import { ESTIMATE_ASSUMPTIONS, EXPENSIVE_ROUTE_OPERATIONS, checkDependence, costWarningFor, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
 
@@ -484,6 +484,65 @@ describe('dependenceChecked', () => {
   it('matches the profile solve', () => {
     const { result } = profileSolve(TWO_GA, TWO_GA_TARGET, DEFAULT_ASSUMPTIONS, {});
     expect(result.dependenceChecked).toBe(false);
+  });
+});
+
+describe('cost warning', () => {
+  const TIMEOUT_MS = 120_000;
+
+  it('is set only above the threshold', () => {
+    const cheaper = [{ prism: PROTECTOR, operations: 10 }];
+    expect(costWarningFor(EXPENSIVE_ROUTE_OPERATIONS, cheaper)).toBeNull();
+    expect(costWarningFor(EXPENSIVE_ROUTE_OPERATIONS + 0.5, cheaper)).toEqual({ operations: EXPENSIVE_ROUTE_OPERATIONS + 0.5, cheaperWith: cheaper });
+  });
+
+  it(
+    'warns on case 4’s pants with every prism at zero, keeps the safe verdict and names the prisms that make it cheaper, best first',
+    () => {
+      const c = PROBES.pantsNoPrisms;
+      const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+      expect(r.verdict).toBe('safe');
+      const operations = r.materials?.operations ?? 0;
+      expect(operations).toBeGreaterThan(EXPENSIVE_ROUTE_OPERATIONS);
+      expect(r.costWarning?.operations).toBe(operations);
+      const cheaper = r.costWarning?.cheaperWith ?? [];
+      expect(cheaper.length).toBeGreaterThan(0);
+      for (const [i, x] of cheaper.entries()) {
+        expect(c.inventory[x.prism]).toBe(0);
+        expect(r.prismsToFarm).not.toContain(x.prism);
+        expect(x.operations).toBeLessThan(operations);
+        if (i > 0) expect(x.operations).toBeGreaterThanOrEqual(cheaper[i - 1]?.operations ?? 0);
+      }
+      expect(new Set(cheaper.map((x) => x.prism)).size).toBe(cheaper.length);
+
+      // The best prism's estimate is the safe route's with that prism at hand.
+      const best = cheaper[0];
+      if (best === undefined) throw new Error('no cheaper prism');
+      const withBest = run(c.state, c.target, { ...c.inventory, [best.prism]: 1 }, {}, { checkDependence: false });
+      expect(withBest.verdict).toBe('safe');
+      expect(withBest.materials?.operations).toBeCloseTo(best.operations, 6);
+      expect(withBest.costWarning).toBeNull();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is absent for every v1 regression case and the other probes, each with its own inventory (AC7)',
+    () => {
+      const others = ALL_PROBES.filter((c) => c.name !== PROBES.pantsNoPrisms.name);
+      for (const c of [...ALL_CASES, ...others]) {
+        const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+        expect(r.costWarning, c.name).toBeNull();
+        expect(r.materials?.operations ?? 0, c.name).toBeLessThan(EXPENSIVE_ROUTE_OPERATIONS);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it('is null for every verdict but safe and safe if you farm', () => {
+    expect(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, NO_PRISMS).costWarning).toBeNull();
+    expect(run(CASES.amulet.state, CASES.amulet.target).costWarning).toBeNull();
+    expect(run(item('Boots', ['Movement Speed']), target('Movement Speed')).costWarning).toBeNull();
   });
 });
 

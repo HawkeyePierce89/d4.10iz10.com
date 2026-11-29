@@ -12,7 +12,7 @@ import { ExplorationCapError } from '../solver/explore.ts';
 import { CASES as REGRESSION } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
 import { recipe, syntheticIndex, THING } from '../solver/testData.ts';
-import type { NextStep, SolveResult } from '../solver/types.ts';
+import type { CheaperPrism, NextStep, SolveResult } from '../solver/types.ts';
 import { App } from './App.tsx';
 import { NextAction } from './components/NextAction.tsx';
 import { OutcomePicker } from './components/OutcomePicker.tsx';
@@ -27,6 +27,7 @@ import { MemoryStorage } from './testStorage.ts';
 import {
   actionView,
   applyOutcome,
+  COST_WARNING_PRISMS,
   errorMessage,
   footerView,
   formatChance,
@@ -35,6 +36,7 @@ import {
   outcomeViews,
   parseCountInput,
   prismCountsView,
+  prismName,
   reasonText,
   resultView,
   settingsView,
@@ -359,6 +361,54 @@ describe('prism over-consumption warning', () => {
       expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v }))).not.toContain(STRINGS.verdict.shortfallHeading);
     }
     expect(view('shortBlank').next).toEqual(view('shortOne').next);
+  });
+});
+
+describe('cost warning', () => {
+  const CHEAPER = [
+    { prism: prismId("Protector's Tuning Prism"), operations: 87.04 },
+    { prism: prismId('Aggressive Tuning Prism'), operations: 259.6 },
+    { prism: prismId('Resourceful Tuning Prism'), operations: 873.5 },
+    { prism: prismId('Pragmatic Tuning Prism'), operations: 2354.8 },
+  ];
+  function expensive(name: CaseName, cheaperWith: readonly CheaperPrism[]): ResultView {
+    return resultView(gameIndex, CASES[name], { ...result(name), costWarning: { operations: 2849.27, cheaperWith } });
+  }
+
+  it('states the estimate as an estimate and the best prisms to obtain, and the verdict stays safe', () => {
+    const v = expensive('safe', CHEAPER);
+    expect(v.verdict).toBe('safe');
+    expect(v.badges.map((b) => b.kind)).toEqual(['safe']);
+    expect(v.costWarning?.text).toBe(STRINGS.verdict.costWarning(formatEstimate(2849.27)));
+    expect(v.costWarning?.text).toContain(STRINGS.estimate);
+    expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningCheaper);
+    expect(v.costWarning?.cheaper).toEqual(
+      CHEAPER.slice(0, COST_WARNING_PRISMS).map((c) => STRINGS.verdict.costWarningCheaperLine(prismName(gameIndex, c.prism), formatEstimate(c.operations))),
+    );
+    expect(v.costWarning?.cheaper[0]).toContain("Protector's Tuning Prism");
+    const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
+    expect(html).toContain('cost-warning');
+    expect(html).toContain('≈ 2');
+    expect(html).toContain("Protector&#x27;s Tuning Prism");
+    expect(html).not.toContain('Pragmatic Tuning Prism');
+    expect(html).toContain(BADGE_TEXT.safe.label);
+  });
+
+  it('says so when no single prism makes the route cheaper', () => {
+    const v = expensive('farm', []);
+    expect(v.verdict).toBe('safeNeedsPrisms');
+    expect(v.costWarning?.cheaper).toEqual([]);
+    expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningNoCheaper);
+    expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v }))).toContain(STRINGS.verdict.costWarningNoCheaper);
+  });
+
+  it('is absent when the solver sets none, and for any verdict that is not safe', () => {
+    for (const name of ['safe', 'farm', 'risky', 'done'] as const) {
+      const v = view(name);
+      expect(v.costWarning, name).toBeNull();
+      expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v })), name).not.toContain('cost-warning');
+    }
+    expect(expensive('risky', CHEAPER).costWarning).toBeNull();
   });
 });
 

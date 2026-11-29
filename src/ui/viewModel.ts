@@ -314,6 +314,18 @@ export interface ShortfallView {
   text: string;
 }
 
+/** How many prisms the cost warning names at most: the cheapest routes. */
+export const COST_WARNING_PRISMS = 3;
+
+/** A safe route that is impractically expensive: the warning text and the prisms that make it cheaper. */
+export interface CostWarningView {
+  text: string;
+  /** "With one of these prisms the route gets cheaper", or "no single prism helps". */
+  cheaperHeading: string;
+  /** The best prisms, at most `COST_WARNING_PRISMS`, each with its estimate. */
+  cheaper: readonly string[];
+}
+
 export interface ResultView {
   verdict: VerdictKind;
   badges: readonly BadgeView[];
@@ -336,6 +348,8 @@ export interface ResultView {
   /** Labels of the assumptions the estimates rest on; empty when there are no numbers. */
   estimateAssumptions: readonly string[];
   shortfalls: readonly ShortfallView[];
+  /** Safe and safe if you farm: the route is impractically expensive; the badge stays safe. */
+  costWarning: CostWarningView | null;
   next: ActionView | null;
   materials: readonly MaterialLine[] | null;
   /** Later steps of the route that can hit a ready row. */
@@ -351,6 +365,17 @@ export interface ResultFlow {
   confirming?: boolean;
   changed?: boolean;
   dependencePending?: boolean;
+}
+
+function costWarningView(index: GameIndex, result: SolveResult): CostWarningView | null {
+  const w = result.costWarning;
+  if (w === null || (result.verdict !== 'safe' && result.verdict !== 'safeNeedsPrisms')) return null;
+  const cheaper = w.cheaperWith.slice(0, COST_WARNING_PRISMS).map((c) => STRINGS.verdict.costWarningCheaperLine(prismName(index, c.prism), formatEstimate(c.operations)));
+  return {
+    text: STRINGS.verdict.costWarning(formatEstimate(w.operations)),
+    cheaperHeading: cheaper.length > 0 ? STRINGS.verdict.costWarningCheaper : STRINGS.verdict.costWarningNoCheaper,
+    cheaper,
+  };
 }
 
 export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult, flow: ResultFlow = {}): ResultView {
@@ -380,6 +405,7 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
       const expected = formatEstimate(s.expected);
       return { prism, expected, count: s.count, text: STRINGS.verdict.shortfall(prism, expected, s.count) };
     }),
+    costWarning: costWarningView(index, result),
     next: result.next === null ? null : actionView(index, item, target, result.next),
     materials: result.materials === null ? null : materialLines(index, result.materials),
     laterReadyWarnings: [...later],

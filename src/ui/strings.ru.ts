@@ -106,6 +106,11 @@ export const STRINGS = {
     estimatesNote: 'Шансы и расход — оценки. Они опираются на допущения:',
     shortfallHeading: 'Призм может не хватить (это не мешает маршруту):',
     shortfall: (prism: string, expected: string, count: number) => `${prism}: ожидаемый расход ${expected}, у вас ${count}.`,
+    costWarning: (operations: string) =>
+      `Маршрут безопасный, но очень дорогой: ожидаемое число операций (крафтов в Кубе и зачарований у Оккультиста) ${operations}. Вердикт от этого не меняется.`,
+    costWarningCheaper: 'Маршрут станет дешевле, если добыть одну из призм (оценка с этой призмой):',
+    costWarningCheaperLine: (prism: string, operations: string) => `${prism}: ожидаемое число операций ${operations}.`,
+    costWarningNoCheaper: 'Ни одна недостающая призма сама по себе не делает маршрут дешевле.',
   },
 
   next: {

@@ -105,6 +105,29 @@ export interface PrismShortfall {
   count: number;
 }
 
+/** A missing prism whose availability alone makes the safe route cheaper. */
+export interface CheaperPrism {
+  prism: string;
+  /** Estimated expected crafting operations of the safe route with this prism. */
+  operations: number;
+}
+
+/**
+ * A safe route whose estimated expected crafting operations exceed
+ * `EXPENSIVE_ROUTE_OPERATIONS` (solve.ts). The verdict stays safe; the
+ * warning only says the route is impractically expensive.
+ */
+export interface CostWarning {
+  /** Estimated expected crafting operations of the recommended route. */
+  operations: number;
+  /**
+   * Prisms at zero (and not among the prisms to farm) whose availability
+   * alone lowers the estimate, best first; empty when none does, or when the
+   * graph with every prism exceeds the state cap.
+   */
+  cheaperWith: readonly CheaperPrism[];
+}
+
 export interface RiskyRoute {
   next: NextStep;
   /** Estimated chance the route reaches the goal without changing a protected row. */
@@ -163,6 +186,8 @@ export interface SolveResult {
   readyRowWarnings: readonly ReadyRowWarning[];
   /** Non-blocking: prisms whose entered count is below the route's estimated consumption. */
   prismShortfalls: readonly PrismShortfall[];
+  /** Safe and safeNeedsPrisms: the route is impractically expensive; null otherwise. */
+  costWarning: CostWarning | null;
   /** Missing prisms the recommended route needs (safeNeedsPrisms, or a risky route that needs a prism). */
   prismsToFarm: readonly string[];
   /** Every smallest set of missing prisms that works, the recommended one first. */

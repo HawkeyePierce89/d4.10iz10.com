@@ -17,7 +17,9 @@
 //   from the new start gives the same values up to the iteration's tolerance.
 //
 // The followed result has no risky alternatives (`routes` is empty) and its
-// dependence check has not run for the new item; the page confirms it with
+// dependence check has not run for the new item. Its cost warning carries
+// the plan's prisms that would make the route cheaper (`cheaperWith`, with
+// their estimates from the plan's origin) with the re-evaluated operations; the page confirms it with
 // a solve that passes the plan's origin (`SolveOptions.planOrigin`), which
 // agrees with it.
 //
@@ -31,7 +33,7 @@ import { checkItemState } from '../rules/state.ts';
 import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { buildContext, stateKey, toAbstract, type AbstractContext, type AbstractState } from './abstract.ts';
 import { explorePolicy, type ExploredGraph } from './explore.ts';
-import { buildSafeResult, ESTIMATE_ASSUMPTIONS } from './solve.ts';
+import { buildSafeResult, costWarningFor, ESTIMATE_ASSUMPTIONS } from './solve.ts';
 import type { SolveResult } from './types.ts';
 
 export interface FollowOptions {
@@ -93,8 +95,10 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   if (g.goal.some((goal, s) => !goal && (g.actions[s]?.length ?? 0) === 0)) return null;
   const policyActions = g.goal.map((goal) => (goal ? -1 : 0));
 
+  const followed = buildSafeResult(actx, item, inventory, g, policyActions, policy);
   return {
-    ...buildSafeResult(actx, item, inventory, g, policyActions, policy),
+    ...followed,
+    costWarning: costWarningFor(followed.materials?.operations ?? 0, result.costWarning?.cheaperWith ?? []),
     verdict: result.verdict,
     prismsToFarm: result.prismsToFarm,
     farmOptions: result.farmOptions,

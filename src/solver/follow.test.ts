@@ -10,8 +10,8 @@ import { evaluatePolicy, planSafe } from './cost.ts';
 import { GraphExplorer } from './explore.ts';
 import { followPlan, type FollowedPlan } from './follow.ts';
 import { toExpectedMaterials } from './steps.ts';
-import { CASES, type RegressionCase } from './regressionCases.ts';
-import { buildSafeResult, solve, type SolveOptions } from './solve.ts';
+import { CASES, PROBES, type RegressionCase } from './regressionCases.ts';
+import { buildSafeResult, EXPENSIVE_ROUTE_OPERATIONS, solve, type SolveOptions } from './solve.ts';
 import { drawOutcome, nextActionKey, notOfferedOutcome } from './testFollow.ts';
 import type { ExpectedMaterials, SolveResult } from './types.ts';
 
@@ -214,6 +214,44 @@ describe('followPlan', () => {
     expect(followed).not.toBeNull();
     expect(structuredClone(followed)).toEqual(followed);
     expect(structuredClone(result)).toEqual(result);
+  });
+});
+
+describe('the cost warning of a followed step', () => {
+  it(
+    'carries the plan’s cheaper prisms with the re-evaluated operations',
+    () => {
+      const c = PROBES.pantsNoPrisms;
+      const result = firstSolve(c);
+      expect(result.costWarning).not.toBeNull();
+      const rng = makeRng(3);
+      let prev: FollowedPlan = { target: c.target, assumptions: A, result };
+      let warned = 0;
+      for (let step = 0; step < 10; step++) {
+        const o = drawOutcome(prev.result, rng);
+        if (o === null || isGoalMet(o.state, c.target)) break;
+        const followed = followPlan(prev, o.state, c.inventory);
+        if (followed === null) break;
+        const operations = followed.materials?.operations ?? 0;
+        if (operations > EXPENSIVE_ROUTE_OPERATIONS) {
+          warned++;
+          expect(followed.costWarning).toEqual({ operations, cheaperWith: result.costWarning?.cheaperWith });
+        } else {
+          expect(followed.costWarning).toBeNull();
+        }
+        prev = { ...prev, result: followed };
+      }
+      expect(warned).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
+
+  it('has none on a route below the threshold', () => {
+    const c = CASES.pants;
+    const result = firstSolve(c);
+    const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
+    if (o === undefined) throw new Error('no outcome');
+    expect(followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory)?.costWarning).toBeNull();
   });
 });
 
