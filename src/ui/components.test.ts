@@ -10,7 +10,9 @@ import { solve } from '../solver/solve.ts';
 import type { SolveProgress } from '../solver/progress.ts';
 import type { SolveResult } from '../solver/types.ts';
 import { App } from './App.tsx';
-import { AffixPicker } from './components/AffixPicker.tsx';
+import { searchAffixes } from './affixOptions.ts';
+import { COMBOBOX_INITIAL, type ComboboxState } from './combobox.ts';
+import { AffixComboboxView, comboboxHandler, comboboxOptionId } from './components/AffixCombobox.tsx';
 import { ItemBasics, ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel, type PlanPanelProps } from './components/PlanPanel.tsx';
 import { Advanced } from './components/Settings.tsx';
@@ -63,18 +65,99 @@ describe('strings', () => {
 });
 
 describe('affix lists', () => {
-  it('renders the affix picker for adding only, with the legal options', () => {
-    const html = renderToStaticMarkup(createElement(AffixPicker, { label: STRINGS.item.addRow, options: ['Armor', 'Strength'], onAdd: noop }));
-    expect(html).toContain('type="search"');
-    expect(html).toContain('Armor');
-    expect(html).toContain(`${STRINGS.item.addRow}…`);
-    expect(html.match(/selected=""/g)).toEqual(['selected=""']);
-    expect(html).toContain('<option value="" selected="">');
+  it('renders a closed combobox: the input with its aria attributes and a hidden, empty listbox', () => {
+    const html = renderToStaticMarkup(createElement(AffixComboboxView, { id: 'c', label: STRINGS.item.addRow, state: COMBOBOX_INITIAL, matches: ['Armor', 'Strength'], onEvent: () => false }));
+    expect(html).toContain(`<label class="visually-hidden" for="c-input">${STRINGS.item.addRow}</label>`);
+    const input = /<input[^>]*>/.exec(html)?.[0] ?? '';
+    expect(input).toContain('role="combobox"');
+    expect(input).toContain('type="text"');
+    expect(input).toContain('aria-autocomplete="list"');
+    expect(input).toContain('aria-expanded="false"');
+    expect(input).toContain('aria-controls="c-list"');
+    expect(input).not.toContain('aria-activedescendant');
+    expect(input).toContain(`placeholder="${STRINGS.combobox.placeholder}"`);
+    expect(html).toMatch(/<ul id="c-list" role="listbox" aria-label="[^"]*" hidden=""><\/ul>/);
+    expect(html).not.toContain('role="option"');
+    expect(html).not.toContain(STRINGS.combobox.noMatches);
   });
 
-  it('renders an empty affix picker with the no-match option', () => {
-    const html = renderToStaticMarkup(createElement(AffixPicker, { label: 'x', options: [], onAdd: noop }));
-    expect(html).toContain(STRINGS.picker.noMatches);
+  it('renders an open combobox with the options, the matched parts marked and the active option selected', () => {
+    const state: ComboboxState = { query: 'res', open: true, active: 1 };
+    const matches = searchAffixes(['Armor', 'Fire Resistance', 'Cold Resistance'], state.query);
+    const html = renderToStaticMarkup(createElement(AffixComboboxView, { id: 'c', label: 'x', state, matches, onEvent: () => false }));
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain(`aria-activedescendant="${comboboxOptionId('c', 1)}"`);
+    expect(html).not.toMatch(/role="listbox"[^>]*hidden/);
+    expect(html.match(/role="option"/g)).toHaveLength(2);
+    expect(html).toContain(`<li id="${comboboxOptionId('c', 0)}" role="option" aria-selected="false">Fire <mark>Res</mark>istance</li>`);
+    expect(html).toContain(`<li id="${comboboxOptionId('c', 1)}" role="option" aria-selected="true">Cold <mark>Res</mark>istance</li>`);
+    expect(html).not.toContain('Armor');
+  });
+
+  it('renders the no-matches text when nothing fits', () => {
+    const html = renderToStaticMarkup(createElement(AffixComboboxView, { id: 'c', label: 'x', state: { query: 'zzz', open: true, active: -1 }, matches: [], onEvent: () => false }));
+    expect(html).toContain(STRINGS.combobox.noMatches);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('role="option"');
+  });
+
+  it('adds through the keys and a click, preventing the right defaults, and never on Tab', () => {
+    const options = ['Armor', 'Fire Resistance', 'Cold Resistance'];
+    let state: ComboboxState = COMBOBOX_INITIAL;
+    const added: string[] = [];
+    const elements = () => {
+      const matches = searchAffixes(options, state.query);
+      const onEvent = comboboxHandler(state, matches, (next) => {
+        state = next;
+      }, (a) => added.push(a));
+      return hostElements(createElement(AffixComboboxView, { id: 'c', label: 'x', state, matches, onEvent }));
+    };
+    const handler = (e: ReactElement<Record<string, unknown>> | undefined, prop: string): ((arg?: unknown) => void) => {
+      const h = e?.props[prop];
+      if (typeof h !== 'function') throw new Error(`no ${prop}`);
+      return h as (arg?: unknown) => void;
+    };
+    const input = () => elements().find((e) => e.type === 'input');
+    const optionsShown = () => elements().filter((e) => e.props.role === 'option');
+    /** Presses a key on the input; returns whether its default was prevented. */
+    const press = (key: string): boolean => {
+      let prevented = false;
+      handler(input(), 'onKeyDown')({ key, preventDefault: () => (prevented = true) });
+      return prevented;
+    };
+
+    handler(input(), 'onFocus')();
+    expect(optionsShown()).toHaveLength(3);
+    handler(input(), 'onChange')({ target: { value: 'resist' } });
+    expect(optionsShown().map((e) => e.props.id)).toEqual([comboboxOptionId('c', 0), comboboxOptionId('c', 1)]);
+
+    // Down then Enter adds the first match and clears the field.
+    expect(press('ArrowDown')).toBe(true);
+    expect(input()?.props['aria-activedescendant']).toBe(comboboxOptionId('c', 0));
+    expect(press('Enter')).toBe(true);
+    expect(added).toEqual(['Fire Resistance']);
+    expect(state.query).toBe('');
+
+    // Tab closes without adding and keeps its default (focus moves on).
+    handler(input(), 'onChange')({ target: { value: 'cold' } });
+    expect(press('ArrowDown')).toBe(true);
+    expect(press('Tab')).toBe(false);
+    expect(added).toEqual(['Fire Resistance']);
+    expect(state.open).toBe(false);
+    expect(optionsShown()).toHaveLength(0);
+
+    // A press on an option keeps the focus on the input; the click adds it.
+    handler(input(), 'onFocus')();
+    const [cold] = optionsShown();
+    let pressPrevented = false;
+    handler(cold, 'onMouseDown')({ preventDefault: () => (pressPrevented = true) });
+    expect(pressPrevented).toBe(true);
+    handler(cold, 'onClick')();
+    expect(added).toEqual(['Fire Resistance', 'Cold Resistance']);
+
+    // Blur closes the list.
+    handler(input(), 'onBlur')();
+    expect(state.open).toBe(false);
   });
 
   it('renders item type and rarity on one line', () => {
@@ -111,15 +194,16 @@ describe('affix lists', () => {
       expect(html).toContain('<span aria-hidden="true">🔒 </span>');
       expect(html).toContain(`<span class="visually-hidden">${STRINGS.lists.kept}: </span>`);
       expect(html).toMatch(/class="affix-row kept"><span class="affix-name"><span class="kept-mark"[^>]*>.*?<\/span><\/span>Movement Speed<\/span>/);
-      // No in-place affix change: the add picker is the one select.
-      expect(html.match(/<select/g)).toHaveLength(1);
+      // No in-place affix change, and the add field is one combobox, not a select.
+      expect(html).not.toContain('<select');
+      expect(html.match(/role="combobox"/g)).toHaveLength(1);
     }
   });
 
   it('renders a full item without an add picker, and shows problems', () => {
     const full = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], 'nonLegendary'), target: target(), dispatch: noop }));
     expect(full).toContain(STRINGS.item.full);
-    expect(full).not.toContain('<select');
+    expect(full).not.toContain('role="combobox"');
     expect(full).toContain('role="alert"');
   });
 
@@ -212,6 +296,17 @@ describe('the page layout', () => {
       const assumptions = { ...DEFAULT_ASSUMPTIONS, [id]: other } as Assumptions;
       const html = renderToStaticMarkup(createElement(Advanced, { index: gameIndex, assumptions, inventory: initialState(gameIndex).inventory, dispatch: noop }));
       expect(advancedSummary(html), id).toContain(STRINGS.advanced.rulesChanged(1));
+    }
+  });
+
+  it('adds affixes in both lists through one combobox each, with no datalist and no select', () => {
+    const html = render(saved);
+    expect(html).not.toContain('<datalist');
+    for (const section of ['item-editor', 'target-editor']) {
+      const body = new RegExp(`<section class="[^"]*\\b${section}\\b[^"]*"[\\s\\S]*?</section>`).exec(html)?.[0] ?? '';
+      expect(body, section).not.toBe('');
+      expect(body.match(/role="combobox"/g), section).toHaveLength(1);
+      expect(body, section).not.toContain('<select');
     }
   });
 

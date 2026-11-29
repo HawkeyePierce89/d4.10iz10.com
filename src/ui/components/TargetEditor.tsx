@@ -4,7 +4,7 @@ import type { ItemState, Target } from '../../rules/types.ts';
 import type { PlannerAction } from '../reducer.ts';
 import { STRINGS } from '../strings.ru.ts';
 import { affixListsView } from '../viewModel.ts';
-import { AffixPicker } from './AffixPicker.tsx';
+import { AffixCombobox } from './AffixCombobox.tsx';
 import { AffixRow } from './AffixRow.tsx';
 
 export interface TargetEditorProps {
@@ -34,7 +34,7 @@ export function TargetEditor({ index, item, target, dispatch }: TargetEditorProp
       {list.full ? (
         <p className="hint">{STRINGS.target.full}</p>
       ) : (
-        <AffixPicker label={STRINGS.target.addAffix} options={list.addOptions} onAdd={(affix) => dispatch({ type: 'addTargetAffix', affix })} />
+        <AffixCombobox label={STRINGS.target.addAffix} options={list.addOptions} onAdd={(affix) => dispatch({ type: 'addTargetAffix', affix })} />
       )}
       <p className="hint">{STRINGS.target.hint}</p>
     </section>

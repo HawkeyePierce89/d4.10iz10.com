@@ -81,9 +81,9 @@ export const STRINGS = {
     keptTitle: 'Это свойство есть и на предмете, и в цели: безопасный маршрут его не меняет.',
   },
 
-  picker: {
-    search: 'Поиск свойства',
-    searchPlaceholder: 'Начните вводить название…',
+  /** The field that adds an affix to either list. */
+  combobox: {
+    placeholder: 'Начните вводить название…',
     noMatches: 'Ничего не найдено.',
   },
 

@@ -230,26 +230,26 @@ Cancelling the confirming solve of a followed step drops the followed step and s
 - Modify: `src/ui/components/ItemEditor.tsx`, `src/ui/components/TargetEditor.tsx`, `src/ui/styles.css`, `src/ui/strings.ru.ts`
 - Modify: `src/ui/components.test.ts`, `src/ui/styles.test.ts`
 
-- [ ] `AffixComboboxView` is hook-free. It takes the id, label, state, matches and handlers, and renders:
+- [x] `AffixComboboxView` is hook-free. It takes the id, label, state, matches and handlers, and renders:
   - a label for the field (visually hidden, as today);
   - an `<input role="combobox" aria-expanded aria-controls aria-activedescendant aria-autocomplete="list">`;
   - when open, a `<ul role="listbox">` with `<li role="option" aria-selected id>` items whose matched parts are wrapped in `<mark>`, or the existing "no matches" text.
-- [ ] Each option's `onMouseDown` prevents default, so the input keeps focus, and its `onClick` selects the option. This covers both mouse and touch.
-- [ ] `AffixCombobox` is a thin stateful wrapper: `useId`, `useState` over `comboboxStep`, and an effect that scrolls the active option into view with `{ block: 'nearest' }`. It calls `onAdd` for an `add` result.
-- [ ] `ItemEditor` and `TargetEditor` use it. Rows of added affixes do not change.
-- [ ] CSS:
+- [x] Each option's `onMouseDown` prevents default, so the input keeps focus, and its `onClick` selects the option. This covers both mouse and touch.
+- [x] `AffixCombobox` is a thin stateful wrapper: `useId`, `useState` over `comboboxStep`, and an effect that scrolls the active option into view with `{ block: 'nearest' }`. It calls `onAdd` for an `add` result.
+- [x] `ItemEditor` and `TargetEditor` use it. Rows of added affixes do not change.
+- [x] CSS:
   - the wrapper is `position: relative`;
   - the listbox is absolute with `left: 0; right: 0`, has `max-height` and `overflow-y: auto`, and has no horizontal overflow (`overflow-wrap: anywhere`);
   - the active option uses a new `--color-option-active-bg` token, defined in light and dark;
   - `<mark>` is bold with `color: inherit` and a transparent background;
   - the `[--color-text, --color-option-active-bg]` pair is added to `TEXT_PAIRS`;
   - the old `.affix-picker select` rules are removed.
-- [ ] Tests:
+- [x] Tests:
   - the markup renders `role="combobox"` with the aria attributes, a `listbox` with options and `<mark>`, and the no-matches text when nothing fits;
   - no `<datalist>` anywhere, and no select inside the add controls of either list (App smoke render);
   - walking `AffixComboboxView` with `hostElements`: `onKeyDown` with fake events for Down then Enter, and the option's `onClick`, lead to `onAdd` with the right name and the right `preventDefault` calls, while Tab does not add;
   - `styles.test.ts` contrast passes in both themes.
-- [ ] Run `npx vitest run src/ui`. It must pass before Task 7.
+- [x] Run `npx vitest run src/ui`. It must pass before Task 7.
 
 ### Task 7: Verify acceptance criteria
 
