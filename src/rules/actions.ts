@@ -58,6 +58,12 @@ export interface Outcome {
   affix: string | null;
   /** The item after this outcome. */
   state: ItemState;
+  /**
+   * False for the Occultist's "not offered" outcome: the wanted affix was not
+   * among the options, the player kept the row, and the row took the slot.
+   * Absent on every other outcome.
+   */
+  offered?: false;
 }
 
 export interface RowHit {
@@ -340,6 +346,43 @@ export function occultistRowAllowed(state: ItemState, row: number): boolean {
   return slot === null || slot === row;
 }
 
+/**
+ * Chance that one enchant of a row offers `affix`, under the `occultistOffer`
+ * assumption; null when the enchant cannot offer it (keeping the current
+ * affix included).
+ */
+export function occultistOfferChance(ctx: RulesContext, state: ItemState, row: number, affix: string, candidates?: DrawPool): number | null {
+  const pool = candidates ?? occultistCandidates(ctx, state, row);
+  const at = pool.members.findIndex((m) => m.name === affix);
+  if (at < 0) return null;
+  return offerChance(pool.members.map((m) => m.weight), at, ctx.assumptions.occultistOffer);
+}
+
+/**
+ * The item after an Occultist enchant of a row that kept its affix: the row
+ * keeps its affix and Greater Affix flag and takes the Occultist slot. This
+ * is both a "keep" and a non-keep enchant whose wanted affix was not offered.
+ * Null when the Occultist cannot enchant the row.
+ */
+export function occultistKeptRow(state: ItemState, row: number): ItemState | null {
+  const r = state.rows[row];
+  if (r === undefined || !occultistRowAllowed(state, row)) return null;
+  return replaceRow(state, row, { ...r, enchanted: true });
+}
+
+/**
+ * The "not offered" outcome of a non-keep enchant of a row, with the given
+ * probability. The solver never explores it: it models the enchant as
+ * repeated until the wanted affix is offered. The outcome exists so the
+ * player can report it. Null when the Occultist cannot enchant the row.
+ */
+export function occultistNotOffered(state: ItemState, row: number, probability: number): Outcome | null {
+  const next = occultistKeptRow(state, row);
+  const affix = state.rows[row]?.affix;
+  if (next === null || affix === undefined) return null;
+  return { probability, sourceRow: row, affix, state: next, offered: false };
+}
+
 function analyzeOccultist(ctx: RulesContext, state: ItemState, target: Target, action: OccultistAction, candidates?: DrawPool): ActionAnalysis | null {
   if (!occultistRowAllowed(state, action.row)) return null;
   const row = state.rows[action.row];
@@ -349,14 +392,15 @@ function analyzeOccultist(ctx: RulesContext, state: ItemState, target: Target, a
   let expectedOperations = 1;
   if (!keep) {
     const pool = candidates ?? occultistCandidates(ctx, state, action.row);
-    const at = pool.members.findIndex((m) => m.name === action.affix);
-    if (at < 0) return null;
+    const chance = occultistOfferChance(ctx, state, action.row, action.affix, pool);
+    if (chance === null) return null;
     if (pool.familyExcluded) used.add('families');
     used.add('occultistOffer');
     if (pool.members.length > ctx.assumptions.occultistOffer) used.add('weights');
-    expectedOperations = 1 / offerChance(pool.members.map((m) => m.weight), at, ctx.assumptions.occultistOffer);
+    expectedOperations = 1 / chance;
   }
-  const next = replaceRow(state, action.row, keep ? { ...row, enchanted: true } : { affix: action.affix, ga: false, enchanted: true, manualProtect: false });
+  const next = keep ? occultistKeptRow(state, action.row) : replaceRow(state, action.row, { affix: action.affix, ga: false, enchanted: true, manualProtect: false });
+  if (next === null) return null;
   const classes = classifyRows(state, target);
   const hits = keep ? { protectedHits: [], readyHits: [] } : rowHits(classes, new Map([[action.row, 1]]));
   return {

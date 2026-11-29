@@ -150,6 +150,7 @@ function outcomeText(item: ItemState, target: Target, analysis: ActionAnalysis, 
   const { action } = analysis;
   const row = outcome.sourceRow === null ? '' : itemRowText(item, target, outcome.sourceRow);
   if (action.kind === 'occultist') {
+    if (outcome.offered === false) return STRINGS.outcome.notOffered(row);
     const keep = item.rows[action.row]?.affix === action.affix;
     return keep ? STRINGS.outcome.kept(row) : STRINGS.outcome.enchanted(row, outcome.affix ?? action.affix);
   }
@@ -159,15 +160,21 @@ function outcomeText(item: ItemState, target: Target, analysis: ActionAnalysis, 
   return before === outcome.affix ? STRINGS.outcome.rerolledSame(row) : STRINGS.outcome.rerolled(row, outcome.affix);
 }
 
-/** Outcomes grouped by the row they change, in row order, most likely first within a group. */
+/**
+ * Outcomes grouped by the row they change, in row order, most likely first
+ * within a group. The chance of a non-keep Occultist outcome is for one
+ * enchant, and says so.
+ */
 export function outcomeViews(item: ItemState, target: Target, analysis: ActionAnalysis): OutcomeView[] {
+  const { action } = analysis;
+  const perEnchant = action.kind === 'occultist' && item.rows[action.row]?.affix !== action.affix;
   const views = analysis.outcomes.map(
     (o, i): OutcomeView & { row: number } => ({
       key: String(i),
       row: o.sourceRow ?? -1,
       group: o.sourceRow === null ? '' : itemRowText(item, target, o.sourceRow),
       text: outcomeText(item, target, analysis, o),
-      chance: formatChance(o.probability),
+      chance: perEnchant ? `${formatChance(o.probability)}, ${STRINGS.outcome.perEnchant}` : formatChance(o.probability),
       probability: o.probability,
       item: o.state,
     }),
@@ -212,9 +219,13 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
   };
 }
 
-/** The action that reports an outcome: the item becomes the outcome's item, and the page plans again. */
-export function applyOutcome(outcome: OutcomeView): PlannerAction {
-  return { type: 'replaceItem', item: outcome.item };
+/**
+ * The action that reports an outcome of the next step: the item becomes the
+ * outcome's item, a Cube step uses one of its prism, and the page plans
+ * again.
+ */
+export function applyOutcome(outcome: OutcomeView, next: NextStep): PlannerAction {
+  return { type: 'reportOutcome', item: outcome.item, prism: next.action.kind === 'cube' ? next.action.prism : null };
 }
 
 // --- Materials, steps and routes -------------------------------------------

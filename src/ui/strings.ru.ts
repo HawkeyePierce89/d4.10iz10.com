@@ -149,6 +149,9 @@ export const STRINGS = {
     rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились, GA пропадает)`,
     enchanted: (row: string, affix: string) => `${row} стала «${affix}» (зачарована)`,
     kept: (row: string) => `${row} сохранена и закреплена`,
+    notOffered: (row: string) => `Нужное свойство не предложено: ${row} осталась прежней и теперь зачарована`,
+    /** Appended to the chance of an Occultist outcome: the chance is for one enchant. */
+    perEnchant: 'за одно зачарование',
   },
 
   outcomePicker: {

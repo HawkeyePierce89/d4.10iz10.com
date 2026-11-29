@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import type { OperationId } from '../data/schema.ts';
-import { analyzeAction, type ActionAnalysis } from '../rules/actions.ts';
+import { analyzeAction, occultistCandidates, type ActionAnalysis } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
 import { item, target } from '../rules/testUtil.ts';
@@ -183,9 +183,25 @@ describe('regression 4: legendary pants', () => {
     expect(next?.action).toMatchObject({ kind: 'occultist', row: 3 });
     expect(next?.anyOf).toEqual(['Dodge Chance', 'Maximum Life']);
     // One outcome per member, and the same expected enchants as the route step.
-    expect(next?.analysis.outcomes.map((o) => o.affix).sort()).toEqual(['Dodge Chance', 'Maximum Life']);
-    expect(next?.analysis.outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1, 12);
+    const outcomes = next?.analysis.outcomes ?? [];
+    const offered = outcomes.filter((o) => o.offered !== false);
+    expect(offered.map((o) => o.affix).sort()).toEqual(['Dodge Chance', 'Maximum Life']);
+    expect(outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1, 12);
     expect(next?.analysis.expectedOperations).toBeCloseTo(r.steps[0]?.expectedOperations ?? 0, 12);
+    // One enchant offers a member with the class chance; otherwise the row keeps "to Bash" and takes the slot.
+    const pClass = 1 / (next?.analysis.expectedOperations ?? NaN);
+    expect(pClass).toBeGreaterThan(0);
+    expect(pClass).toBeLessThan(1);
+    expect(offered.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(pClass, 12);
+    const missed = outcomes.filter((o) => o.offered === false);
+    expect(missed).toHaveLength(1);
+    expect(missed[0]?.probability).toBeCloseTo(1 - pClass, 12);
+    expect(missed[0]?.affix).toBe('to Bash');
+    expect(missed[0]?.state.rows[3]).toEqual({ ...state.rows[3], enchanted: true });
+    // The members share the class chance by weight.
+    const pool = occultistCandidates({ index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS }, state, 3).members.filter((m) => m.name === 'Dodge Chance' || m.name === 'Maximum Life');
+    const total = pool.reduce((n, m) => n + m.weight, 0);
+    for (const m of pool) expect(offered.find((o) => o.affix === m.name)?.probability).toBeCloseTo((m.weight / total) * pClass, 12);
     const step = r.steps[0]?.action;
     expect(step?.kind === 'occultist' && step.into !== 'keep' ? step.into : null).toEqual({ affix: null, candidates: ['Dodge Chance', 'Maximum Life'] });
   });

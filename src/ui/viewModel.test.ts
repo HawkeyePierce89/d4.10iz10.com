@@ -2,12 +2,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
-import { analyzeAction } from '../rules/actions.ts';
+import { analyzeAction, enumerateActions } from '../rules/actions.ts';
 import { ASSUMPTION_IDS, ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
+import { isGoalMet } from '../rules/target.ts';
 import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
 import { isPrismAvailable, type AssumptionId, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
+import { CASES as REGRESSION } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
 import { recipe, syntheticIndex, THING } from '../solver/testData.ts';
 import type { NextStep, SolveResult } from '../solver/types.ts';
@@ -46,6 +48,11 @@ import {
 const PROTECTOR = prismId("Protector's Tuning Prism");
 const NO_PRISMS: PrismInventory = Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 0]));
 const EST = STRINGS.estimate;
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('missing value');
+  return value;
+}
 const noop = (): void => {};
 
 interface Case {
@@ -311,7 +318,7 @@ describe('next action', () => {
     expect(into.expectedEnchants).toContain(EST);
     expect(into.outcomes).toHaveLength(1);
     expect(into.outcomes[0]?.text).toContain(STRINGS.row.enchanted);
-    expect(into.outcomes[0]?.chance).toBe(`≈ 100 % ${EST}`);
+    expect(into.outcomes[0]?.chance).toBe(`≈ 100 % ${EST}, ${STRINGS.outcome.perEnchant}`);
 
     const keep = actionView(gameIndex, state, t, step('Life On Hit'));
     expect(keep.safety).toEqual([STRINGS.next.safeKeep]);
@@ -386,12 +393,88 @@ describe('outcome reporting', () => {
 
     const picked = outcomes[0];
     if (picked === undefined) throw new Error('no outcome');
-    const after = reducer(state, applyOutcome(picked));
+    const after = reducer(state, applyOutcome(picked, must(r.next)));
     expect(after.item).toEqual(picked.item);
     expect(after.item).not.toEqual(state.item);
     expect(after.target).toEqual(state.target);
     const again = solve(after.item, after.target, after.assumptions, after.inventory);
     expect(['done', 'safe']).toContain(again.verdict);
+  });
+
+  it('uses one of a Cube step’s prism per reported outcome, down to an unavailable prism (AC5)', () => {
+    const reducer = makeReducer(gameIndex);
+    const c = REGRESSION.pants;
+    const base = initialState(gameIndex);
+    const two: PlannerState = { item: c.state, target: c.target, assumptions: { ...DEFAULT_ASSUMPTIONS }, inventory: { ...base.inventory, [PROTECTOR]: 2 } };
+    const r = solve(two.item, two.target, two.assumptions, two.inventory, { checkDependence: false });
+    const next = must(r.next);
+    expect(next.action).toMatchObject({ kind: 'cube', prism: PROTECTOR });
+    const usesProtector = (x: SolveResult): boolean => x.policySteps.some((step) => step.action.kind === 'cube' && step.action.prism === PROTECTOR);
+    // An outcome after which the plan would use Protector's prisms again if they were at hand.
+    const picked = must(
+      actionView(gameIndex, two.item, two.target, next).outcomes.find(
+        (o) => !isGoalMet(o.item, two.target) && usesProtector(solve(o.item, two.target, DEFAULT_ASSUMPTIONS, base.inventory, { checkDependence: false })),
+      ),
+    );
+    const one = reducer(two, applyOutcome(picked, next));
+    expect(one.item).toEqual(picked.item);
+    expect(one.inventory[PROTECTOR]).toBe(1);
+    // Other counts are untouched.
+    expect({ ...one.inventory, [PROTECTOR]: 2 }).toEqual(two.inventory);
+    const zero = reducer(one, applyOutcome(picked, next));
+    expect(zero.inventory[PROTECTOR]).toBe(0);
+    expect(reducer(zero, applyOutcome(picked, next)).inventory[PROTECTOR]).toBe(0);
+    // At zero the next solve treats the prism as unavailable: no step of its plan uses it.
+    expect(isPrismAvailable(zero.inventory, PROTECTOR)).toBe(false);
+    const atZero = solve(zero.item, zero.target, zero.assumptions, zero.inventory, { checkDependence: false });
+    expect(atZero.verdict).toBe('safe');
+    expect(usesProtector(atZero)).toBe(false);
+    // A blank count stays blank.
+    const blank = reducer({ ...two, inventory: base.inventory }, applyOutcome(picked, next));
+    expect(blank.inventory[PROTECTOR]).toBeNull();
+  });
+
+  it('leaves the prism counts alone for an Occultist step', () => {
+    const reducer = makeReducer(gameIndex);
+    const state = { ...plannerState('safe'), inventory: Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 3])) };
+    const action = { kind: 'occultist' as const, row: 1, affix: 'Weapon Damage' };
+    const analysis = must(analyzeAction(ctxWith(), state.item, state.target, action));
+    const o = must(outcomeViews(state.item, state.target, analysis)[0]);
+    expect(reducer(state, applyOutcome(o, { action, analysis })).inventory).toEqual(state.inventory);
+  });
+
+  it('offers "not offered" on a non-keep Occultist step, with chances for one enchant (AC6)', () => {
+    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']);
+    const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
+    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
+    const next = must(r.next);
+    const v = actionView(gameIndex, state, t, next);
+    const row = itemRowText(state, t, 3);
+    expect(v.outcomes).toHaveLength(3);
+    for (const o of v.outcomes) {
+      expect(o.chance).toContain(EST);
+      expect(o.chance).toContain(STRINGS.outcome.perEnchant);
+    }
+    const missed = must(v.outcomes.find((o) => o.text === STRINGS.outcome.notOffered(row)));
+    expect(missed.probability).toBeCloseTo(1 - 1 / next.analysis.expectedOperations, 12);
+    expect(missed.item.rows).toEqual(state.rows.map((x, i) => (i === 3 ? { ...x, enchanted: true } : x)));
+    // Reported, it keeps the affix and GA, marks the row enchanted, and the next solve plans with the slot taken.
+    const reducer = makeReducer(gameIndex);
+    const before: PlannerState = { item: state, target: t, assumptions: { ...DEFAULT_ASSUMPTIONS }, inventory: initialState(gameIndex).inventory };
+    const after = reducer(before, applyOutcome(missed, next));
+    expect(after.item.rows[3]).toEqual({ ...state.rows[3], enchanted: true });
+    expect(after.inventory).toEqual(before.inventory);
+    const again = solve(after.item, after.target, after.assumptions, after.inventory, { checkDependence: false });
+    expect(again.verdict).toBe('safe');
+    // Only the enchanted row can take the Occultist again.
+    const enchantRows = enumerateActions(ctxWith(), after.item, t).flatMap((a) => (a.action.kind === 'occultist' ? [a.action.row] : []));
+    expect(new Set(enchantRows)).toEqual(new Set([3]));
+    const step = again.next?.action;
+    if (step?.kind === 'occultist') expect(step.row).toBe(3);
+    // A keep is certain: its chance is not labelled per enchant.
+    const keep = { kind: 'occultist' as const, row: 0, affix: 'Strength' };
+    const kept = outcomeViews(state, t, must(analyzeAction(ctxWith(), state, t, keep)));
+    expect(kept.map((o) => o.chance)).toEqual([formatChance(1)]);
   });
 
   it('orders outcomes by row, most likely first, and names removals, rerolls and same-affix rerolls', () => {
@@ -435,7 +518,7 @@ describe('outcome reporting', () => {
     const v = actionView(gameIndex, state, t, next);
     expect(v.detail).toBe(STRINGS.next.occultistIntoAny(itemRowText(state, t, 3), '«Dodge Chance», «Maximum Life»'));
     expect(v.outcomes.map((o) => o.text).sort()).toEqual(
-      ['Dodge Chance', 'Maximum Life'].map((a) => STRINGS.outcome.enchanted(itemRowText(state, t, 3), a)).sort(),
+      [...['Dodge Chance', 'Maximum Life'].map((a) => STRINGS.outcome.enchanted(itemRowText(state, t, 3), a)), STRINGS.outcome.notOffered(itemRowText(state, t, 3))].sort(),
     );
     expect(v.expectedEnchants).toBe(formatEstimate(r.steps[0]?.expectedOperations ?? 0));
   });

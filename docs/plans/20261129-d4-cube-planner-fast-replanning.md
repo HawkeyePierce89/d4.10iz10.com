@@ -272,24 +272,31 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 - Modify: `src/solver/steps.ts`, `src/solver/follow.test.ts`, `src/solver/regression.test.ts`, `src/solver/property.test.ts`
 - Modify: `src/ui/reducer.ts`, `src/ui/reducer.test.ts`, `src/ui/viewModel.ts`, `src/ui/viewModel.test.ts`, `src/ui/strings.ru.ts`, `src/ui/components/PlanPanel.tsx`
 
-- [ ] Rules: add a pure helper for the "not offered" result of a non-keep Occultist enchant. The row keeps its affix and Greater Affix flag and gets `enchanted: true`. The solver's transitions stay as they are: the enchant is still modelled as repeated until offered, with `expectedOperations = 1/p`. Exploration therefore never creates the "not offered" item, and the exactness corpus stays green. Keep is unchanged.
-- [ ] Step outcomes (`steps.ts`): the reportable outcomes of a non-keep Occultist step are:
+- [x] Rules: add a pure helper for the "not offered" result of a non-keep Occultist enchant. The row keeps its affix and Greater Affix flag and gets `enchanted: true`. The solver's transitions stay as they are: the enchant is still modelled as repeated until offered, with `expectedOperations = 1/p`. Exploration therefore never creates the "not offered" item, and the exactness corpus stays green. Keep is unchanged.
+  - Done in `actions.ts`: `occultistKeptRow` (the item after an enchant that kept the row's affix, shared with keep), `occultistNotOffered` (the outcome, marked `offered: false` on `Outcome`) and `occultistOfferChance` (the chance of one enchant, which `analyzeOccultist` now uses for `expectedOperations = 1/p`). On a row that already holds the slot, "not offered" leaves the item unchanged.
+- [x] Step outcomes (`steps.ts`): the reportable outcomes of a non-keep Occultist step are:
   - the wanted affix, with the per-enchant offer chance `p = offerChance(...)` under `occultistOffer`;
   - "not offered", with `1 − p`, marked `offered: false` on the step outcome;
   - for `anyOf`, one offered outcome per class member with its weight share × `p_class`, and one "not offered" outcome with `1 − p_class`, where `p_class = 1 / a.expectedOperations`.
 
   Update regression test 4 and the property walks.
-- [ ] What happens after "not offered" is reported: the resulting item (row enchanted, old affix) is not a state of the policy, so `followPlan` returns null and the page falls back to the normal solve. That solve plans with the Occultist slot taken by that row.
-- [ ] Reducer: add `reportOutcome { item; prism: string | null }`. It replaces the item like `replaceItem`. When `prism` is set and its count is a number, the count goes down by one, never below zero; a blank count stays blank. `applyOutcome(outcome, next)` sends the step's prism for Cube steps. `PlannerState` keeps its shape, so `SESSION_FORMAT` stays 1.
-- [ ] View model and strings:
+  - Done in `nextStep`. "Not offered" is left out when `p` is 1. Regression test 4 checks the class chance, the weight shares and the "not offered" item. The property walk checks that every next step's outcomes sum to 1, that a non-keep enchant's offered outcomes sum to `1 / expectedOperations`, and that "not offered" is there exactly when `p < 1`. The seeded walk helper `drawOutcome` (`testFollow.ts`) draws among the offered outcomes only, by share, so the Task 6 walks are unchanged (still 204 followed steps, 0 disagreements with the confirming solve).
+- [x] What happens after "not offered" is reported: the resulting item (row enchanted, old affix) is not a state of the policy, so `followPlan` returns null and the page falls back to the normal solve. That solve plans with the Occultist slot taken by that row.
+  - Done; no code beyond the outcome was needed. On the walks of cases 4, 5 and 6, all 6 Occultist steps return null (case 1 has none). When the row already holds the slot, the item is unchanged and following gives the same step again; the walk test allows that case, though none occurs.
+- [x] Reducer: add `reportOutcome { item; prism: string | null }`. It replaces the item like `replaceItem`. When `prism` is set and its count is a number, the count goes down by one, never below zero; a blank count stays blank. `applyOutcome(outcome, next)` sends the step's prism for Cube steps. `PlannerState` keeps its shape, so `SESSION_FORMAT` stays 1.
+  - Done. `reportOutcome` shares the replacement with `replaceItem`; an unknown item type changes nothing, the count included. `PlanPanel` passes the result's next step to `applyOutcome`.
+- [x] View model and strings:
   - Russian text for "the wanted affix was not offered; the row keeps its affix and is now enchanted";
   - every Occultist outcome chance is labelled as an estimate for one enchant.
-- [ ] Tests:
+  - Done: `STRINGS.outcome.notOffered` and `STRINGS.outcome.perEnchant` ("за одно зачарование", after the estimate label). A keep has one certain outcome and is not labelled per enchant.
+- [x] Tests:
   - "not offered" leaves affix and GA unchanged, marks the row enchanted, and the next solve accounts for the taken slot (AC6);
   - in `follow.test.ts`, reporting "not offered" on the Occultist steps of the regression walks makes `followPlan` return null;
   - entering 2 and reporting a step that uses the prism leaves 1; at 0 the next solve treats the prism as unavailable; a blank count is untouched (AC5);
   - the session round-trip keeps the decremented count.
-- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 8.
+  - Done in `actions.test.ts`, `follow.test.ts`, `reducer.test.ts`, `viewModel.test.ts` (AC5 on regression case 4 with Protector's at 2: 1, then 0, and at 0 no step of the new plan uses it; AC6 on the junk-class pants) and `session.test.ts`.
+- [x] Run `npm test` and `npm run typecheck`; both must pass before Task 8.
+  - Done. 901 tests pass (performance test included), `npm run typecheck` passes.
 
 ### Task 8: Page plan flow: instant step, confirmation, deferred dependence badge
 

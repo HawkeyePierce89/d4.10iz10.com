@@ -21,11 +21,14 @@ export function PlanPanel({ index, state, status, dispatch }: PlanPanelProps) {
   if (status.kind === 'solving') return <p className="plan-status" aria-busy="true">{STRINGS.verdict.solving}</p>;
   if (status.kind === 'error') return <p className="plan-status problems" role="alert">{status.message}</p>;
   const view = resultView(index, state, status.result);
+  const { next } = status.result;
   return (
     <div className="plan">
       <VerdictPanel view={view} />
       <NextAction view={view} />
-      {view.next !== null && <OutcomePicker key={JSON.stringify(state.item)} outcomes={view.next.outcomes} onApply={(o) => dispatch(applyOutcome(o))} />}
+      {view.next !== null && next !== null && (
+        <OutcomePicker key={JSON.stringify(state.item)} outcomes={view.next.outcomes} onApply={(o) => dispatch(applyOutcome(o, next))} />
+      )}
       <RiskyRoutes view={view} />
     </div>
   );

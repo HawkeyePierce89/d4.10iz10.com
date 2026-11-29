@@ -12,7 +12,7 @@ import { followPlan, type FollowedPlan } from './follow.ts';
 import { toExpectedMaterials } from './steps.ts';
 import { CASES, type RegressionCase } from './regressionCases.ts';
 import { buildSafeResult, solve, type SolveOptions } from './solve.ts';
-import { drawOutcome, nextActionKey } from './testFollow.ts';
+import { drawOutcome, nextActionKey, notOfferedOutcome } from './testFollow.ts';
 import type { ExpectedMaterials, SolveResult } from './types.ts';
 
 const A = DEFAULT_ASSUMPTIONS;
@@ -215,6 +215,50 @@ describe('followPlan', () => {
     expect(structuredClone(followed)).toEqual(followed);
     expect(structuredClone(result)).toEqual(result);
   });
+});
+
+describe('the Occultist "not offered" outcome', () => {
+  it(
+    'is off the plan on every Occultist step of seeded walks of cases 1, 4, 5 and 6, so the page solves again',
+    () => {
+      const lines: string[] = [];
+      let total = 0;
+      for (const c of WALK_CASES) {
+        let checked = 0;
+        for (const seed of SEEDS) {
+          const rng = makeRng(seed);
+          let current = c.state;
+          let prev: FollowedPlan = { target: c.target, assumptions: A, result: firstSolve(c) };
+          for (let step = 0; step < MAX_STEPS; step++) {
+            const missed = notOfferedOutcome(prev.result);
+            const action = prev.result.next?.action;
+            if (missed !== null) {
+              if (action?.kind !== 'occultist') throw new Error('a "not offered" outcome on a Cube step');
+              // The row keeps its affix and Greater Affix flag and takes the slot; nothing else changes.
+              const row = current.rows[action.row];
+              expect(missed.state.rows).toEqual(current.rows.map((r, i) => (i === action.row ? { ...r, enchanted: true } : r)));
+              // On a row that already holds the slot, nothing changes and the same step comes again.
+              if (row?.enchanted === true) expect(nextActionKey(followPlan(prev, missed.state, c.inventory))).toBe(nextActionKey(prev.result));
+              else {
+                expect(followPlan(prev, missed.state, c.inventory)).toBeNull();
+                checked++;
+              }
+            }
+            const o = drawOutcome(prev.result, rng);
+            if (o === null || isGoalMet(o.state, c.target)) break;
+            current = o.state;
+            const followed = followPlan(prev, o.state, c.inventory);
+            prev = { ...prev, result: followed ?? fresh({ state: o.state, target: c.target, inventory: c.inventory }) };
+          }
+        }
+        lines.push(`${c.name}: ${checked}`);
+        total += checked;
+      }
+      console.log(['"not offered" checked on Occultist steps of the walks:', ...lines].join('\n'));
+      expect(total).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('followPlan shortcuts', () => {

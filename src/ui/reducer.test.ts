@@ -149,7 +149,7 @@ describe('assumptions and inventory', () => {
   });
 });
 
-describe('replaceItem and reset', () => {
+describe('replaceItem, reportOutcome and reset', () => {
   it('replaces the item, sanitising it and the target against the new item type', () => {
     const s = withItem('Boots', ['Movement Speed'], ['Movement Speed', 'to War Cry']);
     const next = run(s, {
@@ -164,6 +164,29 @@ describe('replaceItem and reset', () => {
     expect(ring.item.itemType).toBe('Ring');
     expect(ring.target.affixes).toEqual([]);
     expect(run(s, { type: 'replaceItem', item: item('NoSuchType', []) })).toBe(s);
+  });
+
+  it('reports an outcome: replaces the item and uses one of the step’s prism (AC5)', () => {
+    const adept = prismId("Adept's Tuning Prism");
+    const other = prismId('Aggressive Tuning Prism');
+    const s = { ...withItem('Boots', ['Movement Speed'], ['Movement Speed', 'Strength']), inventory: { ...initialState(gameIndex).inventory, [adept]: 2, [other]: 5 } };
+    const after = item('Boots', ['Movement Speed', 'Strength']);
+    const one = run(s, { type: 'reportOutcome', item: after, prism: adept });
+    expect(one.item).toEqual(after);
+    expect(one.target).toEqual(s.target);
+    expect(one.inventory[adept]).toBe(1);
+    expect(one.inventory[other]).toBe(5);
+    // Never below zero.
+    const zero = run(one, { type: 'reportOutcome', item: after, prism: adept }, { type: 'reportOutcome', item: after, prism: adept });
+    expect(zero.inventory[adept]).toBe(0);
+    // A blank count stays blank; no prism, or an unknown one, leaves the counts alone.
+    const blank = run({ ...s, inventory: { ...s.inventory, [adept]: null } }, { type: 'reportOutcome', item: after, prism: adept });
+    expect(blank.inventory[adept]).toBeNull();
+    expect(blank.item).toEqual(after);
+    expect(run(s, { type: 'reportOutcome', item: after, prism: null }).inventory).toEqual(s.inventory);
+    expect(run(s, { type: 'reportOutcome', item: after, prism: 'no such prism' }).inventory).toEqual(s.inventory);
+    // An unknown item type changes nothing, the count included.
+    expect(run(s, { type: 'reportOutcome', item: item('NoSuchType', []), prism: adept })).toBe(s);
   });
 
   it('resets to the initial state', () => {

@@ -1,7 +1,7 @@
 // Turning explored graphs and policies into what the result reports: route
 // steps with the rows they can hit, ready-row warnings and material totals.
 
-import { analyzeAction, occultistCandidates, type ActionAnalysis, type Outcome, type RowHit } from '../rules/actions.ts';
+import { analyzeAction, occultistCandidates, occultistNotOffered, occultistOfferChance, type ActionAnalysis, type Outcome, type RowHit } from '../rules/actions.ts';
 import { classifyRows } from '../rules/classify.ts';
 import type { ItemState } from '../rules/types.ts';
 import {
@@ -77,25 +77,51 @@ function concreteHits(actx: AbstractContext, state: ItemState, hits: readonly Ro
 
 /**
  * The concrete action and its rules-layer analysis for an abstract action at
- * the start. An Occultist enchant into a class with several members the
- * offer can show accepts any of them: one outcome per member, by weight, and
- * the class-level expected enchants.
+ * the start, with the outcomes the player can report.
+ *
+ * A non-keep Occultist enchant is modelled as repeated until the wanted
+ * affix is offered, but one enchant may not offer it. Its reportable
+ * outcomes are those of one enchant: the wanted affix with the offer chance
+ * `p`, and "not offered" (`offered: false`: the row keeps its affix and
+ * takes the slot) with `1 − p`. An enchant into a class with several
+ * members the offer can show accepts any of them: one outcome per member,
+ * its weight share × the class chance `1 / expectedOperations`, and the
+ * class-level expected enchants.
  */
 export function nextStep(actx: AbstractContext, state: ItemState, a: AbstractActionAnalysis): NextStep {
   const action = toConcreteAction(actx, state, a.action);
   const analysis = analyzeAction(actx.rules, state, actx.target, action);
   if (analysis === null) throw new Error(`the recommended action is not legal on the item: ${JSON.stringify(action)}`);
   if (action.kind !== 'occultist' || a.action.kind !== 'occultist' || a.action.into === 'keep') return { action, analysis };
+  const candidates = occultistCandidates(actx.rules, state, action.row);
   const members = new Set(actx.tokens[a.action.into]?.members ?? []);
-  const offered = occultistCandidates(actx.rules, state, action.row).members.filter((m) => members.has(m.name));
-  if (offered.length < 2) return { action, analysis };
+  const offered = candidates.members.filter((m) => members.has(m.name));
+  if (offered.length < 2) {
+    const p = occultistOfferChance(actx.rules, state, action.row, action.affix, candidates);
+    if (p === null) throw new Error(`the Occultist cannot offer ${action.affix} on row ${action.row}`);
+    const outcomes = analysis.outcomes.map((o): Outcome => ({ ...o, probability: o.probability * p }));
+    return { action, analysis: { ...analysis, outcomes: withNotOffered(state, action.row, outcomes, p) } };
+  }
   const total = offered.reduce((n, m) => n + m.weight, 0);
+  const pClass = 1 / a.expectedOperations;
   const outcomes = offered.map((m): Outcome => {
     const one = analyzeAction(actx.rules, state, actx.target, { ...action, affix: m.name })?.outcomes[0];
     if (one === undefined) throw new Error(`no concrete outcome for ${m.name} on row ${action.row}`);
-    return { ...one, probability: m.weight / total };
+    return { ...one, probability: (m.weight / total) * pClass };
   });
-  return { action, analysis: { ...analysis, outcomes, expectedOperations: a.expectedOperations }, anyOf: offered.map((m) => m.name) };
+  return {
+    action,
+    analysis: { ...analysis, outcomes: withNotOffered(state, action.row, outcomes, pClass), expectedOperations: a.expectedOperations },
+    anyOf: offered.map((m) => m.name),
+  };
+}
+
+/** The offered outcomes, then "not offered" with `1 − p` when one enchant can miss. */
+function withNotOffered(state: ItemState, row: number, offered: readonly Outcome[], p: number): Outcome[] {
+  if (!(p < 1)) return [...offered];
+  const missed = occultistNotOffered(state, row, 1 - p);
+  if (missed === null) throw new Error(`the Occultist cannot enchant row ${row}`);
+  return [...offered, missed];
 }
 
 /**
