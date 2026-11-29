@@ -2,6 +2,12 @@
 // from the regression items and from random legal items:
 // - an action classified as safe never changes a kept row (one whose affix
 //   is in the target) in any of its possible outcomes;
+// - acceptance criterion 1: a result reported safe or safe if you farm, on
+//   seeded random items and targets of every item type, has no policy step
+//   that can change a kept row, and walking its policy concretely
+//   (`followPlan` along seeded outcomes, the rules layer's analysis at every
+//   state) never meets an outcome that changes a row whose affix is in the
+//   target;
 // - no recommendation picks a row inside the Cube: every Cube action and
 //   step is identified only by recipe (with its operation) and prism.
 
@@ -13,10 +19,11 @@ import { classifyRows } from '../rules/classify.ts';
 import { item, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
-import { randomStart, type Start } from '../test/randomItems.ts';
+import { randomInventory, randomStart, type Start } from '../test/randomItems.ts';
 import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, CASES, NO_PRISMS } from './regressionCases.ts';
 import { solve } from './solve.ts';
+import { walkSafePlan } from './testFollow.ts';
 import type { NextStep, RouteStep, SolveResult, StepAction } from './types.ts';
 
 const ASSUMPTION_VARIANTS: readonly Assumptions[] = [
@@ -113,6 +120,60 @@ describe('property: a safe action never changes a kept row', () => {
       expect(safeActions).toBeGreaterThan(1000);
       expect(keptStates).toBeGreaterThan(50);
     });
+  });
+});
+
+describe('property: a safe result never changes a kept row (criterion 1)', () => {
+  /** Random starts per item type and assumption set. */
+  const PER_TYPE = 3;
+  const WALKS = 3;
+  const MAX_STEPS = 30;
+
+  ASSUMPTION_VARIANTS.forEach((assumptions, variant) => {
+    it(
+      `holds for seeded random items and targets of every item type (assumption set ${variant})`,
+      () => {
+        const ctx: RulesContext = { index: gameIndex, assumptions };
+        const rng = makeRng(5000 + variant);
+        const safeTypes = new Set<string>();
+        let safe = 0;
+        let steps = 0;
+        let obtainedKept = 0;
+        for (const type of gameIndex.itemTypes) {
+          for (let i = 0; i < PER_TYPE; i++) {
+            const start = randomStart(rng, type.id);
+            const inventory = randomInventory(rng);
+            let r: SolveResult;
+            try {
+              r = solve(start.state, start.target, assumptions, inventory, { checkDependence: false, cap: 8_000 });
+            } catch (e) {
+              // A state space beyond the cap is reported as an error by design; skip it here.
+              if (e instanceof ExplorationCapError) continue;
+              throw e;
+            }
+            if (r.verdict !== 'safe' && r.verdict !== 'safeNeedsPrisms') continue;
+            safe++;
+            safeTypes.add(type.id);
+            const where = `${type.id} #${i}, ${r.verdict}`;
+            for (const step of r.policySteps) {
+              expect(step.keptHits, where).toEqual([]);
+              expect(step.failChance, where).toBe(0);
+            }
+            for (let w = 0; w < WALKS; w++) {
+              const walk = walkSafePlan(ctx, start.state, start.target, inventory, r, rng, MAX_STEPS, `${where}, walk ${w}`);
+              steps += walk.steps;
+              obtainedKept += walk.obtainedKept;
+            }
+          }
+        }
+        // Not vacuous: safe results on many item types, and walks that hold target affixes obtained mid-route.
+        expect(safe).toBeGreaterThan(gameIndex.itemTypes.length / 2);
+        expect(safeTypes.size).toBeGreaterThan(gameIndex.itemTypes.length / 3);
+        expect(steps).toBeGreaterThan(safe * WALKS);
+        expect(obtainedKept).toBeGreaterThan(0);
+      },
+      300_000,
+    );
   });
 });
 

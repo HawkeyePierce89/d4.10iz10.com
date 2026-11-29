@@ -146,23 +146,23 @@ Decisions taken while planning:
 - Modify: `src/solver/property.test.ts`, `src/solver/regression.test.ts`, `src/solver/follow.test.ts`, `src/solver/solve.ts`, `src/solver/follow.ts`, `src/solver/solve.test.ts`
 - Create: `src/solver/keptWalk.test.ts`
 
-- [ ] Criterion 1, property test over seeded random items and targets across every item type (several assumption variants):
+- [x] Criterion 1, property test over seeded random items and targets across every item type (several assumption variants):
   - for each result reported safe or safe-if-you-farm, every step in `policySteps` has empty `keptHits`;
   - an independent check walks the policy concretely with `followPlan` along seeded outcomes and runs the rules-layer analysis (`actions.ts`, not the abstract model) at every state;
   - no outcome with positive probability changes a row whose affix is in the target.
-- [ ] Criterion 2:
+- [x] Criterion 2:
   - case 4 (pants) and case 5 (ring), both reported safe by the previous model, are now risky;
   - assert that the best route has a step whose `keptHits` names the kept row (for example Strength on the pants, or a target affix obtained earlier on the ring) with a positive estimated chance and a positive `failChance`.
-- [ ] Criterion 3 (`keptWalk.test.ts`):
+- [x] Criterion 3 (`keptWalk.test.ts`):
   - seeded walks of every safe regression case and probe through `followPlan`;
   - at each state, the step's concrete analysis cannot change any row whose affix is in the target, including rows obtained mid-route;
   - assert that at least one walk does obtain a target affix mid-route, so the test is not vacuous.
-- [ ] Expensive-route warning:
+- [x] Expensive-route warning:
   - add an optional threshold to `SolveOptions` and to the `followPlan` options, defaulting to `EXPENSIVE_ROUTE_OPERATIONS` (1000). The page never sets it, and it does not cross the worker;
   - rewrite the constant's doc comment: no regression input is above it now (the largest safe route in a seeded sample was about 181 operations), so the warning rarely fires in practice;
   - move the warning tests (`solve.test.ts`, `follow.test.ts` "the cost warning of a followed step") onto a safe input with a lowered threshold. They cover `cheaperWith`, the followed-step re-evaluation, and "none below the threshold".
-- [ ] Update this plan's Notes section with the confirmed list of results that differ from the previous model, with their reasons.
-- [ ] Run `npm test`. It must pass before Task 4.
+- [x] Update this plan's Notes section with the confirmed list of results that differ from the previous model, with their reasons.
+- [x] Run `npm test`. It must pass before Task 4.
 
 ### Task 4: Exactness fixture of the new model and performance
 
@@ -289,8 +289,17 @@ Confirmed in Task 1 (regression.test.ts states and justifies each verdict):
 - Every expected verdict above holds: cases 1, 2 (Adept's at hand), 2 (no Adept's) and 6 are safe; case 2 with another row enchanted and no Adept's is not safe at hand (safe if you farm Adept's, as before); case 3 is impossible; cases 4 and 5 are risky; case 7 is impossible under families and not rejected on that ground with the assumption off; the strip test is still safe.
 - Probes: "ring, no prisms", "pants, no prisms" and "empty amulet" are risky.
 - Test fixtures that relied on ready rows changed: the "slot taken" axe of `solve.test.ts` and `viewModel.test.ts` now wants Maximum Life (its old target needed the Occultist on the ready Life On Hit row, now kept and enchanted, so it became risky); the chaoticDestination dependence case is now a non-Legendary axe with Strength enchanted; the shortfall tests use case 1's Adept's prisms (the slot-taken route now needs exactly one Protector's).
-- No real input reaches the expensive-route threshold any more (case 1's boots without prisms is safe if you farm; case 4 without prisms is risky). Until Task 3 adds the threshold option, the cost-warning tests of `solve.test.ts` and `follow.test.ts` run on a synthetic game whose safe route costs thousands of operations.
+- No real input reaches the expensive-route threshold any more (case 1's boots without prisms is safe if you farm; case 4 without prisms is risky). Task 3 added the threshold option (`expensiveRouteOperations` in `SolveOptions` and `FollowOptions`), and the cost-warning tests now run on real safe inputs with a lowered threshold: case 1's boots without Adept's (about 38 operations; Adept's brings it to about 9), case 2's axe with every prism at zero (Adept's and Aggressive each make it cheaper, best first), and case 1's boots without Protector's for the state-cap case (Protector's opens safe states the prisms at hand never reach). The synthetic game is gone from those tests.
 - Task 2 removed the transitional fields: `StepRow.kept` and `RouteStep.keptHits` replace the old flags and hit lists, the ready-row warnings are gone from the result and the page, and the plan origin no longer crosses the worker. The context depends on the item only through its item type, so a followed step is confirmed by a plain solve; `follow.test.ts` checks that a followed result equals a plain solve of the new item on every followed step of the seeded walks (verdict, next step, route, policy steps as a set with the next step first, materials within 1e-9, cost warning, and the plain policy's entries agree with the plan's). `policySteps` after the next step follow the order the exploration met their states, which depends on the start, so they are compared as a set.
+Confirmed in Task 3: the results that differ from the previous model, from a comparison of every input of the retired v1 corpus (commit 95b18af, results identical to the speed-up at 4a17c32) solved under the kept-row model, verdicts compared:
+
+- Regression cases and probes: exactly five change, all from safe to risky. Case 4's pants: Strength is kept from the start, and the best route has reroll steps that can change Strength or a target affix obtained earlier, each with a positive chance and `failChance` (`regression.test.ts`, criterion 2). Case 5's ring: nothing is kept at the start, but the best route has removals and rerolls that can change a target affix obtained earlier, the rows the old route only warned about. The probes "ring, no prisms", "pants, no prisms" and "empty amulet" change for the same reasons. Every other case keeps its verdict.
+- Random inputs: 50 of the 300 seeded samples change verdict, all in the general set; the 100 kept-row samples keep theirs. The planning-time estimate (64 of 400 safe inputs become risky) is replaced by these figures.
+  - 28 of the 50 had no GA flag and no manual protection in the v1 input, so the change is the kept-row rule alone: 17 safe to safe if you farm (the safe route at hand changed a row that became wanted along the way; another prism avoids it) and 11 safe to risky (no safe route even with every prism).
+  - 22 carried a GA flag in the target or a manually protected row, so the removed controls also play a part: 10 impossible to a feasible verdict (3 safe, 4 safe if you farm, 3 risky; the `gaMissing` rejection and the GA goal condition are gone), 2 risky to safe or safe if you farm (manual protection no longer restricts a row the target does not want), and 10 from safe or safe if you farm to a worse verdict (5 safe to safe if you farm, 4 safe to risky, 1 safe if you farm to risky; the kept-row rule as above, with the GA-protected rows now plain kept rows). These were not traced one by one; the reasons are the removed rules each input exercises.
+  - No verdict moves from safe to impossible, and no sample hits the state cap. The largest safe route in this corpus is about 65 operations, far below `EXPENSIVE_ROUTE_OPERATIONS`.
+- Acceptance tests added: criterion 1 in `property.test.ts` (seeded random items and targets of every item type, four assumption sets; every safe result's `policySteps` has empty `keptHits`, and seeded concrete walks with `followPlan` check every step with the rules layer's `analyzeAction`), criterion 2 in `regression.test.ts`, criterion 3 in `keptWalk.test.ts` (every safe case and probe, 20 seeded walks each; the walks hold a target affix obtained mid-route, and a negative control shows the concrete check flags every unsafe action on the pants). The concrete walk is shared in `testFollow.ts` (`walkSafePlan`, `changesKeptRow`).
+
 - Performance (Task 4 confirms): case 5's ring (about 4.5 s, target 1 s) and the empty-amulet probe (about 34 s, target 4 s) miss their targets. Both take the risky path now, and `planRisky` dominates (about 3.8 s and 27.5 s). They are listed in `KNOWN_OVER_TARGET` in `perf.test.ts`, logged and not asserted. Case 4 (about 0.2 s) and the other probes stay within target.
 
 ## Post-Completion

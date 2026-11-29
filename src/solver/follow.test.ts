@@ -3,7 +3,6 @@ import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { isGoalMet } from '../rules/target.ts';
 import { item, target } from '../rules/testUtil.ts';
-import type { GameIndex } from '../data/gameData.ts';
 import type { ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { makeRng } from '../test/prng.ts';
 import { actionKey, buildContext, enumerateAbstractActions, stateKey, toAbstract, toConcreteAction } from './abstract.ts';
@@ -11,9 +10,8 @@ import { evaluatePolicy, planSafe } from './cost.ts';
 import { GraphExplorer } from './explore.ts';
 import { followPlan, type FollowedPlan } from './follow.ts';
 import { toExpectedMaterials } from './steps.ts';
-import { CASES, type RegressionCase } from './regressionCases.ts';
-import { buildSafeResult, EXPENSIVE_ROUTE_OPERATIONS, solve, type SolveOptions } from './solve.ts';
-import { recipe, syntheticIndex, THING } from './testData.ts';
+import { CASES, PRISM, type RegressionCase } from './regressionCases.ts';
+import { buildSafeResult, solve, type SolveOptions } from './solve.ts';
 import { drawOutcome, nextActionKey, notOfferedOutcome } from './testFollow.ts';
 import type { ExpectedMaterials, RouteStep, SolveResult } from './types.ts';
 
@@ -31,20 +29,14 @@ const PANTS_THREE_KEPT: RegressionCase = {
 const WALK_CASES: readonly RegressionCase[] = [CASES.boots, CASES.axeNoAdept, PANTS_THREE_KEPT, CASES.junkBoots];
 
 /**
- * Synthetic: a target affix of weight 1 among heavy junk, so the safe route
- * without prisms costs thousands of operations; Add Affix with P adds it at once.
+ * Case 1's boots without Adept's prisms: safe at hand, about 38 operations,
+ * and Adept's alone makes the route cheaper. No real input reaches
+ * `EXPENSIVE_ROUTE_OPERATIONS`, so the cost warning is tested with a lowered
+ * threshold, passed to the solve and to `followPlan` alike.
  */
-const EXPENSIVE: { index: GameIndex; state: ItemState; target: Target; inventory: PrismInventory } = {
-  index: syntheticIndex(
-    ['P', 'Q'],
-    [{ name: 'T', prisms: ['P'] }, ...[1, 2, 3, 4].map((n) => ({ name: `J${n}`, prisms: ['Q'], category: n, weight: 300 }))],
-    [recipe('addAffix', null), recipe('removeAffix', null, 4), recipe('addAffix', 'P'), recipe('removeAffix', 'Q')],
-  ),
-  state: { itemType: THING, rarity: 'nonLegendary', rows: [] },
-  target: target('T'),
-  inventory: { P: 0, Q: 0 },
-};
-const expensiveSolve = (): SolveResult => solve(EXPENSIVE.state, EXPENSIVE.target, A, EXPENSIVE.inventory, { checkDependence: false, index: EXPENSIVE.index });
+const BOOTS_NO_ADEPT: RegressionCase = { ...CASES.boots, name: '1 magic boots, no Adept’s', inventory: { [PRISM.adept]: 0 } };
+const LOW_THRESHOLD = 5;
+const lowSolve = (): SolveResult => fresh(BOOTS_NO_ADEPT, { expensiveRouteOperations: LOW_THRESHOLD });
 const SEEDS = [1, 2, 3, 4, 5];
 /** Steps per walk at most; a walk also ends at the goal. */
 const MAX_STEPS = 12;
@@ -242,20 +234,20 @@ describe('the cost warning of a followed step', () => {
   it(
     'carries the plan’s cheaper prisms still below the re-evaluated operations',
     () => {
-      const c = EXPENSIVE;
-      const result = expensiveSolve();
-      expect(result.costWarning).not.toBeNull();
+      const c = BOOTS_NO_ADEPT;
+      const result = lowSolve();
+      expect(result.costWarning?.cheaperWith?.length ?? 0).toBeGreaterThan(0);
       const rng = makeRng(3);
       let prev: FollowedPlan = { target: c.target, assumptions: A, result };
       let warned = 0;
       for (let step = 0; step < 10; step++) {
         const o = drawOutcome(prev.result, rng);
         if (o === null || isGoalMet(o.state, c.target)) break;
-        const followed = followPlan(prev, o.state, c.inventory, { index: c.index });
+        const followed = followPlan(prev, o.state, c.inventory, { expensiveRouteOperations: LOW_THRESHOLD });
         if (followed === null) break;
         const operations = followed.materials?.operations ?? 0;
         const carried = prev.result.costWarning;
-        if (operations > EXPENSIVE_ROUTE_OPERATIONS && carried !== null) {
+        if (operations > LOW_THRESHOLD && carried !== null) {
           warned++;
           const cheaperWith = carried.cheaperWith?.filter((x) => x.operations < operations) ?? null;
           expect(followed.costWarning).toEqual({ operations, cheaperWith });
@@ -272,14 +264,14 @@ describe('the cost warning of a followed step', () => {
   it(
     'drops the cheaper prisms whose estimate is not below the followed route’s, and has none when the plan had none',
     () => {
-      const c = EXPENSIVE;
-      const options = { index: c.index };
-      const result = expensiveSolve();
+      const c = BOOTS_NO_ADEPT;
+      const options = { expensiveRouteOperations: LOW_THRESHOLD };
+      const result = lowSolve();
       const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
       if (o === undefined || result.costWarning === null) throw new Error('no outcome or no warning');
       const plain = followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory, options);
       const operations = plain?.materials?.operations ?? 0;
-      expect(operations).toBeGreaterThan(EXPENSIVE_ROUTE_OPERATIONS);
+      expect(operations).toBeGreaterThan(LOW_THRESHOLD);
 
       // A listed prism costed above the followed route is not shown as cheaper.
       const dearer = { prism: 'dearer', operations: operations + 1 };
@@ -306,6 +298,15 @@ describe('the cost warning of a followed step', () => {
     const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
     if (o === undefined) throw new Error('no outcome');
     expect(followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory)?.costWarning).toBeNull();
+
+    // A plan warned under a lowered threshold has none once the followed route is at or below the given one.
+    const warned = lowSolve();
+    const w = warned.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, BOOTS_NO_ADEPT.target));
+    if (w === undefined || warned.costWarning === null) throw new Error('no outcome or no warning');
+    const prev = { target: BOOTS_NO_ADEPT.target, assumptions: A, result: warned };
+    const operations = followPlan(prev, w.state, BOOTS_NO_ADEPT.inventory, { expensiveRouteOperations: LOW_THRESHOLD })?.materials?.operations ?? 0;
+    expect(followPlan(prev, w.state, BOOTS_NO_ADEPT.inventory, { expensiveRouteOperations: operations })?.costWarning).toBeNull();
+    expect(followPlan(prev, w.state, BOOTS_NO_ADEPT.inventory)?.costWarning).toBeNull();
   });
 });
 

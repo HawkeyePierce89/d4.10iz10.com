@@ -3,10 +3,10 @@ import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
-import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
+import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
 import { ExplorationCapError, GraphExplorer } from './explore.ts';
-import { ALL_CASES, ALL_PROBES, CASES } from './regressionCases.ts';
+import { ALL_CASES, ALL_PROBES, CASES, PRISM } from './regressionCases.ts';
 import { ESTIMATE_ASSUMPTIONS, EXPENSIVE_ROUTE_OPERATIONS, checkDependence, costWarningFor, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
@@ -492,55 +492,76 @@ describe('dependenceChecked', () => {
 describe('cost warning', () => {
   const TIMEOUT_MS = 120_000;
 
-  it('is set only above the threshold', () => {
+  it('is set only above the threshold, the default or a given one', () => {
     const cheaper = [{ prism: PROTECTOR, operations: 10 }];
     expect(costWarningFor(EXPENSIVE_ROUTE_OPERATIONS, cheaper)).toBeNull();
     expect(costWarningFor(EXPENSIVE_ROUTE_OPERATIONS + 0.5, cheaper)).toEqual({ operations: EXPENSIVE_ROUTE_OPERATIONS + 0.5, cheaperWith: cheaper });
+    expect(costWarningFor(20, cheaper, 20)).toBeNull();
+    expect(costWarningFor(20.5, cheaper, 20)).toEqual({ operations: 20.5, cheaperWith: cheaper });
   });
 
-  // Synthetic: a target affix of weight 1 among heavy junk. Without prisms the
-  // safe route adds and strips until T comes up (thousands of
-  // operations); Add Affix with P adds T at once. Remove Affix with Q works on
-  // a Legendary item, so Q opens states the prisms at hand never reach.
-  const expensive = {
-    index: syntheticIndex(
-      ['P', 'Q'],
-      [
-        { name: 'T', prisms: ['P'] },
-        ...[1, 2, 3, 4].map((n) => ({ name: `J${n}`, prisms: ['Q'], category: n, weight: 300 })),
-      ],
-      [recipe('addAffix', null), recipe('removeAffix', null, 4), recipe('addAffix', 'P'), recipe('removeAffix', 'Q')],
-    ),
-    state: { itemType: THING, rarity: 'nonLegendary', rows: [] } satisfies ItemState,
-    target: target('T'),
-    inventory: { P: 0, Q: 0 },
-  };
+  // No real input reaches EXPENSIVE_ROUTE_OPERATIONS under the kept-row
+  // model, so the warning is exercised on safe inputs with a lowered
+  // threshold. Case 1's boots without Adept's prisms: safe at hand, about 38
+  // operations; Adept's alone brings it to about 9 (the route with every
+  // prism at hand). Case 2's axe with every prism at zero: safe at hand,
+  // about 2 operations; Adept's (1) and Aggressive (about 1.6) each make it cheaper.
+  const bootsNoAdept = { ...CASES.boots, inventory: { [PRISM.adept]: 0 } };
+  const axeNoPrisms = { ...CASES.axe, inventory: NO_PRISMS };
+  const LOW = 5;
+  const lowered = (extra: SolveOptions = {}): SolveOptions => ({ checkDependence: false, expensiveRouteOperations: LOW, ...extra });
 
-  it('warns on an expensive safe route, keeps the safe verdict and names the prisms that make it cheaper, best first', () => {
-    const c = expensive;
-    const r = run(c.state, c.target, c.inventory, {}, { index: c.index, checkDependence: false });
-    expect(r.verdict).toBe('safe');
-    const operations = r.materials?.operations ?? 0;
-    expect(operations).toBeGreaterThan(EXPENSIVE_ROUTE_OPERATIONS);
-    expect(r.costWarning?.operations).toBe(operations);
-    const cheaper = r.costWarning?.cheaperWith ?? [];
-    expect(cheaper.map((x) => x.prism)).toEqual(['P']);
-    for (const x of cheaper) {
-      expect(r.prismsToFarm).not.toContain(x.prism);
-      expect(x.operations).toBeLessThan(operations);
+  it('warns on a safe route above a lowered threshold, keeps the safe verdict and names the prisms that make it cheaper, best first', () => {
+    for (const c of [bootsNoAdept, axeNoPrisms]) {
+      const r = run(c.state, c.target, c.inventory, {}, lowered({ expensiveRouteOperations: c === axeNoPrisms ? 1.5 : LOW }));
+      expect(r.verdict, c.name).toBe('safe');
+      const operations = r.materials?.operations ?? 0;
+      expect(r.costWarning?.operations, c.name).toBe(operations);
+      const cheaper = r.costWarning?.cheaperWith ?? [];
+      expect(cheaper.length, c.name).toBeGreaterThan(0);
+      for (const [i, x] of cheaper.entries()) {
+        expect(r.prismsToFarm).not.toContain(x.prism);
+        expect(isPrismAvailable(c.inventory, x.prism)).toBe(false);
+        expect(x.operations).toBeLessThan(operations);
+        if (i > 0) expect(x.operations).toBeGreaterThanOrEqual(cheaper[i - 1]?.operations ?? 0);
+      }
+
+      // The best prism's estimate is the safe route's with that prism at hand.
+      const best = cheaper[0];
+      if (best === undefined) throw new Error('no cheaper prism');
+      const withBest = run(c.state, c.target, { ...c.inventory, [best.prism]: 1 }, {}, { checkDependence: false });
+      expect(withBest.verdict).toBe('safe');
+      expect(withBest.materials?.operations).toBeCloseTo(best.operations, 6);
+
+      // The default threshold does not warn on it; the route is the same.
+      const plain = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+      expect(plain.costWarning).toBeNull();
+      expect(routeOf(plain)).toEqual(routeOf(r));
     }
+    expect(run(axeNoPrisms.state, axeNoPrisms.target, axeNoPrisms.inventory, {}, lowered({ expensiveRouteOperations: 1.5 })).costWarning?.cheaperWith?.map((x) => x.prism)).toEqual([
+      PRISM.adept,
+      PRISM.aggressive,
+    ]);
+  });
 
-    // The best prism's estimate is the safe route's with that prism at hand.
-    const best = cheaper[0];
-    if (best === undefined) throw new Error('no cheaper prism');
-    const withBest = run(c.state, c.target, { ...c.inventory, [best.prism]: 1 }, {}, { index: c.index, checkDependence: false });
-    expect(withBest.verdict).toBe('safe');
-    expect(withBest.materials?.operations).toBeCloseTo(best.operations, 6);
-    expect(withBest.costWarning).toBeNull();
+  it('is absent at or below the threshold', () => {
+    const c = bootsNoAdept;
+    const r = run(c.state, c.target, c.inventory, {}, lowered());
+    const operations = r.materials?.operations ?? 0;
+    expect(run(c.state, c.target, c.inventory, {}, lowered({ expensiveRouteOperations: operations })).costWarning).toBeNull();
+    expect(run(c.state, c.target, c.inventory, {}, lowered({ expensiveRouteOperations: operations * (1 - 1e-6) })).costWarning).not.toBeNull();
+  });
+
+  it('names no prism when none at zero makes the route cheaper', () => {
+    // Case 1's boots with their own inventory: no prism is at zero, so there is no candidate.
+    const c = CASES.boots;
+    const r = run(c.state, c.target, c.inventory, {}, lowered());
+    expect(r.verdict).toBe('safe');
+    expect(r.costWarning).toEqual({ operations: r.materials?.operations, cheaperWith: [] });
   });
 
   it(
-    'is absent for every regression case and probe, each with its own inventory (AC7)',
+    'is absent for every regression case and probe, each with its own inventory, at the default threshold (AC7)',
     () => {
       for (const c of [...ALL_CASES, ...ALL_PROBES]) {
         const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
@@ -552,23 +573,35 @@ describe('cost warning', () => {
   );
 
   it('marks the cheaper prisms as not evaluated when the graph with every prism exceeds the state cap', () => {
-    const c = expensive;
-    const all = c.index.prisms.map((p) => p.id);
-    const actx = buildContext({ index: c.index, assumptions: DEFAULT_ASSUMPTIONS }, c.state, c.target, all);
+    // Case 1's boots without Protector's prisms: safe at hand (about 10
+    // operations), and Protector's opens safe states the prisms at hand never reach.
+    const c = { ...CASES.boots, inventory: { [PRISM.protector]: 0 } };
+    const all = gameIndex.prisms.map((p) => p.id);
+    const actx = buildContext({ index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS }, c.state, c.target, all);
     const ex = new GraphExplorer(actx, toAbstract(actx, c.state));
-    const atHand = ex.graph((a) => a.safe && a.prism === null).states.length;
+    const atHand = ex.graph((a) => a.safe && (a.prism === null || isPrismAvailable(c.inventory, a.prism))).states.length;
     expect(ex.graph((a) => a.safe).states.length).toBeGreaterThan(atHand);
-    const full = run(c.state, c.target, c.inventory, {}, { index: c.index, checkDependence: false });
+    const full = run(c.state, c.target, c.inventory, {}, lowered());
     expect(full.costWarning?.cheaperWith?.length ?? 0).toBeGreaterThan(0);
-    const capped = run(c.state, c.target, c.inventory, {}, { index: c.index, checkDependence: false, cap: atHand });
+    const capped = run(c.state, c.target, c.inventory, {}, lowered({ cap: atHand }));
     expect(routeOf(capped)).toEqual(routeOf(full));
     expect(capped.costWarning).toEqual({ operations: full.costWarning?.operations, cheaperWith: null });
   });
 
-  it('is null for every verdict but safe and safe if you farm', () => {
-    expect(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, NO_PRISMS).costWarning).toBeNull();
-    expect(run(CASES.amulet.state, CASES.amulet.target).costWarning).toBeNull();
-    expect(run(item('Boots', ['Movement Speed']), target('Movement Speed')).costWarning).toBeNull();
+  it('is computed for a safe-if-you-farm route too', () => {
+    // Case 1's boots with every prism at zero: safe if you farm, about 10 operations.
+    const c = CASES.boots;
+    const r = run(c.state, c.target, NO_PRISMS, {}, lowered());
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(r.costWarning?.operations).toBe(r.materials?.operations);
+    for (const x of r.costWarning?.cheaperWith ?? []) expect(r.prismsToFarm).not.toContain(x.prism);
+  });
+
+  it('is null for every verdict but safe and safe if you farm, even at threshold 0', () => {
+    const zero: SolveOptions = { checkDependence: false, expensiveRouteOperations: 0 };
+    expect(run(TWO_KEPT, TWO_KEPT_TARGET, {}, {}, zero).costWarning).toBeNull();
+    expect(run(CASES.amulet.state, CASES.amulet.target, {}, {}, zero).costWarning).toBeNull();
+    expect(run(item('Boots', ['Movement Speed']), target('Movement Speed'), {}, {}, zero).costWarning).toBeNull();
   });
 });
 

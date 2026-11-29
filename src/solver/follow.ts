@@ -44,6 +44,12 @@ import type { SolveResult } from './types.ts';
 export interface FollowOptions {
   /** Game data; the committed Barbarian data by default. */
   index?: GameIndex;
+  /**
+   * Estimated operations above which the followed route carries a cost
+   * warning; `EXPENSIVE_ROUTE_OPERATIONS` by default. Pass the plan's solve
+   * threshold. The page never sets it: tests lower it to exercise the warning.
+   */
+  expensiveRouteOperations?: number;
 }
 
 /** The solve a followed step continues. */
@@ -104,7 +110,7 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   const warning = result.costWarning;
   return {
     ...followed,
-    costWarning: warning === null ? null : costWarningFor(operations, warning.cheaperWith?.filter((c) => c.operations < operations) ?? null),
+    costWarning: warning === null ? null : costWarningFor(operations, warning.cheaperWith?.filter((c) => c.operations < operations) ?? null, options.expensiveRouteOperations),
     verdict: result.verdict,
     prismsToFarm: result.prismsToFarm,
     farmOptions: result.farmOptions,

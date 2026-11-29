@@ -59,6 +59,34 @@ function hitAffixes(step: RouteStep): string[] {
   return step.keptHits.flatMap((h) => h.row.candidates);
 }
 
+/**
+ * Criterion 2: the best route of a risky result (whose every branch is
+ * `policySteps`) has steps that can change a kept row; returns, per affix of
+ * such a row, the step's estimated chance of changing it. Each hit names a
+ * kept row whose affix is in the target, with a positive chance, and the
+ * step's `failChance` is positive and covers it.
+ */
+function keptRowHits(r: SolveResult, t: Target): Map<string, number> {
+  const best = r.routes[0];
+  if (best === undefined) throw new Error('no risky route');
+  expect(best.next.action).toEqual(r.next?.action);
+  expect(best.successChance).toBe(r.successChance);
+  expect(best.lossChance).toBeGreaterThan(0);
+  const hits = new Map<string, number>();
+  for (const step of r.policySteps) {
+    for (const h of step.keptHits) {
+      expect(h.row.kept).toBe(true);
+      expect(h.row.affix).not.toBeNull();
+      expect(t.affixes).toContain(h.row.affix);
+      expect(h.chance).toBeGreaterThan(0);
+      expect(step.failChance).toBeGreaterThanOrEqual(h.chance - 1e-12);
+      const affix = h.row.affix ?? '';
+      hits.set(affix, Math.max(hits.get(affix) ?? 0, h.chance));
+    }
+  }
+  return hits;
+}
+
 describe('regression 1: magic boots, Movement Speed (kept) and Life Regeneration', () => {
   const c = CASES.boots;
 
@@ -184,6 +212,17 @@ describe('regression 4: legendary pants', () => {
     expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
   });
 
+  // Criterion 2: the previous model called this safe; its best route now has
+  // steps that can change Strength, kept from the start, and steps that can
+  // change a target affix the route rolled earlier (also kept).
+  it('has a best route with steps that can change Strength and target affixes obtained earlier', () => {
+    const r = run(c);
+    const hits = keptRowHits(r, c.target);
+    expect(hits.get('Strength')).toBeGreaterThan(0);
+    const obtained = [...hits.keys()].filter((affix) => !c.state.rows.some((row) => row.affix === affix));
+    expect(obtained.length).toBeGreaterThan(0);
+  });
+
   it('never proposes Remove Affix or Add Affix', () => {
     const r = run(c);
     for (const step of [...r.policySteps, ...r.steps]) expect(['removeAffix', 'addAffix']).not.toContain(cubeOf(step)?.operation);
@@ -256,6 +295,16 @@ describe('regression 5: rare ring', () => {
     // The first step is safe; the loss comes from a later step that can hit a target affix obtained earlier.
     expect(r.next?.analysis.keptHits).toEqual([]);
     expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
+  });
+
+  // Criterion 2: the previous model called this safe; its best route now has
+  // steps that can change a target affix obtained earlier on the ring, the
+  // rows the old route only warned about.
+  it('has a best route with steps that can change a target affix obtained earlier', () => {
+    const r = run(c);
+    const hits = keptRowHits(r, c.target);
+    expect(hits.size).toBeGreaterThan(0);
+    for (const affix of hits.keys()) expect(c.state.rows.some((row) => row.affix === affix)).toBe(false);
   });
 
   it('does its removals before the fourth affix', () => {

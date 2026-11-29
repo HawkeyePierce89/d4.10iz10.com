@@ -61,10 +61,16 @@ export interface SolveOptions {
   cap?: number;
   /** Re-solve with the alternative possibility assumptions (default true). */
   checkDependence?: boolean;
+  /**
+   * Estimated operations above which a safe route carries a cost warning;
+   * `EXPENSIVE_ROUTE_OPERATIONS` by default. The page never sets it, and it
+   * does not cross the worker: tests lower it to exercise the warning.
+   */
+  expensiveRouteOperations?: number;
 }
 
 /** The options the solver core reads. */
-interface CoreOptions extends Pick<SolveOptions, 'cap'> {
+interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperations'> {
   /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and next steps. */
   costWarning?: boolean;
 }
@@ -73,10 +79,12 @@ interface CoreOptions extends Pick<SolveOptions, 'cap'> {
  * Estimated expected crafting operations above which a safe route is
  * impractically expensive and carries a cost warning (`SolveResult.costWarning`).
  *
- * 1,000 lies above the estimate of every v1 regression case with its own
- * inventory (the largest, case 5's ring, is about 28) and of every probe but
- * one (case 5 with every prism at zero is about 260), and below case 4's
- * pants with every prism at zero (about 2,850), the route the warning is for.
+ * Under the kept-row model no regression case or probe is above it: the
+ * route it was chosen for, case 4's pants with every prism at zero (about
+ * 2,850 operations), is risky now, and the largest safe route in a seeded
+ * sample of 400 random inputs was about 181 operations. So the warning
+ * rarely fires in practice; the tests exercise it through a lowered
+ * threshold (`SolveOptions.expensiveRouteOperations`).
  */
 export const EXPENSIVE_ROUTE_OPERATIONS = 1_000;
 
@@ -237,9 +245,12 @@ export function buildSafeResult(
   };
 }
 
-/** The cost warning for a route of `operations` estimated operations, or null when it is not expensive. */
-export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[] | null): CostWarning | null {
-  return operations > EXPENSIVE_ROUTE_OPERATIONS ? { operations, cheaperWith } : null;
+/**
+ * The cost warning for a route of `operations` estimated operations, or null
+ * when it is not above `threshold` (`EXPENSIVE_ROUTE_OPERATIONS` by default).
+ */
+export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[] | null, threshold: number = EXPENSIVE_ROUTE_OPERATIONS): CostWarning | null {
+  return operations > threshold ? { operations, cheaperWith } : null;
 }
 
 function actionCount(g: ExploredGraph): number {
@@ -361,9 +372,10 @@ function solveCore(
   // candidate (the farming analysis may have explored it already); past the
   // state cap the prisms are not evaluated (`cheaperWith` is null).
   let fullSafeGraph: ExploredGraph | null = null;
+  const threshold = options.expensiveRouteOperations ?? EXPENSIVE_ROUTE_OPERATIONS;
   const withWarning = (result: SolveResult, plan: SafePlan, g: ExploredGraph, prisms: readonly string[]): SolveResult => {
     const operations = result.materials?.operations ?? 0;
-    if (options.costWarning === false || operations <= EXPENSIVE_ROUTE_OPERATIONS) return result;
+    if (options.costWarning === false || operations <= threshold) return result;
     const used = new Set(prisms);
     const candidates = missing.filter((p) => !used.has(p));
     const cheaperWith = time('costWarning', (): CheaperPrism[] | null => {
@@ -376,7 +388,7 @@ function solveCore(
       }
       return cheaperPrisms(fullSafeGraph, { g, plan }, prisms, candidates);
     });
-    return { ...result, costWarning: costWarningFor(operations, cheaperWith) };
+    return { ...result, costWarning: costWarningFor(operations, cheaperWith, threshold) };
   };
 
   if (safeAtHand.win.win[safeAtHandGraph.start] === true) {
