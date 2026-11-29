@@ -219,7 +219,7 @@ describe('followPlan', () => {
 
 describe('the cost warning of a followed step', () => {
   it(
-    'carries the plan’s cheaper prisms with the re-evaluated operations',
+    'carries the plan’s cheaper prisms still below the re-evaluated operations',
     () => {
       const c = PROBES.pantsNoPrisms;
       const result = firstSolve(c);
@@ -233,15 +233,42 @@ describe('the cost warning of a followed step', () => {
         const followed = followPlan(prev, o.state, c.inventory);
         if (followed === null) break;
         const operations = followed.materials?.operations ?? 0;
-        if (operations > EXPENSIVE_ROUTE_OPERATIONS) {
+        const carried = prev.result.costWarning;
+        if (operations > EXPENSIVE_ROUTE_OPERATIONS && carried !== null) {
           warned++;
-          expect(followed.costWarning).toEqual({ operations, cheaperWith: result.costWarning?.cheaperWith });
+          const cheaperWith = carried.cheaperWith.filter((x) => x.operations < operations);
+          expect(followed.costWarning).toEqual({ operations, cheaperWith });
         } else {
           expect(followed.costWarning).toBeNull();
         }
         prev = { ...prev, result: followed };
       }
       expect(warned).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'drops the cheaper prisms whose estimate is not below the followed route’s, and has none when the plan had none',
+    () => {
+      const c = PROBES.pantsNoPrisms;
+      const result = firstSolve(c);
+      const o = result.next?.analysis.outcomes.find((x) => !isGoalMet(x.state, c.target));
+      if (o === undefined || result.costWarning === null) throw new Error('no outcome or no warning');
+      const plain = followPlan({ target: c.target, assumptions: A, result }, o.state, c.inventory);
+      const operations = plain?.materials?.operations ?? 0;
+      expect(operations).toBeGreaterThan(EXPENSIVE_ROUTE_OPERATIONS);
+
+      // A listed prism costed above the followed route is not shown as cheaper.
+      const dearer = { prism: 'dearer', operations: operations + 1 };
+      const listed = { ...result, costWarning: { ...result.costWarning, cheaperWith: [...result.costWarning.cheaperWith, dearer] } };
+      const followed = followPlan({ target: c.target, assumptions: A, result: listed }, o.state, c.inventory);
+      expect(followed?.costWarning?.cheaperWith).toEqual(plain?.costWarning?.cheaperWith);
+      expect(followed?.costWarning?.cheaperWith.map((x) => x.prism)).not.toContain('dearer');
+
+      // No prism was costed for a plan without a warning: no "no prism helps" claim.
+      const unwarned = followPlan({ target: c.target, assumptions: A, result: { ...result, costWarning: null } }, o.state, c.inventory);
+      expect(unwarned?.costWarning).toBeNull();
     },
     TIMEOUT_MS,
   );

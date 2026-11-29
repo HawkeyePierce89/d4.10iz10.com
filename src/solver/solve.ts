@@ -503,7 +503,8 @@ function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'esti
   return { estimates, estimateAssumptions: estimates ? ESTIMATE_ASSUMPTIONS : [] };
 }
 
-function sameNext(a: Action | null, b: Action | null): boolean {
+/** The two next actions are the same, or both absent. */
+export function sameNextAction(a: Action | null, b: Action | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -556,7 +557,7 @@ export function checkDependence(
       dependsOn.push(id);
       continue;
     }
-    if (other.verdict !== main.verdict || !sameNext(other.next?.action ?? null, main.next)) dependsOn.push(id);
+    if (other.verdict !== main.verdict || !sameNextAction(other.next?.action ?? null, main.next)) dependsOn.push(id);
   }
   return dependsOn;
 }

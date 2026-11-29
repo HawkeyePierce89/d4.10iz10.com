@@ -12,9 +12,10 @@ const c = CASES.axeNoAdept;
 /**
  * A fake worker: answers asynchronously through structured cloning, like a
  * real one. `load` fails before it loads, `crash` fails on the first request
- * after it loaded; `reverse` answers the requests of a tick in reverse order.
+ * after it loaded; `stray` first answers for a request id it was never
+ * given. `crash()` reports a failure at any time, even after `terminate`.
  */
-function fakePort(options: { fail?: 'load' | 'crash'; reverse?: boolean } = {}): WorkerPort & { posted: SolveRequest[]; terminated: boolean } {
+function fakePort(options: { fail?: 'load' | 'crash'; stray?: boolean } = {}): WorkerPort & { posted: SolveRequest[]; terminated: boolean; crash(): void } {
   let onMessage: ((m: WorkerMessage) => void) | null = null;
   let onError: ((e: Error) => void) | null = null;
   let batch: SolveRequest[] = [];
@@ -26,14 +27,17 @@ function fakePort(options: { fail?: 'load' | 'crash'; reverse?: boolean } = {}):
       batch.push(structuredClone(request));
       if (batch.length > 1) return;
       setTimeout(() => {
-        const requests = options.reverse === true ? [...batch].reverse() : batch;
+        const requests = batch;
         batch = [];
         if (port.terminated) return;
         if (options.fail !== undefined) {
           onError?.(new Error(options.fail === 'load' ? 'failed to load' : 'out of memory'));
           return;
         }
-        for (const r of requests) onMessage?.(structuredClone(handleSolveRequest(r)));
+        for (const r of requests) {
+          if (options.stray === true) onMessage?.(structuredClone(handleSolveRequest({ ...r, id: r.id + 1000, state: CASES.amulet.state, target: CASES.amulet.target, options: noDependence })));
+          onMessage?.(structuredClone(handleSolveRequest(r)));
+        }
       }, 0);
     },
     listen(m: (m: WorkerMessage) => void, e: (e: Error) => void) {
@@ -43,6 +47,9 @@ function fakePort(options: { fail?: 'load' | 'crash'; reverse?: boolean } = {}):
     },
     terminate() {
       port.terminated = true;
+    },
+    crash() {
+      onError?.(new Error('out of memory'));
     },
   };
   return port;
@@ -72,14 +79,42 @@ describe('solver client', () => {
     expect(port.posted).toHaveLength(1);
   });
 
-  it('matches concurrent requests to their responses, whatever order they come back in', async () => {
-    const client = makeClient(() => fakePort({ reverse: true }));
+  it('matches concurrent requests to their responses, and ignores an answer for a request the worker does not hold', async () => {
+    const client = makeClient(() => fakePort({ stray: true }));
     const [a, b] = await Promise.all([
       client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence),
       client.solve(CASES.amulet.state, CASES.amulet.target, DEFAULT_ASSUMPTIONS, {}, noDependence),
     ]);
     expect(a.verdict).toBe('safe');
     expect(b.verdict).toBe('impossible');
+  });
+
+  it('ignores a replaced worker that still fails after it was terminated', async () => {
+    const ports: ReturnType<typeof fakePort>[] = [];
+    const entries: RequestLog[] = [];
+    const client = makeClient(() => {
+      const p = fakePort();
+      ports.push(p);
+      return p;
+    }, (e) => entries.push(e));
+    await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    const controller = new AbortController();
+    const stale = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
+    await dispatched();
+    controller.abort();
+    await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
+    const kept = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await dispatched();
+    // The terminated worker reports a crash; the fresh one must not be dropped for it.
+    ports[0]?.crash();
+    expect((await kept).verdict).toBe('safe');
+    expect(ports).toHaveLength(2);
+    expect(ports[1]?.terminated).toBe(false);
+    expect(entries.map((e) => [e.outcome, e.where])).toEqual([
+      ['ok', 'worker'],
+      ['aborted', 'worker'],
+      ['ok', 'worker'],
+    ]);
   });
 
   it('rebuilds a state-cap error from the worker', async () => {
@@ -270,6 +305,20 @@ describe('solver client', () => {
     controller.abort();
     await expect(client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, {}, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(port.posted).toHaveLength(0);
+  });
+
+  it('never runs a request on the calling thread once it is cancelled', async () => {
+    const entries: RequestLog[] = [];
+    const client = makeClient(undefined, (e) => entries.push(e));
+    await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    const controller = new AbortController();
+    const stale = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
+    controller.abort();
+    await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
+    expect(entries.map((e) => [e.where, e.outcome, e.computeMs])).toEqual([
+      ['thread', 'ok', expect.any(Number)],
+      ['thread', 'aborted', null],
+    ]);
   });
 
   it('rejects pending requests on dispose', async () => {

@@ -2,7 +2,7 @@
 
 A static, client-side site that finds the safest route from a Barbarian item you have to the item you want, using the Horadric Cube and the Occultist.
 
-You describe the current item: its type, rarity, up to four affixes, which of them are Greater Affixes (GA), which row is enchanted at the Occultist and which rows you want to protect. Then you describe the target: a set of affixes, each of which may be required to be a GA. You can also tell the site which prisms you have. The site recommends one next action. You do it in game and report what happened, and the site plans again from the new item.
+You describe the current item: its type, rarity, up to four affixes, which of them are Greater Affixes (GA), which row is enchanted at the Occultist and which rows you want to protect. Then you describe the target: a set of affixes, each of which may be required to be a GA. You can also tell the site which prisms you have. The site recommends one next action. You do it in game and report what happened. When the safe plan expected that outcome, the site shows the next step at once and confirms it in the background; otherwise it plans again from the new item.
 
 The site looks for a route that is safe by what is possible, not by what is likely. A route is safe when no outcome of any step can destroy a row you need, and the target stays reachable whatever the Cube rolls. Every result carries one verdict:
 
@@ -23,11 +23,11 @@ Among safe routes, the planner first avoids steps that can hit a ready row. It t
 
 When the Occultist step may land on any of several interchangeable affixes the route does not care about, the next action says "any of" and lists them. The outcome picker offers each of them, and the expected number of enchants counts an offer of any of them.
 
-An Occultist enchant (other than keep) is planned as one step repeated until the wanted affix is offered, so its expected number of enchants is 1/p, where p is the chance that one enchant offers it. The outcome picker shows each wanted affix with its chance for one enchant (labelled as an estimate per enchant) and one more outcome: **"not offered"**, with the chance 1 − p (left out when p is 1). It means you enchanted, the wanted affix was not among the options, and you kept the old one. The row keeps its affix and its GA and is now the enchanted row. That item is not a state of the plan (the plan only models enchanting until the affix is offered), so the page does not follow the plan from it. It plans again from scratch, with the Occultist slot taken by that row. On a row that already holds the slot, "not offered" leaves the item unchanged and the same step is shown again.
+An Occultist enchant (other than keep) is planned as one step repeated until the wanted affix is offered, so its expected number of enchants is 1/p, where p is the chance that one enchant offers it. The outcome picker shows each wanted affix with its chance for one enchant (labelled as an estimate per enchant) and one more outcome: **"not offered"**, with the chance 1 − p (left out when p is 1). It means you enchanted, the wanted affix was not among the options, and you kept the old one. The row keeps its affix and its GA and is now the enchanted row. That item is not a state of the plan (the plan only models enchanting until the affix is offered), so the page does not follow the plan from it. It plans again from scratch, with the Occultist slot taken by that row. On a row that already holds the slot, "not offered" leaves the item unchanged, so the page follows the plan at once, shows the same step again and confirms it in the background.
 
 ### Expensive safe routes
 
-A safe route can be impractically long, for example Legendary pants with every prism at zero (about 2,850 estimated operations). When the recommended safe route is estimated to take more than `EXPENSIVE_ROUTE_OPERATIONS` (1,000) crafting operations (`src/solver/solve.ts`), the verdict stays safe and a warning shows the estimate. The warning also lists up to three prisms you have at zero whose availability alone would make the safe route cheaper, best first, each with its own estimate, or says that no single missing prism helps. The threshold lies above the estimate of every regression case with its own inventory (the largest, the ring of case 5, is about 28) and below the pants with no prisms.
+A safe route can be impractically long, for example Legendary pants with every prism at zero (about 2,850 estimated operations). When the recommended safe route is estimated to take more than `EXPENSIVE_ROUTE_OPERATIONS` (1,000) crafting operations (`src/solver/solve.ts`), the verdict stays safe and a warning shows the estimate. The warning also lists up to three prisms you have at zero whose availability alone would make the safe route cheaper, best first, each with its own estimate, or says that no single missing prism helps. A step followed from the previous plan (see "How a reported outcome is handled") keeps that plan's prisms that are still below its new estimate, and shows no warning when the previous plan had none, until the confirming solve answers. The threshold lies above the estimate of every regression case with its own inventory (the largest, the ring of case 5, is about 28) and below the pants with no prisms.
 
 ### Interface and session
 
@@ -44,10 +44,10 @@ Requires Node 24.2 or newer (`scripts/data/fetch.ts` uses `import.meta.main`). T
 ```sh
 npm install
 npm run dev            # Vite dev server
-npm test               # all tests (Vitest, node environment)
+npm test               # all tests (Vitest, node environment); PERF=off npm test skips the timing assertions
 npm run test:coverage  # tests with coverage; 80% threshold on src/rules, src/solver, scripts/data
 npm run typecheck      # strict TypeScript check (tsc -b); this is the project's lint step
-npm run build          # typecheck, vite build, then the offline check of dist/
+npm run build          # typecheck, vite build, then the offline and build-settings checks of dist/
 npm run check:dist     # rerun the offline check on an existing dist/ (from the repo root)
 npm run preview        # serve dist/ locally
 ```
@@ -57,6 +57,9 @@ npm run preview        # serve dist/ locally
 - an absolute `http(s)`, protocol-relative (`//…`) or root-absolute (`/…`) asset reference
 - a `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` or `navigator.sendBeacon` call
 - a data file loaded at runtime instead of bundled, or game data missing from the JavaScript bundle
+- a JavaScript chunk that is not minified (under 500 characters per line on average)
+- no solver worker chunk (`solve.worker-*.js`), or more than one
+- a worker chunk without ES2020 syntax (`??` and `?.`) or without the game data, or any chunk that holds the game data more than once
 
 ## Code layout
 
@@ -161,7 +164,7 @@ You can report the next outcome while a confirmation is still running; the newer
 The page does not follow the plan, and solves normally instead, when:
 
 - the shown verdict is risky, impossible or done (only safe plans are followed);
-- the new item is not a state of the plan: an outcome outside the policy, an Occultist "not offered", or a protected row that is gone or new;
+- the new item is not a state of the plan: an outcome outside the policy, an Occultist "not offered" on a row that did not hold the slot, or a protected row that is gone or new;
 - a prism the policy needs has run out and is not among the prisms to farm;
 - you edit the item, the target, the prisms or the settings by hand. A manual edit never follows a plan and starts a fresh plan from the new item.
 
@@ -196,9 +199,9 @@ Solve times in Node, measured by the performance test (`src/solver/perf.test.ts`
 
 The table is one run on the development machine under load from other processes (load average about 33 on 12 cores); on a quiet machine the figures are lower. The pants probe's main result includes about 0.5 s for the expensive route warning. The dependence check takes about 2 to 2.5 times the main result, because it solves once per possibility assumption with the other value. The page shows the main result first, so the check no longer delays the plan.
 
-The performance test fails when a main result exceeds its target by more than 50% (1 s for each regression case, 4 s for each probe) or a `followPlan` call exceeds 50 ms by more than 50%. It runs after every other test file, because with the other workers busy its figures more than double. `npm run test:coverage` sets `PERF=off`, which keeps the logging and skips the assertions, because coverage instrumentation distorts the timings.
+The performance test fails when a main result exceeds its target by more than 50% (1 s for each regression case, 4 s for each probe) or a `followPlan` call exceeds 50 ms by more than 50%. It runs after every other test file, because with the other workers busy its figures more than double. `npm run test:coverage` sets `PERF=off`, which keeps the logging and skips the assertions, because coverage instrumentation distorts the timings. On a slow or loaded machine, `PERF=off npm test` does the same for the plain test run.
 
-The main result got faster without changing any result. Every result of the v1 solver (commit `95b18af`) on the regression cases, the probes and 300 seeded random items is recorded in `src/solver/fixtures/v1-exactness.json`, and `src/solver/exactness.test.ts` checks that the current solver gives the same verdicts, steps, routes, chances, costs and dependence. The changes: graphs are explored through safe actions first and reused across the solve's phases; states are numbered by integer keys; actions are enumerated with per-state caches; the safe fixpoints use a worklist; and value iteration skips actions whose lower bound shows they cannot win, while keeping v1's sweeps and summation order.
+The main result got faster without changing any result. Every result of the v1 solver (commit `95b18af`) on the regression cases, the probes and 300 seeded random items is recorded in `src/solver/fixtures/v1-exactness.json`, and `src/solver/exactness.test.ts` checks that the current solver gives the same verdicts, reasons, next steps, prisms to farm, risky routes (their first steps and loss chances), success chances, expected operations and prisms, and dependence. The changes: graphs are explored through safe actions first and reused across the solve's phases; states are numbered by integer keys; actions are enumerated with per-state caches; the safe fixpoints use a worklist; and value iteration skips actions whose lower bound shows they cannot win, while keeping v1's sweeps and summation order.
 
 ### In the browser
 

@@ -18,9 +18,12 @@
 //
 // The followed result has no risky alternatives (`routes` is empty) and its
 // dependence check has not run for the new item. Its cost warning carries
-// the plan's prisms that would make the route cheaper (`cheaperWith`, with
-// their estimates from the plan's origin) with the re-evaluated operations; the page confirms it with
-// a solve that passes the plan's origin (`SolveOptions.planOrigin`), which
+// the re-evaluated operations and the plan's prisms that would make the
+// route cheaper (`cheaperWith`, with their estimates from the plan's origin),
+// keeping only those still below the re-evaluated operations. When the plan
+// had no warning, no prism was costed for it, so a followed step has none
+// either rather than claim that no prism helps. The page confirms it with a
+// solve that passes the plan's origin (`SolveOptions.planOrigin`), which
 // agrees with it.
 //
 // It returns null, and the page solves normally, when the plan cannot be
@@ -32,15 +35,13 @@ import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { checkItemState } from '../rules/state.ts';
 import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { buildContext, stateKey, toAbstract, type AbstractContext, type AbstractState } from './abstract.ts';
-import { explorePolicy, type ExploredGraph } from './explore.ts';
+import { ExplorationCapError, explorePolicy, type ExploredGraph } from './explore.ts';
 import { buildSafeResult, costWarningFor, ESTIMATE_ASSUMPTIONS } from './solve.ts';
 import type { SolveResult } from './types.ts';
 
 export interface FollowOptions {
   /** Game data; the committed Barbarian data by default. */
   index?: GameIndex;
-  /** State cap of the exploration. */
-  cap?: number;
 }
 
 /** The solve a followed step continues. */
@@ -84,21 +85,24 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   const usable = (prism: string | null) => prism === null || farm.has(prism) || isPrismAvailable(inventory, prism);
   let g: ExploredGraph;
   try {
-    const cap = options.cap === undefined ? {} : { cap: options.cap };
-    g = explorePolicy(actx, start, (key) => policy.entries[key], { ...cap, heldFrom: held, keep: (a) => usable(a.prism) });
-  } catch {
-    // The policy reaches no more states than the solve that made it explored;
-    // a cap hit here means a smaller cap, and the normal solve reports it.
-    return null;
+    g = explorePolicy(actx, start, (key) => policy.entries[key], { heldFrom: held, keep: (a) => usable(a.prism) });
+  } catch (error) {
+    // The policy reaches no more states than the solve that made it explored,
+    // so the default cap is not expected here; if it is hit, the normal solve
+    // reports it. Anything else is a bug and propagates.
+    if (error instanceof ExplorationCapError) return null;
+    throw error;
   }
   // Winning exactly when no state the policy can reach lost its action.
   if (g.goal.some((goal, s) => !goal && (g.actions[s]?.length ?? 0) === 0)) return null;
   const policyActions = g.goal.map((goal) => (goal ? -1 : 0));
 
   const followed = buildSafeResult(actx, item, inventory, g, policyActions, policy);
+  const operations = followed.materials?.operations ?? 0;
+  const warning = result.costWarning;
   return {
     ...followed,
-    costWarning: costWarningFor(followed.materials?.operations ?? 0, result.costWarning?.cheaperWith ?? []),
+    costWarning: warning === null ? null : costWarningFor(operations, warning.cheaperWith.filter((c) => c.operations < operations)),
     verdict: result.verdict,
     prismsToFarm: result.prismsToFarm,
     farmOptions: result.farmOptions,

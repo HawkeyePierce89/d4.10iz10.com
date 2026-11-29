@@ -9,7 +9,7 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { followShown, flowStatus, initialFlow, inputsKey, inputsOf, planFlowReducer } from './planFlow.ts';
+import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer } from './planFlow.ts';
 import { applyOutcome, errorMessage, footerView, type OutcomeView } from './viewModel.ts';
 
 export interface AppProps {
@@ -45,14 +45,14 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   // run them and feed the answers back. A newer ticket cancels both requests,
   // so stale plans never hold up the current one.
   const { item, target, assumptions, inventory } = state;
-  const inputs = useMemo(() => inputsOf({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
-  const key = inputsKey(inputs);
+  const inputs = useMemo(() => ({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
   const [flow, send] = useReducer(planFlowReducer, inputs, initialFlow);
 
   // Every edit but a reported outcome (which sends its own event) plans afresh.
   useEffect(() => {
-    if (flow.ticket.key !== key) send({ type: 'edited', inputs });
-  }, [key, flow.ticket.key, inputs]);
+    const event = editEvent(flow, inputs);
+    if (event !== null) send(event);
+  }, [flow, inputs]);
 
   const { solveRequest, dependenceRequest } = flow;
   useEffect(() => {
@@ -89,10 +89,9 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   // confirming solve runs behind it.
   const onOutcome = (outcome: OutcomeView, next: NextStep): void => {
     const action = applyOutcome(outcome, next);
-    const after = inputsOf(reducer(state, action));
-    const followed = followShown(flow, inputs, after, index);
+    const event = outcomeEvent(flow, inputs, reducer(state, action), index);
     dispatch(action);
-    send({ type: 'outcomeReported', inputs: after, followed });
+    send(event);
   };
 
   const status = flowStatus(flow, inputs);

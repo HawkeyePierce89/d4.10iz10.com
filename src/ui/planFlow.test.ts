@@ -15,10 +15,12 @@ import { makeRng } from '../test/prng.ts';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import {
   differs,
+  editEvent,
   flowStatus,
   followShown,
   initialFlow,
   inputsKey,
+  outcomeEvent,
   planFlowReducer,
   type FlowSolveRequest,
   type PlanFlowEvent,
@@ -273,6 +275,44 @@ describe('the plan flow', () => {
     expect(failed.dependenceRequest).toBeNull();
     const edited = planFlowReducer(failed, { type: 'edited', inputs: planner });
     expect(flowStatus(edited, planner)).toEqual({ kind: 'solving' });
+  });
+
+  it('sends an edit only when the page’s inputs are not the flow’s, and never for a reported outcome', () => {
+    const flow = firstFlow(c);
+    expect(editEvent(flow, planner)).toBeNull();
+    expect(editEvent(flow, { ...planner })).toBeNull();
+    const other = { ...planner, target: target('Movement Speed') };
+    expect(editEvent(flow, other)).toEqual({ type: 'edited', inputs: other });
+
+    const next = readyOf(flow, planner).result.next;
+    if (next === null) throw new Error('no next step');
+    let followedOutcomes = 0;
+    for (const view of outcomeViews(planner.item, planner.target, next.analysis)) {
+      // As the page does it: the event from the planner before and after the report.
+      const after = reducer(planner, applyOutcome(view, next));
+      const event = outcomeEvent(flow, planner, after, gameIndex);
+      if (event.type !== 'outcomeReported') throw new Error('not an outcome event');
+      expect(event.inputs).toEqual({ item: after.item, target: after.target, assumptions: after.assumptions, inventory: after.inventory });
+      expect(event.followed).toEqual(followShown(flow, planner, after));
+      const reported = planFlowReducer(flow, event);
+      // The page's inputs are now `after`: no edit follows, so the followed step and the origin stay.
+      expect(editEvent(reported, after)).toBeNull();
+      if (event.followed !== null) {
+        followedOutcomes++;
+        expect(readyOf(reported, after).confirming).toBe(true);
+        expect(reported.origin).toEqual(c.state);
+      }
+    }
+    expect(followedOutcomes).toBeGreaterThan(0);
+  });
+
+  it('shows the error of a failed dependence check for the shown result, and ignores a later answer to it', () => {
+    const solved = solvedFlow(initialFlow(planner));
+    expect(solved.dependenceRequest).not.toBeNull();
+    const failed = planFlowReducer(solved, { type: 'failed', ticket: solved.ticket, message: 'boom' });
+    expect(flowStatus(failed, planner)).toEqual({ kind: 'error', message: 'boom' });
+    expect(failed.dependenceRequest).toBeNull();
+    expect(planFlowReducer(failed, { type: 'dependenceChecked', ticket: solved.ticket, dependsOn: [] })).toBe(failed);
   });
 
   it('runs nothing without a target', () => {

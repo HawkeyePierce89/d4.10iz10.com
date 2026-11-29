@@ -201,8 +201,11 @@ describe('checkBuildSettings', () => {
   });
 
   it('flags a down-levelled worker, and does not take a ternary before a number for optional chaining', () => {
-    const old = { ...worker, content: pad(`const d={commit:\`${COMMIT}\`};const f=(a)=>a!=null?a.b:a?.5:1;`) };
+    const old = { ...worker, content: pad(`const d={commit:\`${COMMIT}\`};const f=(a)=>a!=null?a.b:1;`) };
     expect(checkBuildSettings([main, old], COMMIT).map((v) => v.message)).toEqual(['no ES2020 syntax (?? and ?.): the solver was down-levelled']);
+    // `??` is there, and the only `?.` is a ternary before a number: still no optional chaining.
+    const ternary = { ...worker, content: pad(`const d={commit:\`${COMMIT}\`};const f=(a)=>a??(a?.5:1);`) };
+    expect(checkBuildSettings([main, ternary], COMMIT).map((v) => v.message)).toEqual(['no ES2020 syntax (?? and ?.): the solver was down-levelled']);
   });
 
   it('flags a missing worker chunk, a worker without the data and a chunk holding the data twice', () => {

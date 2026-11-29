@@ -6,11 +6,10 @@
 // already has, so the page can show that result first. Every response
 // carries `elapsedMs`, the compute time measured where the request ran.
 
-import type { Action } from '../rules/actions.ts';
 import type { AssumptionId, Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { ExplorationCapError } from './explore.ts';
 import { checkDependence, solve, type DependenceMain } from './solve.ts';
-import type { SolveResult, VerdictKind } from './types.ts';
+import type { SolveResult } from './types.ts';
 
 /** Options a request may carry; the game data is always the committed file. */
 export interface SolveRequestOptions {
@@ -31,12 +30,9 @@ interface RequestInputs {
 }
 
 /** The main result a dependence request compares against, as plain data. */
-export interface DependenceRequestMain {
-  verdict: VerdictKind;
-  next: Action | null;
-}
+export type { DependenceMain };
 
-export type SolveRequest = RequestInputs & ({ kind: 'solve' } | { kind: 'dependence'; main: DependenceRequestMain });
+export type SolveRequest = RequestInputs & ({ kind: 'solve' } | { kind: 'dependence'; main: DependenceMain });
 
 export type RequestKind = SolveRequest['kind'];
 
@@ -83,7 +79,7 @@ export function runRequest(request: SolveRequest, fns: Partial<SolverFns> = {}):
   const { solve: solveFn, checkDependence: checkFn } = { ...DEFAULT_FNS, ...fns };
   const { state, target, assumptions, inventory, options } = request;
   if (request.kind === 'dependence') {
-    const main: DependenceMain = request.main;
+    const main = request.main;
     const { checkDependence: _check, ...rest } = options;
     return { kind: 'dependence', dependsOn: checkFn(state, target, assumptions, inventory, main, rest) };
   }

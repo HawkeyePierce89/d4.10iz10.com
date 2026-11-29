@@ -27,7 +27,7 @@ import {
   runRequest,
   toError,
   type Clock,
-  type DependenceRequestMain,
+  type DependenceMain,
   type RequestKind,
   type RequestValue,
   type SolveRequest,
@@ -52,7 +52,7 @@ export interface SolverClient {
     target: Target,
     assumptions: Assumptions,
     inventory: PrismInventory,
-    main: DependenceRequestMain,
+    main: DependenceMain,
     options?: Pick<SolveRequestOptions, 'cap' | 'planOrigin'>,
     signal?: AbortSignal,
   ): Promise<AssumptionId[]>;
@@ -123,6 +123,8 @@ interface Pending {
   started: number;
   resolve: (value: RequestValue) => void;
   reject: (error: Error) => void;
+  /** The caller's signal; a request cancelled before it runs on the thread never runs. */
+  signal: AbortSignal | undefined;
 }
 
 type Outcome = { value: RequestValue; computeMs: number } | { error: Error; computeMs: number | null };
@@ -166,6 +168,10 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
 
   const onThread = (p: Pending): void => {
     later(() => {
+      if (p.signal?.aborted === true) {
+        finish(p, 'thread', { error: abortError(), computeMs: null });
+        return;
+      }
       const started = clock();
       let value: RequestValue;
       try {
@@ -287,7 +293,7 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
   const submit = (request: SolveRequest, signal: AbortSignal | undefined): Promise<RequestValue> => {
     if (signal?.aborted === true) return Promise.reject(abortError());
     return new Promise<RequestValue>((resolve, reject) => {
-      const p: Pending = { request, started: clock(), resolve, reject };
+      const p: Pending = { request, started: clock(), resolve, reject, signal };
       if (onThreadOnly) {
         onThread(p);
         return;

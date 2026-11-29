@@ -19,7 +19,8 @@
 import type { GameIndex } from '../data/gameData.ts';
 import type { AssumptionId, ItemState } from '../rules/types.ts';
 import { followPlan } from '../solver/follow.ts';
-import type { DependenceRequestMain, SolveRequestOptions } from '../solver/protocol.ts';
+import type { DependenceMain, SolveRequestOptions } from '../solver/protocol.ts';
+import { sameNextAction } from '../solver/solve.ts';
 import type { SolveResult } from '../solver/types.ts';
 import type { PlannerState } from './reducer.ts';
 
@@ -60,7 +61,7 @@ export interface FlowSolveRequest {
 export interface FlowDependenceRequest {
   ticket: FlowTicket;
   inputs: PlanInputs;
-  main: DependenceRequestMain;
+  main: DependenceMain;
   options: Pick<SolveRequestOptions, 'planOrigin'>;
 }
 
@@ -121,13 +122,9 @@ function sameTicket(a: FlowTicket, b: FlowTicket): boolean {
   return a.key === b.key && a.run === b.run;
 }
 
-function nextKey(result: SolveResult): string {
-  return JSON.stringify(result.next?.action ?? null);
-}
-
 /** The result differs from the other in verdict or next action. */
 export function differs(a: SolveResult, b: SolveResult): boolean {
-  return a.verdict !== b.verdict || nextKey(a) !== nextKey(b);
+  return a.verdict !== b.verdict || !sameNextAction(a.next?.action ?? null, b.next?.action ?? null);
 }
 
 export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): PlanFlowState {
@@ -184,6 +181,25 @@ export function followShown(state: PlanFlowState, current: PlanInputs, after: Pl
   } catch {
     return null;
   }
+}
+
+/**
+ * The event the page sends when its inputs change: an edit when they are not
+ * the flow's inputs, null when they are. A reported outcome sends its own
+ * event (`outcomeEvent`) in the same update, so the flow is already for the
+ * new inputs and the report is never taken for an edit.
+ */
+export function editEvent(state: PlanFlowState, inputs: PlanInputs): PlanFlowEvent | null {
+  return state.ticket.key === inputsKey(inputs) ? null : { type: 'edited', inputs };
+}
+
+/**
+ * The event for a reported outcome: `current` are the page's inputs when it
+ * is reported, `after` the planner once the outcome is applied. The shown
+ * plan is followed from `after` when it can be.
+ */
+export function outcomeEvent(state: PlanFlowState, current: PlanInputs, after: PlanInputs, index?: GameIndex): PlanFlowEvent {
+  return { type: 'outcomeReported', inputs: inputsOf(after), followed: followShown(state, current, after, index) };
 }
 
 /** Where the page's planning stands. */

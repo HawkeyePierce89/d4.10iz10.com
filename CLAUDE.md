@@ -7,7 +7,7 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
 - `npm test`: all tests.
 - `npm run test:coverage`: tests with coverage; the 80% threshold applies to `src/rules`, `src/solver` and `scripts/data`. It sets `PERF=off`, so the performance test logs its figures but skips its assertions: v8 instrumentation distorts the timings.
 - `npm run typecheck`: strict `tsc -b`. This is the lint step; there is no separate linter.
-- `npm run build`: typecheck, `vite build`, then `scripts/check-dist.ts`, the offline check of `dist/`.
+- `npm run build`: typecheck, `vite build`, then `scripts/check-dist.ts`: the offline check of `dist/` and the build-settings check (minified chunks, one ES2020 solver worker chunk holding the game data, no chunk with the data twice).
 - `npm run check:dist`: the offline check on an existing `dist/`. Run it from the repository root.
 - `npm run data:generate`: regenerates `src/data/generated/barbarian.json` from the pinned d4data commit (fetch, extract, validate, write). Rerunning it on the pinned commit must leave the committed file unchanged.
 
@@ -22,15 +22,17 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
   - This includes the plan-following data: `SolveResult.policy` (`PlanPolicy`: plan origin, prisms, state-key to action-key entries, materials), `SolveResult.dependenceChecked`, and the `planOrigin` solve option carried in both the `solve` and the `dependence` request.
   - `dependenceChecked: false` means `dependsOn` was not computed yet; never read an empty `dependsOn` as independence without it.
 - Versioning: bump `SCHEMA_VERSION` (`src/data/schema.ts`) on an incompatible change to the data file's shape, and `SESSION_FORMAT` (`src/ui/session.ts`) on any change to `PlannerState`. Saved sessions are keyed by data version and checked against the envelope format, so a mismatch is discarded.
-- UI logic lives in pure modules (`reducer.ts`, `viewModel.ts`). Markup is smoke-tested with `react-dom/server`; there is no DOM test environment.
+- UI logic lives in pure modules (`reducer.ts`, `viewModel.ts`, `planFlow.ts`). `planFlow.ts` is the planning state machine: it names the solve and dependence requests to run, and `App.tsx` only runs them and feeds the answers back as events (`editEvent`, `outcomeEvent` build the events it sends). Answers carry a ticket (the inputs' content key plus a run number); an answer for another ticket is ignored. Markup is smoke-tested with `react-dom/server`; there is no DOM test environment.
 - Interface text is Russian and lives in `src/ui/strings.ru.ts`. Affix, prism, recipe and operation names stay in English, exactly as the game client shows them. Item types are the one exception: they get a Russian label from `ITEM_TYPE_LABELS` (`strings.ru.ts`), keyed by the data file's item-type id, with the English name as fallback.
 
 ## Solver performance and exactness
 
-- `src/solver/fixtures/v1-exactness.json` holds the v1 solver's results (commit `95b18af`) for the regression cases, the probes and 300 seeded random items. `src/solver/exactness.test.ts` compares every fresh solve with it (numbers within 1e-9 relative, everything else exact). A speed-up must keep it green; pruning that changes a result is dropped, not approximated.
+- `src/solver/fixtures/v1-exactness.json` holds the v1 solver's results (commit `95b18af`) for the regression cases, the probes and 300 seeded random items. `src/solver/exactness.test.ts` compares the recorded projection of every fresh solve with it (verdict, reasons, next step, farming, risky routes' first steps and loss chances, success chance, `materials.operations` and `materials.prisms`, `dependsOn`; numbers within 1e-9 relative, everything else exact). Later route steps, warnings and per-prism use are not in the fixture; the fixpoint and value-iteration rewrites behind them are compared bit for bit with `src/solver/testReference.ts` in `winning.test.ts` and `cost.test.ts`. A speed-up must keep it green; pruning that changes a result is dropped, not approximated.
 - Never re-record the fixture from a later solver (`RECORD_V1_FIXTURE=1` is for the v1 code only). To change the corpus, record it from `95b18af` in a separate git worktree.
 - `src/solver/perf.test.ts` is the performance test and runs after every other test file. Targets: each regression case's main result at most 1 s, each probe at most 4 s, each `followPlan` call at most 50 ms (it runs on the page's main thread). It fails above target × `PERF_MARGIN` (1.5). Figures are machine- and load-dependent; update the README table when they change materially.
 - `followPlan` must stay within its 50 ms budget. If it cannot, move it behind the worker client instead of blocking the page.
+- `src/solver/testReference.ts` keeps v1's fixpoint and value iteration as the bit-for-bit reference for the faster versions in `winning.ts` and `cost.ts`. Do not edit it to match new code.
+- The worker client (`src/solver/client.ts`) posts one request at a time; the others wait in the client. Cancelling a request not yet posted keeps the warm worker; only cancelling the running request replaces the worker (replacing it on every cancel was a measured slowdown).
 
 ## Game data
 

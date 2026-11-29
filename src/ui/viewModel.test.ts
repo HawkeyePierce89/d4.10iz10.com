@@ -517,8 +517,7 @@ describe('outcome reporting', () => {
     // Only the enchanted row can take the Occultist again.
     const enchantRows = enumerateActions(ctxWith(), after.item, t).flatMap((a) => (a.action.kind === 'occultist' ? [a.action.row] : []));
     expect(new Set(enchantRows)).toEqual(new Set([3]));
-    const step = again.next?.action;
-    if (step?.kind === 'occultist') expect(step.row).toBe(3);
+    expect(again.next?.action).toMatchObject({ kind: 'occultist', row: 3 });
     // A keep is certain: its chance is not labelled per enchant.
     const keep = { kind: 'occultist' as const, row: 0, affix: 'Strength' };
     const kept = outcomeViews(state, t, must(analyzeAction(ctxWith(), state, t, keep)));

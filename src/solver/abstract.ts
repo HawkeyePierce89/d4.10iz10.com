@@ -391,11 +391,7 @@ export function abstractPool(actx: AbstractContext, rows: readonly AbstractRow[]
 
 // --- Occultist offer --------------------------------------------------------
 
-/** Tokens an Occultist enchant of a row can offer, besides keeping the current affix. */
-export function abstractOccultistCandidates(actx: AbstractContext, rows: readonly AbstractRow[], row: number): AbstractPoolEntry[] {
-  return occultistCandidatesFrom(actx, rows, row, abstractPool(actx, rows, null, row));
-}
-
+/** Tokens an Occultist enchant of a row can offer from its `pool`, besides keeping the current affix. */
 function occultistCandidatesFrom(actx: AbstractContext, rows: readonly AbstractRow[], row: number, pool: readonly AbstractPoolEntry[]): AbstractPoolEntry[] {
   const current = rows[row]?.token;
   const out: AbstractPoolEntry[] = [];
