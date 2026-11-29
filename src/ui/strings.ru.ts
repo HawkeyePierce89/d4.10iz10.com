@@ -137,6 +137,7 @@ export const STRINGS = {
     enchantsExpected: 'Ожидаемое число зачарований',
     touchesHeading: 'Какие строки может изменить',
     touchesNone: 'Ни одну: свойство добавится в свободную строку.',
+    touchesNoneKeep: 'Ни одну: строка только закрепится.',
     outcomesHeading: 'Что получилось?',
     outcomesHint: 'Нажмите исход, который выпал в игре: предмет обновится и план пересчитается. Если вышло что-то другое, исправьте списки свойств вручную.',
     /** The group of outcomes that add a row rather than change one. */

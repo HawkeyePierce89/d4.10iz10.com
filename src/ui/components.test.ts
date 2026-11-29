@@ -275,6 +275,19 @@ describe('the plan panel', () => {
     expect(reported).toEqual([]);
   });
 
+  it('ignores the repeats of a held key, which would land on the next step', () => {
+    const buttons = hostElements(panel(() => {})).filter((e) => e.type === 'button' && e.props.className === 'outcome');
+    const onKeyDown = buttons[0]?.props.onKeyDown;
+    if (typeof onKeyDown !== 'function') throw new Error('no onKeyDown');
+    const prevented: boolean[] = [];
+    for (const repeat of [false, true]) {
+      let p = false;
+      (onKeyDown as (e: { repeat: boolean; preventDefault: () => void }) => void)({ repeat, preventDefault: () => (p = true) });
+      prevented.push(p);
+    }
+    expect(prevented).toEqual([false, true]);
+  });
+
   it('keeps the route and the expected cost in collapsed details', () => {
     const html = render();
     expect(html).toMatch(/<details class="materials-details"><summary>/);

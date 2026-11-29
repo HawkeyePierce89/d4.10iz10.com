@@ -321,9 +321,22 @@ describe('next action', () => {
     expect(into.outcomes[0]?.text).toContain(STRINGS.row.enchanted);
     expect(into.outcomes[0]?.chance).toBe(`≈ 100 % ${EST}, ${STRINGS.outcome.perEnchant}`);
 
+    expect(into.touchesNone).toBe(STRINGS.next.touchesNone);
+
     const keep = actionView(gameIndex, state, t, step('Life On Hit'));
     expect(keep.safety).toEqual([STRINGS.next.safeKeep]);
     expect(keep.expectedEnchants).toBeNull();
+    expect(keep.touches).toEqual([]);
+    expect(keep.touchesNone).toBe(STRINGS.next.touchesNoneKeep);
+
+    // Keeping a kept row locks it and changes nothing: it is not listed as a row the step can change.
+    const lockAction = { kind: 'occultist' as const, row: 0, affix: 'Strength' };
+    const lockAnalysis = analyzeAction(ctxWith(), state, t, lockAction);
+    if (lockAnalysis === null) throw new Error('illegal');
+    const lock = actionView(gameIndex, state, t, { action: lockAction, analysis: lockAnalysis });
+    expect(lock.safe).toBe(true);
+    expect(lock.touches).toEqual([]);
+    expect(lock.touchesNone).toBe(STRINGS.next.touchesNoneKeep);
   });
 
   it('describes rows known only up to their class', () => {
@@ -522,7 +535,7 @@ describe('outcome reporting', () => {
     const missed = must(v.outcomes.find((o) => o.text === STRINGS.outcome.notOffered(row)));
     expect(missed.probability).toBeCloseTo(1 - 1 / next.analysis.expectedOperations, 12);
     expect(missed.item.rows).toEqual(state.rows.map((x, i) => (i === 3 ? { ...x, enchanted: true } : x)));
-    // Reported, it keeps the affix and GA, marks the row enchanted, and the next solve plans with the slot taken.
+    // Reported, it keeps the affix, marks the row enchanted, and the next solve plans with the slot taken.
     const reducer = makeReducer(gameIndex);
     const before: PlannerState = { item: state, target: t, assumptions: { ...DEFAULT_ASSUMPTIONS }, inventory: initialState(gameIndex).inventory };
     const after = reducer(before, missed.action);

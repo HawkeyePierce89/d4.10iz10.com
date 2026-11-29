@@ -6,8 +6,9 @@ export interface OutcomeButtonsProps {
   next: ActionView;
   /**
    * One click on an outcome's button reports it. The second click of a
-   * double-click is ignored: a followed step renders at once, so it would
-   * land on the next step's buttons and report an outcome nobody saw.
+   * double-click, and the repeats of a held key, are ignored: a followed step
+   * renders at once, so they would land on the next step's buttons and report
+   * an outcome nobody saw.
    */
   onOutcome: (action: ReportOutcomeAction) => void;
 }
@@ -30,6 +31,10 @@ export function OutcomeButtons({ next, onOutcome }: OutcomeButtonsProps) {
                 onClick={(e) => {
                   if (e.detail > 1) return;
                   onOutcome(o.action);
+                }}
+                onKeyDown={(e) => {
+                  // A held key repeats the click on the next step's button, which keeps focus.
+                  if (e.repeat) e.preventDefault();
                 }}
               >
                 <span className="outcome-text">{o.text}</span> <span className="outcome-chance">{o.chance}</span>
@@ -70,7 +75,7 @@ export function NextAction({ view, onOutcome }: NextActionProps) {
 
       <h3>{STRINGS.next.touchesHeading}</h3>
       {next.touches.length === 0 ? (
-        <p>{STRINGS.next.touchesNone}</p>
+        <p>{next.touchesNone}</p>
       ) : (
         <ul className="touches">
           {next.touches.map((t, i) => (

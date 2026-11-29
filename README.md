@@ -52,7 +52,7 @@ Every chance and every expected count is labelled as an estimate. The styles hav
 
 The interface is in Russian. Affix, prism, recipe and operation names are shown in English, exactly as the game client shows them. Item types are shown with a Russian label and the English name in brackets.
 
-The session is saved in `localStorage` under a key that includes the data version. A session saved for another data version, or in an older format (such as one from before the kept-row model, with Greater Affix and protection flags), is discarded on load. The reset button clears the item, the target and the settings. The footer shows the game build and the d4data commit the data came from.
+The session is saved in `localStorage` under a key that includes the data version. A session saved for another data version, or in an older format (such as one from before the kept-row model, with Greater Affix and protection flags), is discarded on load. The reset button clears the item, the target and the settings. The collapsed Advanced section (Дополнительно) ends with the game build and the d4data commit the data came from.
 
 The page makes no network requests at runtime: the game data is bundled into the JavaScript.
 

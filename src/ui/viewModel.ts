@@ -157,6 +157,8 @@ export interface ActionView {
   detail: string;
   /** Rows the action can change, each with its estimated chance; kept ones flagged. */
   touches: readonly TouchView[];
+  /** Shown instead of `touches` when the action changes no row. */
+  touchesNone: string;
   /** Every outcome, in the order of `outcomeGroups`. */
   outcomes: readonly OutcomeView[];
   /** The outcomes, grouped by the row they change, in row order; each reports itself. */
@@ -223,21 +225,23 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
   const { action, analysis } = next;
   // The same chance the kept-row hits carry, so the two lists agree under every assumption.
   const classes = classifyRows(item, target);
-  const touches = analysis.sourceRows.map((r) => ({
-    text: `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`,
-    kept: classes[r]?.kept ?? false,
-  }));
+  // An Occultist keep only locks its row: it changes none.
+  const keep = action.kind === 'occultist' && item.rows[action.row]?.affix === action.affix;
+  const touches = keep
+    ? []
+    : analysis.sourceRows.map((r) => ({
+        text: `${itemRowText(item, target, r)}: ${formatChance(analysis.sourceRowChance)}`,
+        kept: classes[r]?.kept ?? false,
+      }));
   const hitLine = (h: { row: number; chance: number }): string => `${itemRowText(item, target, h.row)}: ${formatChance(h.chance)}`;
 
   let title: string;
   let detail: string;
-  let keep = false;
   if (action.kind === 'cube') {
     title = `${STRINGS.next.cube}: ${operationName(index, action.operation)}`;
     detail = action.prism === null ? STRINGS.next.noPrism : prismName(index, action.prism);
   } else {
     const row = itemRowText(item, target, action.row);
-    keep = item.rows[action.row]?.affix === action.affix;
     title = STRINGS.next.occultist;
     detail = keep
       ? STRINGS.next.occultistKeep(row)
@@ -252,6 +256,7 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
     title,
     detail,
     touches,
+    touchesNone: keep ? STRINGS.next.touchesNoneKeep : STRINGS.next.touchesNone,
     outcomes,
     outcomeGroups: groupOutcomes(outcomes),
     safe: analysis.safe,
