@@ -5,7 +5,7 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
 ## Commands
 
 - `npm test`: all tests.
-- `npm run test:coverage`: tests with coverage; the 80% threshold applies to `src/rules`, `src/solver` and `scripts/data`.
+- `npm run test:coverage`: tests with coverage; the 80% threshold applies to `src/rules`, `src/solver` and `scripts/data`. It sets `PERF=off`, so the performance test logs its figures but skips its assertions: v8 instrumentation distorts the timings.
 - `npm run typecheck`: strict `tsc -b`. This is the lint step; there is no separate linter.
 - `npm run build`: typecheck, `vite build`, then `scripts/check-dist.ts`, the offline check of `dist/`.
 - `npm run check:dist`: the offline check on an existing `dist/`. Run it from the repository root.
@@ -19,9 +19,18 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
   - To add one: add its field to `Assumptions` in `src/rules/types.ts`, define it in the `ASSUMPTIONS` registry (choices, default, `affectsPossibility`), add it to `ASSUMPTION_IDS` and give it Russian text in `ASSUMPTION_TEXT` (`strings.ru.ts`).
   - A possibility assumption must have exactly two values. `alternativeValue` returns nothing for more, so dependence checking would skip it.
 - Solver inputs and `SolveResult` cross the Web Worker boundary (`src/solver/protocol.ts`), so they must stay plain, structured-clonable data. Errors cross as `{ name, message, cap }` and are rebuilt by `toError`; a new error type needs handling there.
+  - This includes the plan-following data: `SolveResult.policy` (`PlanPolicy`: plan origin, prisms, state-key to action-key entries, materials), `SolveResult.dependenceChecked`, and the `planOrigin` solve option carried in both the `solve` and the `dependence` request.
+  - `dependenceChecked: false` means `dependsOn` was not computed yet; never read an empty `dependsOn` as independence without it.
 - Versioning: bump `SCHEMA_VERSION` (`src/data/schema.ts`) on an incompatible change to the data file's shape, and `SESSION_FORMAT` (`src/ui/session.ts`) on any change to `PlannerState`. Saved sessions are keyed by data version and checked against the envelope format, so a mismatch is discarded.
 - UI logic lives in pure modules (`reducer.ts`, `viewModel.ts`). Markup is smoke-tested with `react-dom/server`; there is no DOM test environment.
 - Interface text is Russian and lives in `src/ui/strings.ru.ts`. Affix, prism, recipe and operation names stay in English, exactly as the game client shows them. Item types are the one exception: they get a Russian label from `ITEM_TYPE_LABELS` (`strings.ru.ts`), keyed by the data file's item-type id, with the English name as fallback.
+
+## Solver performance and exactness
+
+- `src/solver/fixtures/v1-exactness.json` holds the v1 solver's results (commit `95b18af`) for the regression cases, the probes and 300 seeded random items. `src/solver/exactness.test.ts` compares every fresh solve with it (numbers within 1e-9 relative, everything else exact). A speed-up must keep it green; pruning that changes a result is dropped, not approximated.
+- Never re-record the fixture from a later solver (`RECORD_V1_FIXTURE=1` is for the v1 code only). To change the corpus, record it from `95b18af` in a separate git worktree.
+- `src/solver/perf.test.ts` is the performance test and runs after every other test file. Targets: each regression case's main result at most 1 s, each probe at most 4 s, each `followPlan` call at most 50 ms (it runs on the page's main thread). It fails above target × `PERF_MARGIN` (1.5). Figures are machine- and load-dependent; update the README table when they change materially.
+- `followPlan` must stay within its 50 ms budget. If it cannot, move it behind the worker client instead of blocking the page.
 
 ## Game data
 
@@ -41,3 +50,4 @@ A static, client-side Diablo IV Horadric Cube planner for the Barbarian (Vite, R
 - Do not read, commit or depend on `diablo-4-chat-export/` in the main checkout. It is private material.
 - Do not depend on the research scratch outputs (`barb_affix_names.json`, `barb_pools.json` in a temporary directory outside the repository). They were an optional one-time cross-check. No committed file, script or test may reference them.
 - Runtime dependencies are `react` and `react-dom` only. The page makes no network requests at runtime, and `check-dist.ts` enforces this.
+- No committed file may hold a machine-specific path: a named user home (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`, `~<name>/`, `/root/`) or a temp root (`/tmp/…`, `/private/tmp/…`, `/var/folders/…`). `scripts/localPaths.test.ts` checks every file from `git ls-files` with `findLocalPaths` (`scripts/localPaths.ts`). The generic `~/` shorthand is not machine-specific and stays allowed. Use a neutral root such as `/srv/u` for fake paths in tests.

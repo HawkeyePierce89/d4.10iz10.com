@@ -23,6 +23,12 @@ Among safe routes, the planner first avoids steps that can hit a ready row. It t
 
 When the Occultist step may land on any of several interchangeable affixes the route does not care about, the next action says "any of" and lists them. The outcome picker offers each of them, and the expected number of enchants counts an offer of any of them.
 
+An Occultist enchant (other than keep) is planned as one step repeated until the wanted affix is offered, so its expected number of enchants is 1/p, where p is the chance that one enchant offers it. The outcome picker shows each wanted affix with its chance for one enchant (labelled as an estimate per enchant) and one more outcome: **"not offered"**, with the chance 1 − p (left out when p is 1). It means you enchanted, the wanted affix was not among the options, and you kept the old one. The row keeps its affix and its GA and is now the enchanted row. That item is not a state of the plan (the plan only models enchanting until the affix is offered), so the page does not follow the plan from it. It plans again from scratch, with the Occultist slot taken by that row. On a row that already holds the slot, "not offered" leaves the item unchanged and the same step is shown again.
+
+### Expensive safe routes
+
+A safe route can be impractically long, for example Legendary pants with every prism at zero (about 2,850 estimated operations). When the recommended safe route is estimated to take more than `EXPENSIVE_ROUTE_OPERATIONS` (1,000) crafting operations (`src/solver/solve.ts`), the verdict stays safe and a warning shows the estimate. The warning also lists up to three prisms you have at zero whose availability alone would make the safe route cheaper, best first, each with its own estimate, or says that no single missing prism helps. The threshold lies above the estimate of every regression case with its own inventory (the largest, the ring of case 5, is about 28) and below the pants with no prisms.
+
 ### Interface and session
 
 The interface is in Russian. Affix, prism, recipe and operation names are shown in English, exactly as the game client shows them. Item types are shown with a Russian label and the English name in brackets.
@@ -57,8 +63,8 @@ npm run preview        # serve dist/ locally
 - `scripts/data/`: the data pipeline (fetch, extract, validate, generate).
 - `src/data/`: the data file schema, the generated `barbarian.json` and the indexes built from it.
 - `src/rules/`: the game rules on concrete items: assumptions, row classification, legal actions with their outcomes, target checks.
-- `src/solver/`: the abstract state space, exploration, the safe and risky verdicts, cost ranking and the Web Worker client.
-- `src/ui/`: React components, a pure reducer and view model, the Russian string table and session persistence.
+- `src/solver/`: the abstract state space, exploration, the safe and risky verdicts, cost ranking, following a plan after a reported outcome (`follow.ts`) and the Web Worker client.
+- `src/ui/`: React components, a pure reducer, view model and plan flow (`planFlow.ts`: the followed step, the confirmation and the deferred dependence check), the Russian string table and session persistence.
 
 `src/rules` and `src/solver` do not depend on the UI or React. They contain no affix, prism, recipe or item-type names. Everything game-specific comes from the generated data file.
 
@@ -139,12 +145,31 @@ One reported rule is deliberately not modelled: that Focused Reroll with the Ade
 
 Dependence on assumptions is reported in each result:
 
-- **Possibility assumptions** (`families`, `chaoticDestination`): the solver solves again with the alternative value. If the verdict or the recommended next step changes, the result is marked as depending on that assumption.
+- **Possibility assumptions** (`families`, `chaoticDestination`): the solver solves again with the alternative value. If the verdict or the recommended next step changes, the result is marked as depending on that assumption. This check runs after the plan is shown, as a separate request (`checkDependence` in `src/solver/solve.ts`). Until it completes, the verdict says that the dependence on unverified rules is being checked, in place of the badge and the list of rules. A result carries `dependenceChecked`, so an empty `dependsOn` is never read as independence. A done verdict, and an impossible verdict on an invalid item, are settled before any assumption is read and need no check.
 - **Probability assumptions** (`sourceRowProbability`, `weights`, `occultistOffer`): they never change the verdict. Every probability and expected count is labelled as an estimate.
+
+## How a reported outcome is handled
+
+After you report an outcome, the next step appears at once, without waiting for a solve:
+
+1. **The followed step.** When the shown plan is safe or safe if you farm, the page follows it (`followPlan`, `src/solver/follow.ts`). A safe result carries its policy (`PlanPolicy`): the item it was planned from (the plan origin), the prisms it may use, and the action for every state the policy can reach. The new item is mapped into the origin's state space and the policy's action there becomes the next step. Only the states the policy reaches from the new item are explored, so this runs on the page's thread in well under 50 ms (see the figures below). The step is shown with the status "the step comes from the previous plan; the plan is being confirmed".
+2. **The confirmation.** A full solve of the new item runs in the background. It is origin-consistent: it plans in the state space of the plan origin, with the origin's ready rows, as the followed step did (the `planOrigin` solve option). A fresh solve from the new item alone decides which ready rows to avoid from that item instead, so it could pick a different but equally valid step (6 of 204 followed steps on the regression walks). The confirming solve is otherwise a full solve: routes, farming and warnings all come from it. When the item cannot be mapped into the origin's state space, it solves from the item itself.
+3. **The change notice.** When the confirmed plan names a different verdict or next step than the followed one, the page replaces the step and shows a notice (`role="alert"`) asking you to check the step again. On the regression walks (cases 1, 4, 5 and 6, five seeded walks each: 211 reported outcomes, 204 followed steps), the confirmed result never differs from the followed one: the measured disagreement rate is 0 (`src/ui/planFlow.test.ts` asserts it).
+
+You can report the next outcome while a confirmation is still running; the newer report cancels it. The followed step keeps the plan origin, so following chains across several reports.
+
+The page does not follow the plan, and solves normally instead, when:
+
+- the shown verdict is risky, impossible or done (only safe plans are followed);
+- the new item is not a state of the plan: an outcome outside the policy, an Occultist "not offered", or a protected row that is gone or new;
+- a prism the policy needs has run out and is not among the prisms to farm;
+- you edit the item, the target, the prisms or the settings by hand. A manual edit never follows a plan and starts a fresh plan from the new item.
 
 ## How prism counts are used
 
 The solver reads prism counts only as available or not. A prism is available when its count is greater than zero or left blank.
+
+When you report the outcome of a Cube step that uses a prism, its count goes down by one, never below zero. A blank count stays blank. At zero the prism is no longer available, so the next plan does without it.
 
 It first solves with the available prisms. If that gives no safe route but solving with all prisms does, the verdict is "safe if you farm". The missing prisms are tried by set size: singles first, then pairs, and so on. Among the smallest sets that work, the one with the fewest expected operations (then prisms) is recommended, and the other sets of that size are listed. When no safe route exists even with every prism, the same search runs for risky routes, ranked by chance of success.
 
@@ -152,23 +177,60 @@ The over-consumption warning does not block anything. It appears when you have e
 
 ## Solver performance
 
-Solve time of each ticket regression case, measured in Node (`src/solver/perf.test.ts`, logged on every test run). The figures include the two extra solves that check dependence on the `families` and `chaoticDestination` assumptions. A single solve is shown in brackets.
+Solve times in Node, measured by the performance test (`src/solver/perf.test.ts`; to see the figures, run `npx vitest run src/solver/perf.test.ts --silent=false --reporter=verbose`). The main result is the plan the page shows first, with the dependence check off, the best of 3 solves. The dependence check is the deferred request the page sends after it (one run). The followed step is the longest single `followPlan` call along 5 seeded walks (the best of 3 per call), against the 50 ms main-thread budget. The v1 figures are the full solve without the dependence check. The probes are the ring of case 5 and the pants of case 4 with every prism at zero, and an empty amulet with a four-affix target.
 
-| Case | Verdict | Time |
+| Case | Verdict | Main result (v1) | Dependence check | Followed step, maximum (calls) |
+|---|---|---|---|---|
+| 1 magic boots | safe | 46 ms (162 ms) | 132 ms | 0.1 ms (46) |
+| 2 rare axe, Adept's at hand | safe | 0 ms (2 ms or less) | 1 ms | one step, no call |
+| 2 rare axe, no Adept's | safe | 0 ms (2 ms or less) | 1 ms | one step, no call |
+| 2 rare axe, a row enchanted, no Adept's | safe if you farm | 1 ms (2 ms) | 1 ms | one step, no call |
+| 3 rare amulet | impossible | 0 ms (0 ms) | 0 ms | not followed |
+| 4 legendary pants | safe | 148 ms (390 ms) | 406 ms, depends on `chaoticDestination` | 0.6 ms (84) |
+| 5 rare ring | safe | 808 ms (1862 ms) | 1918 ms | 0.3 ms (77) |
+| 6 rare boots, three unwanted affixes | safe | 261 ms (677 ms) | 618 ms | 0.1 ms (75) |
+| 7 two skill ranks | impossible | 0 ms (0 ms) | 544 ms, depends on `families` | not followed |
+| probe: 5 rare ring, no prisms | safe | 2956 ms (7488 ms) | 6978 ms | 32.9 ms (147) |
+| probe: 4 legendary pants, no prisms | safe | 2031 ms (3484 ms) | 4176 ms | 2.0 ms (150) |
+| probe: empty amulet, four-affix target | safe | 2320 ms (5148 ms) | 5118 ms | 0.6 ms (60) |
+
+The table is one run on the development machine under load from other processes (load average about 33 on 12 cores); on a quiet machine the figures are lower. The pants probe's main result includes about 0.5 s for the expensive route warning. The dependence check takes about 2 to 2.5 times the main result, because it solves once per possibility assumption with the other value. The page shows the main result first, so the check no longer delays the plan.
+
+The performance test fails when a main result exceeds its target by more than 50% (1 s for each regression case, 4 s for each probe) or a `followPlan` call exceeds 50 ms by more than 50%. It runs after every other test file, because with the other workers busy its figures more than double. `npm run test:coverage` sets `PERF=off`, which keeps the logging and skips the assertions, because coverage instrumentation distorts the timings.
+
+The main result got faster without changing any result. Every result of the v1 solver (commit `95b18af`) on the regression cases, the probes and 300 seeded random items is recorded in `src/solver/fixtures/v1-exactness.json`, and `src/solver/exactness.test.ts` checks that the current solver gives the same verdicts, steps, routes, chances, costs and dependence. The changes: graphs are explored through safe actions first and reused across the solve's phases; states are numbered by integer keys; actions are enumerated with per-state caches; the safe fixpoints use a worklist; and value iteration skips actions whose lower bound shows they cannot win, while keeping v1's sweeps and summation order.
+
+### In the browser
+
+The page logs every solver request to the console (`console.info`): its kind (`solve` or `dependence`), the verdict, the outcome, the time on the page and the compute time in the worker, for example `solver solve (safe): ok; 812 ms on the page, 790 ms in the worker`.
+
+Figures in Chrome, measured on `npm run build && npm run preview` in a normal session with no automation extension and the tab in the foreground, read from those log lines:
+
+| Case | First plan | After a reported outcome |
 |---|---|---|
-| 1 magic boots | safe | 423 ms (130 ms) |
-| 2 rare axe, Adept's at hand | safe | 6 ms (3 ms) |
-| 2 rare axe, no Adept's | safe | 4 ms (1 ms) |
-| 2 rare axe, a row enchanted, no Adept's | safe if you farm | 3 ms (1 ms) |
-| 3 rare amulet | impossible | 0 ms |
-| 4 legendary pants | safe | 1021 ms (295 ms) |
-| 5 rare ring | safe | 4837 ms (1674 ms) |
-| 6 rare boots, three unwanted affixes | safe | 1757 ms (544 ms) |
-| 7 two skill ranks | impossible | 1195 ms (0 ms) |
+| 4 legendary pants | _to be measured_ | _to be measured_ |
+| 5 rare ring | _to be measured_ | _to be measured_ |
+| probe: 5 rare ring, no prisms | _to be measured_ | _to be measured_ |
+| probe: 4 legendary pants, no prisms | _to be measured_ | _to be measured_ |
+| probe: empty amulet, four-affix target | _to be measured_ | _to be measured_ |
 
-Timings depend on the machine; the table is one run on the development machine.
+Earlier plans took about five times as long in the browser as in Node. The project-side causes found and fixed:
 
-Several cases take far longer than the 100 ms a main-thread call can run without freezing the page. The page therefore plans through `createSolverClient` (`src/solver/client.ts`), which runs `solve` in a module Web Worker (`src/solver/solve.worker.ts`). Where no Worker is available (Node, tests), or if the worker fails to load, the same async interface runs `solve` on the calling thread. When an input changes while a plan is running, the stale plan is cancelled: the busy worker is replaced, so plans never queue up. A worker that fails after it loaded (out of memory, say) reports an error and is replaced; it does not move the plan to the page's thread. Exploration stops at 100,000 abstract states and reports an error instead of hanging. When the extra dependence solve hits that limit but the main solve did not, the result is kept and marked as depending on that assumption.
+- The solver client replaced the worker on every cancel, even of a request the worker had not started yet. Every edit while a plan was pending, and React StrictMode's double effect in `npm run dev`, made the next plan run on a new, cold worker. A cold first solve of case 5 takes about 35% longer than a warm one (852 to 877 ms against 621 to 643 ms for the built bundle in Node). Now the worker holds one request at a time and the others wait in the client. Cancelling a request that was not posted keeps the loaded worker warm; only cancelling the running request replaces it, because a synchronous solve cannot be interrupted.
+- The dependence check ran inside every solve and tripled its time. It now runs after the main result is shown.
+- After every reported outcome the page solved from scratch. It now shows the followed step at once.
+
+These were checked and are not causes:
+
+- One solve starts per input in a production build.
+- The built worker chunk is minified, keeps ES2020 syntax and holds one copy of the game data; `scripts/check-dist.ts` now checks this on every build. The built worker is not slower than the source in Node.
+- The posted result is small for the regression cases (95 KB of JSON for case 5, cloned in 0.26 ms). The largest, the ring probe with no prisms, is 4.5 MB and clones in about 11 ms, against a 3 s solve.
+
+Nothing else on the project side explains a fivefold gap. The rest is expected to come from the browser: an automation extension or DevTools attached to the tab, a background tab, or a dev build. The Chrome measurement above is meant to confirm it.
+
+### The worker
+
+Several cases take far longer than the 100 ms a main-thread call can run without freezing the page. The page therefore plans through `createSolverClient` (`src/solver/client.ts`), which runs the solve and the dependence check in a module Web Worker (`src/solver/solve.worker.ts`). Where no Worker is available (Node, tests), or if the worker fails to load, the same async interface runs them on the calling thread. When an input changes, the requests for the old input are cancelled, so plans never queue up. A worker that fails after it loaded (out of memory, say) rejects the request it was running and is replaced; waiting requests go to the new worker, and nothing moves to the page's thread. Exploration stops at 100,000 abstract states and reports an error instead of hanging. When a dependence solve hits that limit but the main solve did not, the result is kept and marked as depending on that assumption. `followPlan` runs on the page's thread, because it explores only the states the plan reaches and stays within its 50 ms budget.
 
 ## Licence and credits
 

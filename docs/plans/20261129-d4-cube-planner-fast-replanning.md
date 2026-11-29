@@ -434,7 +434,7 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 
 ### Task 12: Update documentation
 
-- [ ] README:
+- [x] README:
   - the performance section:
     - Node figures for the main result, the deferred dependence check and the followed step (maximum per call against the 50 ms budget), against the v1 figures;
     - the Chrome table, with placeholders filled in after the manual measurement;
@@ -446,11 +446,12 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
     - the prism count decrement;
   - the "not offered" Occultist outcome. After it is reported, the item (row enchanted, old affix) is not a state of the followed plan, so the page falls back to the normal solve, which plans with the Occultist slot taken by that row;
   - the expensive route warning and its threshold.
-- [ ] CLAUDE.md:
+- [x] CLAUDE.md:
   - the `PERF=off` coverage run, the performance margins and the 50 ms `followPlan` budget;
   - the v1 exactness fixture and the rule never to re-record it from a later solver;
   - the local-path check: machine-specific paths only, while the generic `~/` stays allowed;
   - `PlanPolicy`, `planOrigin` and `dependenceChecked` as part of the worker-boundary data.
+  - Done. README: new sections "How a reported outcome is handled" (followed step, origin-consistent confirmation, 0 of 204 disagreement rate, change notice, fallback cases) and "Expensive safe routes"; the "not offered" outcome after the "any of" paragraph; the prism count decrement; the deferred dependence check; the performance section rewritten with the Task 11 Node figures against v1, the exactness fixture, the Chrome table with placeholders for the Post-Completion measurement, the browser slowdown findings and the worker behaviour. CLAUDE.md: `PERF=off` in the coverage command, a "Solver performance and exactness" section (fixture rule, targets, `PERF_MARGIN`, the 50 ms `followPlan` budget), the plan-following data under the worker boundary rule, and the local-path check under "Off limits". `npm test` (935 tests), `npm run typecheck` and `npm run build` pass.
 
 ## Post-Completion
 
