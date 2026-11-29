@@ -261,14 +261,14 @@ Decisions taken while planning:
 
 ### Task 8: Update documentation
 
-- [ ] README:
+- [x] README:
   - describe the two-list model: kept, expendable, obtained becomes kept;
   - the new definition of safe and risky, and the risky ranking;
   - the page layout, the Advanced section and its notice, and the one-click outcomes;
   - the rare expensive-route warning, and the follow/confirm flow without `planOrigin`;
   - remove the GA, protection and ready-row sections and the GA confirmed rules;
   - update the performance table.
-- [ ] `CLAUDE.md`:
+- [x] `CLAUDE.md`:
   - replace the v1 exactness fixture text with `fixtures/exactness.json` and `RECORD_EXACTNESS_FIXTURE`, recorded once from this change;
   - remove `planOrigin` from the worker-boundary notes;
   - keep the `testReference.ts` rule.
@@ -303,6 +303,8 @@ Confirmed in Task 3: the results that differ from the previous model, from a com
 - Performance, confirmed in Task 4 (`perf.test.ts` alone, best of 3, margin 1.5): two figures miss their targets, both on the risky path, where `planRisky` dominates. Case 5's ring takes about 4.9 s (target 1 s; `planRisky` about 4.0 s) and the empty-amulet probe about 27.2 s (target 4 s; `planRisky` about 21.7 s). They are listed in `KNOWN_OVER_TARGET` in `perf.test.ts`, logged and not asserted; exactness was not traded for them. Every other entry is within target: case 4 about 0.2 s, case 6 about 0.15 s, case 1 about 0.05 s, the others under 2 ms; the probes "ring, no prisms" about 2.5 s and "pants, no prisms" about 0.06 s. `followPlan` stays far below 50 ms (at most about 0.2 ms per call; only cases 1, 2 and 6 are followable now). The deferred dependence check (logged only) is slow on the risky entries: about 8.5 s for case 5, 5.6 s for the ring probe and 70 s for the empty amulet, since each possibility assumption re-solves the risky path.
 - Exactness fixture, recorded in Task 4 (`fixtures/exactness.json`, solver `kept-row`, from the solver at commit 244c4a8): the 12 regression cases and probes with the dependence check, 200 `general` samples (seeds 20261129 to 20261395; 67 seeds skipped at the state cap or already done) and 100 `kept` samples (seeds 1000000 to 1000099, none skipped). Verdicts: named 4 safe, 1 safe if you farm, 5 risky, 2 impossible; general 125 safe, 26 safe if you farm, 19 risky, 30 impossible; kept 44 safe, 10 safe if you farm, 21 risky, 25 impossible. The comparison is spread over three files (`exactness.test.ts` for the definition, record mode and random samples, `exactness.named.test.ts` for `solve` with the check, `exactness.split.test.ts` for the split worker path) with shared helpers in `testExactness.ts`, so the slow risky entries run in parallel: the empty-amulet probe takes about 95 s per path with the dependence check, and the slowest random samples up to about 45 s. `npm test` takes about 6.5 minutes in all, the perf test included.
 - Task 6, components: the Advanced `<details>` is the `Advanced` component in `Settings.tsx` (it holds `Settings` and the data footer); item type and rarity are `ItemBasics` in `ItemEditor.tsx`; both lists share the compact `AffixRow.tsx`. `ActionView.touches` became `{ text, kept }` so the rows a step can change carry the lock mark. `styles.test.ts` reads `styles.css` through `node:fs`, since Vitest returns an empty string for a `?raw` CSS import.
+
+- Task 8, documentation: the README performance table was re-measured with `perf.test.ts` alone (load average about 3): case 5's ring about 4.5 s and the empty-amulet probe about 26.4 s, the two `KNOWN_OVER_TARGET` entries, and everything else within target. The plan-flow walks now cover cases 1, 2 without Adept's, 6 and case 4's pants with three wanted affixes already on: 116 reported outcomes, 102 followed steps, none changed on confirmation. The browser-figure table stays to be measured (Post-Completion).
 
 ## Post-Completion
 
