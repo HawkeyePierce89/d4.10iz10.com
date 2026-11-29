@@ -5,11 +5,18 @@
 //
 // Two requests: `solve` gives the main result, `dependence` runs the
 // dependence check against a main result the page already shows. Each can
-// be cancelled with its own AbortSignal. A cancelled request the worker is
-// still busy with is stopped by replacing the worker, so stale plans never
-// queue up behind the one the page is waiting for. A worker that loaded and
-// then failed (out of memory, say) rejects what it was running and is
-// replaced; only a worker that never loaded sends plans to the thread.
+// be cancelled with its own AbortSignal.
+//
+// The worker holds one request at a time; the others wait here, and a
+// request is posted only after the task that made it, so one cancelled in
+// that same task never reaches the worker. A loaded worker is kept warm:
+// cancelling a request it has not been given leaves it alone, and only the
+// request it is busy with is stopped by replacing the worker, so stale plans
+// never hold up the one the page is waiting for. (A fresh worker loads its
+// module and game data again and runs its first solve cold.) A worker that
+// loaded and then failed (out of memory, say) rejects the request it was
+// running and is replaced; only a worker that never loaded sends plans to
+// the thread.
 //
 // Every settled request is logged (to `console.info` by default): its kind,
 // the verdict, the time the page waited and the compute time.
@@ -120,6 +127,11 @@ interface Pending {
 
 type Outcome = { value: RequestValue; computeMs: number } | { error: Error; computeMs: number | null };
 
+/** Runs `task` after the current task's synchronous code (and its other microtasks so far). */
+const later = (task: () => void): void => {
+  void Promise.resolve().then(task);
+};
+
 export function createSolverClient(makePort: () => WorkerPort | null = defaultWorkerPort, clientOptions: SolverClientOptions = {}): SolverClient {
   const log = clientOptions.log ?? consoleLog;
   const clock = clientOptions.clock ?? defaultClock;
@@ -129,7 +141,12 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
   /** No worker can be used: plan on the calling thread. */
   let onThreadOnly = false;
   let nextId = 1;
-  const pending = new Map<number, Pending>();
+  /** Requests not yet posted, oldest first. */
+  const queue: Pending[] = [];
+  /** The one request the current worker holds. */
+  let running: Pending | null = null;
+  /** A dispatch is scheduled. */
+  let scheduled = false;
 
   const finish = (p: Pending, where: RequestLog['where'], outcome: Outcome): void => {
     const { request } = p;
@@ -148,7 +165,7 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
   };
 
   const onThread = (p: Pending): void => {
-    void Promise.resolve().then(() => {
+    later(() => {
       const started = clock();
       let value: RequestValue;
       try {
@@ -161,21 +178,52 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
     });
   };
 
-  const settle = (id: number, outcome: Outcome): void => {
-    const p = pending.get(id);
-    if (p === undefined) return;
-    pending.delete(id);
+  /** Every request still waiting, the running one first; the client then holds none. */
+  const takeAll = (): Pending[] => {
+    const all = running === null ? [...queue] : [running, ...queue];
+    running = null;
+    queue.length = 0;
+    return all;
+  };
+
+  /** Move every waiting request to the calling thread, and plan there from now on. */
+  const toThread = (): void => {
+    onThreadOnly = true;
+    for (const p of takeAll()) onThread(p);
+  };
+
+  /** Post the oldest queued request when the worker is free. */
+  const dispatch = (): void => {
+    if (onThreadOnly) {
+      toThread();
+      return;
+    }
+    if (running !== null || queue.length === 0) return;
+    if (port === null) open();
+    if (port === null) return;
+    running = queue.shift() ?? null;
+    if (running !== null) port.post(running.request);
+  };
+
+  const scheduleDispatch = (): void => {
+    if (scheduled) return;
+    scheduled = true;
+    later(() => {
+      scheduled = false;
+      dispatch();
+    });
+  };
+
+  /** The running request answered or failed. */
+  const settleRunning = (id: number, outcome: Outcome): void => {
+    const p = running;
+    if (p === null || p.request.id !== id) return;
+    running = null;
     finish(p, 'worker', outcome);
+    dispatch();
   };
 
-  /** Move every pending request to the calling thread. */
-  const pendingToThread = (): void => {
-    const waiting = [...pending.values()];
-    pending.clear();
-    for (const p of waiting) onThread(p);
-  };
-
-  /** A fresh worker; the requests still pending are posted to it again. */
+  /** A fresh worker, loading while it waits for a request. */
   const open = (): void => {
     let current: WorkerPort | null;
     try {
@@ -187,9 +235,7 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
     port = current;
     loaded = false;
     if (current === null) {
-      onThreadOnly = true;
-      // Requests still waiting on a replaced worker (see cancel) move to the thread.
-      pendingToThread();
+      toThread();
       return;
     }
     current.listen(
@@ -197,9 +243,9 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
         if (port !== current) return;
         loaded = true;
         if ('ready' in message) return;
-        if (!message.ok) settle(message.id, { error: toError(message.error), computeMs: message.elapsedMs });
-        else if (message.kind === 'solve') settle(message.id, { value: { kind: 'solve', result: message.result }, computeMs: message.elapsedMs });
-        else settle(message.id, { value: { kind: 'dependence', dependsOn: message.dependsOn }, computeMs: message.elapsedMs });
+        if (!message.ok) settleRunning(message.id, { error: toError(message.error), computeMs: message.elapsedMs });
+        else if (message.kind === 'solve') settleRunning(message.id, { value: { kind: 'solve', result: message.result }, computeMs: message.elapsedMs });
+        else settleRunning(message.id, { value: { kind: 'dependence', dependsOn: message.dependsOn }, computeMs: message.elapsedMs });
       },
       (error) => {
         if (port !== current) return;
@@ -207,40 +253,51 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
         port = null;
         if (!loaded) {
           // The worker never loaded: plan on the calling thread from now on.
-          onThreadOnly = true;
-          pendingToThread();
+          toThread();
           return;
         }
-        // It loaded and then failed while planning: the plans it held fail too.
-        const waiting = [...pending.values()];
-        pending.clear();
-        for (const p of waiting) finish(p, 'worker', { error, computeMs: null });
+        // It loaded and then failed while planning: the plan it held fails
+        // too, and the queued ones go to a fresh worker.
+        const failed = running;
+        running = null;
+        if (failed !== null) finish(failed, 'worker', { error, computeMs: null });
+        dispatch();
       },
     );
-    for (const p of pending.values()) current.post(p.request);
   };
 
-  const cancel = (id: number): void => {
-    if (!pending.has(id)) return;
-    settle(id, { error: abortError(), computeMs: null });
-    // The worker may be busy with it: replace the worker instead of waiting.
+  const cancel = (p: Pending): void => {
+    const at = queue.indexOf(p);
+    if (at >= 0) {
+      // Not posted yet: the worker never sees it and stays warm.
+      queue.splice(at, 1);
+      finish(p, 'worker', { error: abortError(), computeMs: null });
+      return;
+    }
+    if (running !== p) return;
+    // The worker is busy with it: replace the worker instead of waiting.
+    running = null;
+    finish(p, 'worker', { error: abortError(), computeMs: null });
     port?.terminate();
     port = null;
-    open();
+    if (!onThreadOnly) open();
+    dispatch();
   };
 
   const submit = (request: SolveRequest, signal: AbortSignal | undefined): Promise<RequestValue> => {
     if (signal?.aborted === true) return Promise.reject(abortError());
     return new Promise<RequestValue>((resolve, reject) => {
       const p: Pending = { request, started: clock(), resolve, reject };
-      if (!onThreadOnly && port === null) open();
-      if (onThreadOnly || port === null) {
+      if (onThreadOnly) {
         onThread(p);
         return;
       }
-      pending.set(request.id, p);
-      signal?.addEventListener('abort', () => cancel(request.id), { once: true });
-      port.post(request);
+      queue.push(p);
+      signal?.addEventListener('abort', () => cancel(p), { once: true });
+      // Posted after the current task, so a request cancelled within it (a
+      // React effect that is set up, cleaned up and set up again) never
+      // reaches the worker.
+      scheduleDispatch();
     });
   };
 
@@ -259,9 +316,7 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
       port?.terminate();
       port = null;
       onThreadOnly = true;
-      const waiting = [...pending.values()];
-      pending.clear();
-      for (const p of waiting) finish(p, 'worker', { error: new Error('the solver was disposed'), computeMs: null });
+      for (const p of takeAll()) finish(p, 'worker', { error: new Error('the solver was disposed'), computeMs: null });
     },
   };
 }

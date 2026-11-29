@@ -381,15 +381,26 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 - Modify (depending on findings): `vite.config.ts`, `src/solver/client.ts`, `src/solver/solve.worker.ts`, `src/ui/App.tsx`, `scripts/check-dist.ts`
 - Modify: `src/solver/client.test.ts`, `scripts/check-dist.test.ts`, as findings require
 
-- [ ] Check the project-side causes that can be measured without a browser:
+- [x] Check the project-side causes that can be measured without a browser:
   - whether more than one solve starts per input, using the `planFlow` and App effect tests;
   - whether the worker is recreated, and its data module re-parsed, on every cancel;
   - the size of the `SolveResult` posted back (structured clone cost);
   - whether the built worker chunk is minified, ES2020+ and holds a single copy of the game data;
   - the built worker bundle's solve time in Node with a minimal `self` shim versus the source solve, for case 5 (throwaway measurement script, not committed).
-- [ ] Fix every cause found in the project. Examples: keep a loaded worker warm instead of terminating it when nothing is running; shrink the posted result; adjust build settings. Add a regression test for each fix: a client test for worker reuse, a `check-dist` assertion for build settings.
-- [ ] Record the Node-side findings and figures for the README (Task 12). The Chrome figures come from the manual measurement in Post-Completion.
-- [ ] Run `npm test` and `npm run build`; both must pass before Task 11.
+  - Findings:
+    - One solve per input: the flow names one solve request and one dependence request per edit or report, and the App effects run once per request object (new test in `planFlow.test.ts`). In a production build no input starts a second solve. In `npm run dev`, React's StrictMode sets the solve effect up, cleans it up and sets it up again on the first mount. The old client had already posted the first request, so it replaced the worker and the first plan ran on a second, cold worker.
+    - Worker recreation: the old client replaced the worker on every cancel of a pending request, including requests the worker had not started yet (queued behind another, or cancelled in the task that made them). A new worker evaluates its data module again, which takes 1.6 ms in Node (the data is an object literal, not `JSON.parse`), so the real cost of a new worker is its cold first solve. For case 5 on the built bundle, a fresh process takes 852–877 ms for its first solve, against a warm best of 621–643 ms: about 35% slower. A request the worker is running still needs a new worker, because a synchronous solve cannot be interrupted. That happens when an edit or a report lands while a solve or a dependence check runs.
+    - Posted result size: case 5 is 95 KB of JSON (58 KB serialized) and clones in 0.26 ms in Node. The largest is the ring probe with no prisms: 4.5 MB of JSON, or 2.1 MB serialized. Of that, 2.4 MB is `policySteps`, which the page does not use, and 1.6 MB is `readyRowWarnings`, of which the page shows 11 distinct lines. Its `structuredClone` takes 10.6 ms in Node against a 3,000 ms solve. This is not a cause, so the result is left as it is. `resultView` plus the `PlanPanel` render takes at most 2.4 ms for every case and probe.
+    - Build: the worker chunk is 72 KB, minified on one line, and keeps `??` and `?.` (Vite 8's default target is ES2020+). It holds one copy of the data and no React. The main chunk holds its own single copy, for `followPlan` and the fallback that plans on the page's thread.
+    - Built worker versus source, case 5 in Node: the bundle takes 852–877 ms cold and 621–674 ms warm. The source solve (Vitest) takes 787–807 ms. The bundle is not slower. Nothing on the project side explains a fivefold gap. The rest must be on the browser side (an automation extension or DevTools attached, a background tab, or a dev build), which the manual Chrome measurement in Post-Completion must confirm.
+- [x] Fix every cause found in the project. Examples: keep a loaded worker warm instead of terminating it when nothing is running; shrink the posted result; adjust build settings. Add a regression test for each fix: a client test for worker reuse, a `check-dist` assertion for build settings.
+  - Done in `client.ts`: the worker holds one request at a time. The others wait in the client, and each is posted after the task that made it. Cancelling a request that was not posted (a StrictMode double effect, or a request queued behind another) leaves the loaded worker warm. Only cancelling the running request replaces the worker. A loaded worker that crashes rejects only the request it was running, and the waiting ones go to a fresh worker. `client.test.ts` has five new tests (one request at a time, worker reuse, a cancel in the same task, a cancel of a waiting request, a crash with requests waiting), and four tests updated for the deferred post.
+  - The build settings were already right. `checkBuildSettings` in `scripts/check-dist.ts` now holds them: the worker chunk is present, every chunk is minified, the worker keeps ES2020 syntax, the worker holds the data once and no chunk holds it twice. It is tested in `check-dist.test.ts` and runs in `npm run build`.
+  - Posted result size: no change (see the findings).
+- [x] Record the Node-side findings and figures for the README (Task 12). The Chrome figures come from the manual measurement in Post-Completion.
+  - Recorded in the findings above.
+- [x] Run `npm test` and `npm run build`; both must pass before Task 11.
+  - Done: 935 tests pass, performance test included; `npm run build` passes `check-dist` with the new build-settings check.
 
 ### Task 11: Verify acceptance criteria
 

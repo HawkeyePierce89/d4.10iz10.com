@@ -52,6 +52,9 @@ const noDependence = { checkDependence: false };
 
 const noop = (): void => {};
 
+/** Lets the client post what the current task asked for (it posts after the task). */
+const dispatched = (): Promise<void> => Promise.resolve();
+
 /** A client with the request log silenced (or collected). */
 function makeClient(makePort?: () => WorkerPort | null, log: (entry: RequestLog) => void = noop) {
   return createSolverClient(makePort, { log });
@@ -135,6 +138,9 @@ describe('solver client', () => {
     const controller = new AbortController();
     const stale = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
     const kept = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await dispatched();
+    // The worker holds the stale request; the kept one waits in the client.
+    expect(ports[0]?.posted.map((r) => r.state)).toEqual([CASES.ring.state]);
     controller.abort();
     await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
     expect((await kept).verdict).toBe('safe');
@@ -166,10 +172,95 @@ describe('solver client', () => {
     const controller = new AbortController();
     const stale = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
     const kept = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await dispatched();
     expect(() => controller.abort()).not.toThrow();
     await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
     expect((await kept).verdict).toBe('safe');
     expect(calls).toBe(2);
+  });
+
+  it('posts one request at a time, the next when the worker answers', async () => {
+    const port = fakePort();
+    const client = makeClient(() => port);
+    const a = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    const b = client.solve(CASES.amulet.state, CASES.amulet.target, DEFAULT_ASSUMPTIONS, {}, noDependence);
+    expect(port.posted).toHaveLength(0);
+    await dispatched();
+    expect(port.posted.map((r) => r.state)).toEqual([c.state]);
+    expect((await a).verdict).toBe('safe');
+    expect((await b).verdict).toBe('impossible');
+    expect(port.posted.map((r) => r.state)).toEqual([c.state, CASES.amulet.state]);
+  });
+
+  it('keeps the loaded worker for every request when nothing is cancelled', async () => {
+    let calls = 0;
+    const client = makeClient(() => {
+      calls++;
+      return fakePort();
+    });
+    for (const k of [c, CASES.amulet, CASES.axe, c]) await client.solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, noDependence);
+    expect(calls).toBe(1);
+  });
+
+  it('keeps the worker when a request is cancelled in the task that made it, and never posts it', async () => {
+    // React's StrictMode sets an effect up, cleans it up and sets it up again in one task.
+    const ports: ReturnType<typeof fakePort>[] = [];
+    const entries: RequestLog[] = [];
+    const client = makeClient(
+      () => {
+        const p = fakePort();
+        ports.push(p);
+        return p;
+      },
+      (e) => entries.push(e),
+    );
+    const first = new AbortController();
+    const dropped = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, first.signal);
+    first.abort();
+    const again = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await expect(dropped).rejects.toMatchObject({ name: 'AbortError' });
+    expect((await again).verdict).toBe('safe');
+    expect(ports).toHaveLength(1);
+    expect(ports[0]?.terminated).toBe(false);
+    expect(ports[0]?.posted.map((r) => r.state)).toEqual([c.state]);
+    expect(entries.map((e) => e.outcome)).toEqual(['aborted', 'ok']);
+  });
+
+  it('keeps the busy worker when a request still waiting for it is cancelled', async () => {
+    const ports: ReturnType<typeof fakePort>[] = [];
+    const client = makeClient(() => {
+      const p = fakePort();
+      ports.push(p);
+      return p;
+    });
+    const running = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    const controller = new AbortController();
+    const waiting = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal);
+    await dispatched();
+    controller.abort();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    expect((await running).verdict).toBe('safe');
+    expect(ports).toHaveLength(1);
+    expect(ports[0]?.terminated).toBe(false);
+    expect(ports[0]?.posted.map((r) => r.state)).toEqual([c.state]);
+    // A later request still goes to the same warm worker.
+    await client.solve(CASES.amulet.state, CASES.amulet.target, DEFAULT_ASSUMPTIONS, {}, noDependence);
+    expect(ports).toHaveLength(1);
+  });
+
+  it('after a loaded worker fails, rejects only the request it ran and sends the waiting ones to a fresh worker', async () => {
+    const ports: ReturnType<typeof fakePort>[] = [];
+    const client = makeClient(() => {
+      const p = fakePort(ports.length === 0 ? { fail: 'crash' } : {});
+      ports.push(p);
+      return p;
+    });
+    const ran = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    const waiting = client.solve(CASES.amulet.state, CASES.amulet.target, DEFAULT_ASSUMPTIONS, {}, noDependence);
+    await expect(ran).rejects.toThrow('out of memory');
+    expect((await waiting).verdict).toBe('impossible');
+    expect(ports).toHaveLength(2);
+    expect(ports[1]?.posted.map((r) => r.state)).toEqual([CASES.amulet.state]);
   });
 
   it('rejects a request whose signal is already aborted without posting it', async () => {
@@ -185,6 +276,7 @@ describe('solver client', () => {
     const port = fakePort();
     const client = makeClient(() => port);
     const pending = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
+    await dispatched();
     client.dispose();
     await expect(pending).rejects.toThrow('disposed');
     expect(port.terminated).toBe(true);
@@ -233,6 +325,7 @@ describe('dependence requests', () => {
     const k = CASES.ring;
     const controller = new AbortController();
     const running = client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, { verdict: 'safe', next: null }, {}, controller.signal);
+    await dispatched();
     expect(ports[0]?.posted.map((r) => r.kind)).toEqual(['dependence']);
     controller.abort();
     await expect(running).rejects.toMatchObject({ name: 'AbortError' });

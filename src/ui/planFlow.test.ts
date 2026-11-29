@@ -229,6 +229,23 @@ describe('the plan flow', () => {
     expect(planFlowReducer(solved, { type: 'solved', ticket: solved.ticket, result })).toBe(solved);
   });
 
+  it('names one solve and one dependence check per edit or report, so the page runs each once', () => {
+    // The page's effects run a request again whenever the request object changes.
+    const requestsOf = (start: PlanFlowState) => {
+      const flows = [start];
+      const solved = solvedFlow(start);
+      flows.push(solved);
+      const request = solved.dependenceRequest;
+      if (request !== null) flows.push(planFlowReducer(solved, { type: 'dependenceChecked', ticket: request.ticket, dependsOn: [] }));
+      return {
+        solves: new Set(flows.map((f) => f.solveRequest).filter((r) => r !== null)).size,
+        checks: new Set(flows.map((f) => f.dependenceRequest).filter((r) => r !== null)).size,
+      };
+    };
+    expect(requestsOf(initialFlow(planner))).toEqual({ solves: 1, checks: 1 });
+    expect(requestsOf(followedFlow().flow)).toEqual({ solves: 1, checks: 1 });
+  });
+
   it('starts a new run when a report leaves the inputs unchanged', () => {
     const flow = firstFlow(c);
     const again = planFlowReducer(flow, { type: 'outcomeReported', inputs: planner, followed: flow.shown?.result ?? null });
