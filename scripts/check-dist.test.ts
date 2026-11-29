@@ -3,12 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  checkBuildSettings,
   checkCss,
   checkDistFiles,
   checkFileList,
   checkHtml,
   checkJs,
   dataMarker,
+  MIN_MINIFIED_LINE_LENGTH,
   nonRelativeReason,
   readDist,
 } from './check-dist.ts';
@@ -178,6 +180,40 @@ describe('checkDistFiles', () => {
       'missing from the build',
       'no JavaScript emitted',
     ]);
+  });
+});
+
+describe('checkBuildSettings', () => {
+  const COMMIT = '75e619f0d90a0951945747f45feef59c076a5db0';
+  // A minified chunk: one long line.
+  const pad = (code: string): string => code + ';'.repeat(MIN_MINIFIED_LINE_LENGTH);
+  const worker = { path: 'assets/solve.worker-5d-TQc61.js', content: pad(`const d={commit:\`${COMMIT}\`};const f=(a)=>a?.b??a?.[0];`) };
+  const main = { path: 'assets/index-DSdiHgrE.js', content: pad(`const d={commit:\`${COMMIT}\`};`) };
+  const good = [{ path: 'index.html', content: VITE_HTML }, main, worker];
+
+  it('passes a minified ES2020 worker with one copy of the data', () => {
+    expect(checkBuildSettings(good, COMMIT)).toEqual([]);
+  });
+
+  it('flags an unminified chunk', () => {
+    const readable = { ...main, content: `const d = {\n  commit: \`${COMMIT}\`,\n};\n` };
+    expect(checkBuildSettings([readable, worker], COMMIT).map((v) => [v.file, v.message.split(' (')[0]])).toEqual([[main.path, 'not minified']]);
+  });
+
+  it('flags a down-levelled worker, and does not take a ternary before a number for optional chaining', () => {
+    const old = { ...worker, content: pad(`const d={commit:\`${COMMIT}\`};const f=(a)=>a!=null?a.b:1;`) };
+    expect(checkBuildSettings([main, old], COMMIT).map((v) => v.message)).toEqual(['no ES2020 syntax (?? and ?.): the solver was down-levelled']);
+    // `??` is there, and the only `?.` is a ternary before a number: still no optional chaining.
+    const ternary = { ...worker, content: pad(`const d={commit:\`${COMMIT}\`};const f=(a)=>a??(a?.5:1);`) };
+    expect(checkBuildSettings([main, ternary], COMMIT).map((v) => v.message)).toEqual(['no ES2020 syntax (?? and ?.): the solver was down-levelled']);
+  });
+
+  it('flags a missing worker chunk, a worker without the data and a chunk holding the data twice', () => {
+    expect(checkBuildSettings([main], COMMIT).map((v) => v.message)).toEqual(['expected one solver worker chunk (solve.worker-*.js), found 0']);
+    const bare = { ...worker, content: pad('const f=(a)=>a?.b??1;') };
+    expect(checkBuildSettings([main, bare], COMMIT).map((v) => v.message)).toEqual(['does not hold the game data']);
+    const twice = { ...worker, content: worker.content + COMMIT };
+    expect(checkBuildSettings([main, twice], COMMIT).map((v) => v.message)).toEqual(['holds the game data 2 times']);
   });
 });
 

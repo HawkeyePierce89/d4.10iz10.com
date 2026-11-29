@@ -10,14 +10,14 @@ import { gameIndex } from '../data/gameData.ts';
 import { enumerateActions, type ActionAnalysis, type RulesContext } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
-import { makeRow } from '../rules/state.ts';
 import { item, target } from '../rules/testUtil.ts';
-import { MAX_ROWS, type Assumptions, type ItemState, type PrismInventory, type Row, type Target } from '../rules/types.ts';
+import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
+import { randomStart, type Start } from '../test/randomItems.ts';
 import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, CASES, NO_PRISMS } from './regressionCases.ts';
 import { solve } from './solve.ts';
-import type { RouteStep, SolveResult, StepAction } from './types.ts';
+import type { NextStep, RouteStep, SolveResult, StepAction } from './types.ts';
 
 const ASSUMPTION_VARIANTS: readonly Assumptions[] = [
   DEFAULT_ASSUMPTIONS,
@@ -25,31 +25,6 @@ const ASSUMPTION_VARIANTS: readonly Assumptions[] = [
   { ...DEFAULT_ASSUMPTIONS, chaoticDestination: 'differentCategory' },
   { ...DEFAULT_ASSUMPTIONS, sourceRowProbability: 'worstCase', weights: 'uniform', occultistOffer: 1 },
 ];
-
-interface Start {
-  state: ItemState;
-  target: Target;
-}
-
-/** A random legal item with a random target on the same item type; rows may be GA, enchanted (one at most) or marked protected. */
-function randomStart(rng: Rng): Start {
-  const itemType = rng.pick(gameIndex.itemTypes).id;
-  const legal = gameIndex.legalAffixes(itemType).map((a) => a.name);
-  const affixes = rng.sample(legal, rng.int(0, MAX_ROWS));
-  const enchanted = affixes.length > 0 && rng.chance(0.3) ? rng.int(0, affixes.length - 1) : -1;
-  const rows: Row[] = affixes.map((affix, i) => makeRow(affix, { ga: rng.chance(0.4), enchanted: i === enchanted, manualProtect: rng.chance(0.1) }));
-  const state: ItemState = { itemType, rarity: rows.length >= MAX_ROWS || rng.chance(0.2) ? 'legendary' : 'nonLegendary', rows };
-  // Targets mix affixes already on the item with new ones.
-  const fromItem = rng.sample(affixes, rng.int(0, affixes.length));
-  const others = rng.sample(
-    legal.filter((a) => !affixes.includes(a)),
-    rng.int(fromItem.length === 0 ? 1 : 0, MAX_ROWS - fromItem.length),
-  );
-  const target: Target = {
-    affixes: [...fromItem, ...others].slice(0, MAX_ROWS).map((affix) => ({ affix, ga: rows.some((r) => r.affix === affix && r.ga) && rng.chance(0.5) })),
-  };
-  return { state, target };
-}
 
 /** Pick an outcome by its probability. */
 function pickOutcome(rng: Rng, a: ActionAnalysis): ItemState {
@@ -136,6 +111,29 @@ describe('property: a safe action never changes a protected row', () => {
   });
 });
 
+/**
+ * The next step's outcomes are those of one operation: they sum to 1, and a
+ * non-keep Occultist enchant offers what it is after with `1 / expected
+ * enchants` and otherwise leaves the row as it is, now holding the slot.
+ */
+function expectReportableOutcomes(state: ItemState, next: NextStep): void {
+  const outcomes = next.analysis.outcomes;
+  expect(outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1, 9);
+  const missed = outcomes.filter((o) => o.offered === false);
+  const { action } = next;
+  if (action.kind !== 'occultist' || state.rows[action.row]?.affix === action.affix) {
+    expect(missed).toEqual([]);
+    return;
+  }
+  const p = 1 / next.analysis.expectedOperations;
+  expect(outcomes.filter((o) => o.offered !== false).reduce((n, o) => n + o.probability, 0)).toBeCloseTo(p, 9);
+  expect(missed.length).toBe(p < 1 - 1e-12 ? 1 : 0);
+  for (const o of missed) {
+    expect(o.sourceRow).toBe(action.row);
+    expect(o.state.rows).toEqual(state.rows.map((row, i) => (i === action.row ? { ...row, enchanted: true } : row)));
+  }
+}
+
 describe('property: recommendations never pick a row inside the Cube', () => {
   it('holds for the solver’s results on states along random walks', () => {
     const ctx: RulesContext = { index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS };
@@ -143,6 +141,7 @@ describe('property: recommendations never pick a row inside the Cube', () => {
     const inventories: PrismInventory[] = [{}, NO_PRISMS];
     const verdicts = new Set<string>();
     let solved = 0;
+    let notOffered = 0;
     for (const start of starts.slice(0, 24)) {
       const walk = randomWalk(rng, ctx, start, 4);
       const state = rng.pick(walk);
@@ -157,6 +156,10 @@ describe('property: recommendations never pick a row inside the Cube', () => {
       solved++;
       verdicts.add(r.verdict);
       expectNoCubeRowPick(r);
+      if (r.next !== null) {
+        expectReportableOutcomes(state, r.next);
+        if (r.next.analysis.outcomes.some((o) => o.offered === false)) notOffered++;
+      }
       // A safe verdict's route never risks a protected row, anywhere.
       if (r.verdict === 'safe' || r.verdict === 'safeNeedsPrisms') {
         expect(r.next?.analysis.safe).toBe(true);
@@ -169,6 +172,7 @@ describe('property: recommendations never pick a row inside the Cube', () => {
     }
     expect(solved).toBeGreaterThan(12);
     expect(verdicts.size).toBeGreaterThan(2);
+    expect(notOffered).toBeGreaterThan(0);
   }, 120_000);
 
   it('holds for risky routes and safe-if-you-farm alternatives', () => {

@@ -1,21 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
-import { analyzeAction, enumerateActions, groupedOfferChance, offerChance, type Action, type ActionAnalysis } from '../rules/actions.ts';
+import { analyzeAction, enumerateActions, groupedOfferChance, groupedOfferChances, offerChance, type Action, type ActionAnalysis } from '../rules/actions.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS } from '../rules/assumptions.ts';
 import { isGoalMet } from '../rules/target.ts';
 import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
-import type { Assumptions, ItemState, Row, Target } from '../rules/types.ts';
+import { MAX_ROWS, type Assumptions, type ItemState, type Row, type Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
 import {
+  abstractActionByKey,
   actionKey,
   buildContext,
+  decodeStateCode,
   enumerateAbstractActions,
   isAbstractGoal,
+  stateCode,
+  stateCodeBits,
   stateKey,
   toAbstract,
   toConcreteAction,
   type AbstractAction,
   type AbstractContext,
+  type AbstractState,
   type RowRef,
 } from './abstract.ts';
 
@@ -298,5 +303,97 @@ describe('grouped Occultist offer chance', () => {
     expect(groupedOfferChance([2, 2], [1, 1], 0, 2)).toBeCloseTo(5 / 6, 12);
     expect(groupedOfferChance([2, 1], [1, 1], 0, 3)).toBe(1);
     expect(groupedOfferChance([0, 3], [1, 1], 0, 2)).toBe(0);
+  });
+
+  it('gives the same chance for every group when the offer is shared', () => {
+    const rng = makeRng(31);
+    for (let n = 0; n < 50; n++) {
+      const counts = Array.from({ length: rng.int(1, 7) }, () => rng.int(0, 3));
+      const weights = counts.map(() => rng.int(1, 200));
+      const k = rng.int(0, 4);
+      const shared = groupedOfferChances(counts, weights, k);
+      counts.forEach((_, at) => expect(shared(at)).toBe(groupedOfferChance(counts, weights, at, k)));
+    }
+  });
+});
+
+describe('numeric state codes', () => {
+  function randomState(rng: Rng, tokens: number, protectedRows: number): AbstractState {
+    const enchanted = rng.chance(0.3) ? rng.int(0, tokens - 1) : null;
+    const slot = enchanted === null && protectedRows > 0 && rng.chance(0.3) ? rng.int(0, protectedRows - 1) : null;
+    const room = MAX_ROWS - protectedRows - (enchanted === null ? 0 : 1);
+    const live = Array.from({ length: rng.int(0, Math.max(0, room)) }, () => rng.int(0, tokens - 1)).sort((a, b) => a - b);
+    return { legendary: rng.chance(0.5), protectedSlot: slot, enchanted, live };
+  }
+
+  it('round-trip and never collide on random states', () => {
+    const rng = makeRng(2026);
+    for (const tokens of [1, 2, 3, 16, 40, 255, 511]) {
+      const actx = { tokens: Array.from({ length: tokens }) } as unknown as AbstractContext;
+      const bits = stateCodeBits(actx);
+      const byCode = new Map<number, string>();
+      for (let n = 0; n < 3000; n++) {
+        const s = randomState(rng, tokens, rng.int(0, 3));
+        const code = stateCode(s, bits);
+        expect(Number.isSafeInteger(code)).toBe(true);
+        expect(decodeStateCode(code, bits)).toEqual(s);
+        const key = stateKey(s);
+        const seen = byCode.get(code);
+        if (seen !== undefined) expect(seen).toBe(key);
+        else byCode.set(code, key);
+      }
+      // Distinct states got distinct codes: as many codes as state keys.
+      expect(new Set(byCode.values()).size).toBe(byCode.size);
+    }
+  });
+
+  it('round-trip on the states of a real exploration', () => {
+    const state = item('Ring', ['Critical Strike Chance', 'Strength+ga']);
+    const actx = context(state, target('Strength+ga', 'Critical Strike Chance', 'Maximum Life'));
+    const bits = stateCodeBits(actx);
+    const start = must(toAbstract(actx, state));
+    const codes = new Set<number>();
+    for (const a of enumerateAbstractActions(actx, start)) {
+      for (const o of a.outcomes) {
+        if (o.next === null) continue;
+        expect(decodeStateCode(stateCode(o.next, bits), bits)).toEqual(o.next);
+        codes.add(stateCode(o.next, bits));
+      }
+    }
+    expect(codes.size).toBeGreaterThan(1);
+  });
+
+  it('refuse a context with too many tokens for a safe integer', () => {
+    expect(() => stateCodeBits({ tokens: Array.from({ length: 512 }) } as unknown as AbstractContext)).toThrow(/do not fit/);
+  });
+});
+
+describe('one abstract action by its key', () => {
+  it.each([
+    ['magic boots', item('Boots', ['Movement Speed+ga', 'Life Regeneration']), target('Movement Speed', 'Strength', 'Fury Regeneration', 'to War Cry')],
+    ['enchanted axe', item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga+ench', 'Strength']), target('Weapon Damage+ga', 'Maximum Life+ga', 'Critical Strike Damage Multiplier')],
+    ['legendary pants', item('Legs', ['Strength', 'Maximum Life', 'Life on Kill', 'Healing Received']), target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements')],
+    ['empty amulet', item('Amulet', []), target('Critical Strike Chance', 'Vulnerable Damage Multiplier')],
+  ] as const)('equals every enumerated action of the state: %s', (_name, state, t) => {
+    const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);
+    const s = toAbstract(actx, state);
+    if (s === null) throw new Error('no state');
+    const all = enumerateAbstractActions(actx, s);
+    expect(all.length).toBeGreaterThan(0);
+    for (const a of all) expect(abstractActionByKey(actx, s, actionKey(a.action))).toEqual(a);
+  });
+
+  it('is null for a key the state has no legal action for', () => {
+    const state = item('Axe2H', ['Weapon Damage+ga', 'Maximum Life+ga+ench', 'Strength']);
+    const actx = buildContext(ctxWith(), state, target('Weapon Damage+ga', 'Maximum Life+ga'), ALL_PRISMS);
+    const s = toAbstract(actx, state);
+    if (s === null) throw new Error('no state');
+    const strength = actx.tokenOf.get('Strength') ?? -1;
+    expect(abstractActionByKey(actx, s, 'c:no such recipe')).toBeNull();
+    // The Occultist slot is taken: no other row can be enchanted.
+    expect(abstractActionByKey(actx, s, `o:l${strength}:keep`)).toBeNull();
+    expect(abstractActionByKey(actx, s, 'o:l999:keep')).toBeNull();
+    expect(abstractActionByKey(actx, s, 'o:p1:x')).toBeNull();
+    expect(abstractActionByKey(actx, s, 'x:p1:keep')).toBeNull();
   });
 });

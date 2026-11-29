@@ -110,10 +110,14 @@ export function badge(kind: BadgeKind): BadgeView {
   return { kind, ...BADGE_TEXT[kind] };
 }
 
-/** The verdict badge, then a "depends on an unverified rule" badge when the result depends on one. */
-export function verdictBadges(result: SolveResult): BadgeView[] {
+/**
+ * The verdict badge, then a "depends on an unverified rule" badge when the
+ * result depends on one. While the dependence check is pending there is no
+ * dependence badge: an empty or stale list says nothing yet.
+ */
+export function verdictBadges(result: SolveResult, dependencePending = false): BadgeView[] {
   const badges = [badge(result.verdict)];
-  if (result.dependsOn.length > 0) badges.push(badge('dependsOn'));
+  if (!dependencePending && result.dependsOn.length > 0) badges.push(badge('dependsOn'));
   return badges;
 }
 
@@ -150,6 +154,7 @@ function outcomeText(item: ItemState, target: Target, analysis: ActionAnalysis, 
   const { action } = analysis;
   const row = outcome.sourceRow === null ? '' : itemRowText(item, target, outcome.sourceRow);
   if (action.kind === 'occultist') {
+    if (outcome.offered === false) return STRINGS.outcome.notOffered(row);
     const keep = item.rows[action.row]?.affix === action.affix;
     return keep ? STRINGS.outcome.kept(row) : STRINGS.outcome.enchanted(row, outcome.affix ?? action.affix);
   }
@@ -159,15 +164,21 @@ function outcomeText(item: ItemState, target: Target, analysis: ActionAnalysis, 
   return before === outcome.affix ? STRINGS.outcome.rerolledSame(row) : STRINGS.outcome.rerolled(row, outcome.affix);
 }
 
-/** Outcomes grouped by the row they change, in row order, most likely first within a group. */
+/**
+ * Outcomes grouped by the row they change, in row order, most likely first
+ * within a group. The chance of a non-keep Occultist outcome is for one
+ * enchant, and says so.
+ */
 export function outcomeViews(item: ItemState, target: Target, analysis: ActionAnalysis): OutcomeView[] {
+  const { action } = analysis;
+  const perEnchant = action.kind === 'occultist' && item.rows[action.row]?.affix !== action.affix;
   const views = analysis.outcomes.map(
     (o, i): OutcomeView & { row: number } => ({
       key: String(i),
       row: o.sourceRow ?? -1,
       group: o.sourceRow === null ? '' : itemRowText(item, target, o.sourceRow),
       text: outcomeText(item, target, analysis, o),
-      chance: formatChance(o.probability),
+      chance: perEnchant ? `${formatChance(o.probability)}, ${STRINGS.outcome.perEnchant}` : formatChance(o.probability),
       probability: o.probability,
       item: o.state,
     }),
@@ -212,9 +223,13 @@ export function actionView(index: GameIndex, item: ItemState, target: Target, ne
   };
 }
 
-/** The action that reports an outcome: the item becomes the outcome's item, and the page plans again. */
-export function applyOutcome(outcome: OutcomeView): PlannerAction {
-  return { type: 'replaceItem', item: outcome.item };
+/**
+ * The action that reports an outcome of the next step: the item becomes the
+ * outcome's item, a Cube step uses one of its prism, and the page plans
+ * again.
+ */
+export function applyOutcome(outcome: OutcomeView, next: NextStep): PlannerAction {
+  return { type: 'reportOutcome', item: outcome.item, prism: next.action.kind === 'cube' ? next.action.prism : null };
 }
 
 // --- Materials, steps and routes -------------------------------------------
@@ -299,6 +314,18 @@ export interface ShortfallView {
   text: string;
 }
 
+/** How many prisms the cost warning names at most: the cheapest routes. */
+export const COST_WARNING_PRISMS = 3;
+
+/** A safe route that is impractically expensive: the warning text and the prisms that make it cheaper. */
+export interface CostWarningView {
+  text: string;
+  /** "With one of these prisms the route gets cheaper", or "no single prism helps". */
+  cheaperHeading: string;
+  /** The best prisms, at most `COST_WARNING_PRISMS`, each with its estimate. */
+  cheaper: readonly string[];
+}
+
 export interface ResultView {
   verdict: VerdictKind;
   badges: readonly BadgeView[];
@@ -310,11 +337,19 @@ export interface ResultView {
   farm: readonly string[];
   /** Other smallest prism sets that also work, as lines. */
   farmAlternatives: readonly string[];
-  /** Labels of the unverified rules the verdict or next step depend on. */
+  /** Labels of the unverified rules the verdict or next step depend on; empty while the check is pending. */
   dependsOn: readonly string[];
+  /** "Checking dependence on unverified rules…" while that check runs; null once it answered. */
+  dependencePending: string | null;
+  /** A followed step whose confirming solve is still running: the status line; null otherwise. */
+  confirming: string | null;
+  /** The confirming solve changed the followed step or verdict: the notice; null otherwise. */
+  changed: string | null;
   /** Labels of the assumptions the estimates rest on; empty when there are no numbers. */
   estimateAssumptions: readonly string[];
   shortfalls: readonly ShortfallView[];
+  /** Safe and safe if you farm: the route is impractically expensive; the badge stays safe. */
+  costWarning: CostWarningView | null;
   next: ActionView | null;
   materials: readonly MaterialLine[] | null;
   /** Later steps of the route that can hit a ready row. */
@@ -325,8 +360,31 @@ export interface ResultView {
   routes: readonly RouteView[];
 }
 
-export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult): ResultView {
+/** Where the shown result stands in the page's planning flow (`planFlow.ts`). */
+export interface ResultFlow {
+  confirming?: boolean;
+  changed?: boolean;
+  dependencePending?: boolean;
+}
+
+function costWarningView(index: GameIndex, result: SolveResult): CostWarningView | null {
+  const w = result.costWarning;
+  if (w === null || (result.verdict !== 'safe' && result.verdict !== 'safeNeedsPrisms')) return null;
+  const text = STRINGS.verdict.costWarning(formatEstimate(w.operations));
+  // Not evaluated (the graph with every prism exceeds the state cap): say so
+  // rather than claim that no prism helps.
+  if (w.cheaperWith === null) return { text, cheaperHeading: STRINGS.verdict.costWarningCheaperUnknown, cheaper: [] };
+  const cheaper = w.cheaperWith.slice(0, COST_WARNING_PRISMS).map((c) => STRINGS.verdict.costWarningCheaperLine(prismName(index, c.prism), formatEstimate(c.operations)));
+  return {
+    text,
+    cheaperHeading: cheaper.length > 0 ? STRINGS.verdict.costWarningCheaper : STRINGS.verdict.costWarningNoCheaper,
+    cheaper,
+  };
+}
+
+export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult, flow: ResultFlow = {}): ResultView {
   const { item, target } = state;
+  const pending = flow.dependencePending === true;
   const later = new Set<string>();
   for (const w of result.readyRowWarnings) {
     if (w.next) continue;
@@ -335,19 +393,23 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
   }
   return {
     verdict: result.verdict,
-    badges: verdictBadges(result),
+    badges: verdictBadges(result, pending),
     summary: STRINGS.verdict[result.verdict],
     successChance: result.verdict === 'risky' ? `${STRINGS.verdict.successChance}: ${formatChance(result.successChance)}` : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),
     farmAlternatives: result.farmOptions.slice(1).map((set) => set.map((p) => prismName(index, p)).join(' + ')),
-    dependsOn: result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label),
+    dependsOn: pending ? [] : result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label),
+    dependencePending: pending ? STRINGS.verdict.dependencePending : null,
+    confirming: flow.confirming === true ? STRINGS.verdict.confirming : null,
+    changed: flow.changed === true ? STRINGS.verdict.changed : null,
     estimateAssumptions: result.estimates ? result.estimateAssumptions.map((id) => ASSUMPTION_TEXT[id].label) : [],
     shortfalls: result.prismShortfalls.map((s) => {
       const prism = prismName(index, s.prism);
       const expected = formatEstimate(s.expected);
       return { prism, expected, count: s.count, text: STRINGS.verdict.shortfall(prism, expected, s.count) };
     }),
+    costWarning: costWarningView(index, result),
     next: result.next === null ? null : actionView(index, item, target, result.next),
     materials: result.materials === null ? null : materialLines(index, result.materials),
     laterReadyWarnings: [...later],
@@ -357,23 +419,7 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
   };
 }
 
-// --- Plan status ------------------------------------------------------------
-
-/** Where the page's planning stands. A result belongs to the inputs it was solved for. */
-export type PlanStatus =
-  | { kind: 'noTarget' }
-  | { kind: 'solving' }
-  | { kind: 'error'; message: string }
-  | { kind: 'ready'; result: SolveResult };
-
-/**
- * The status the page shows: the plan only when it was solved for exactly
- * the current inputs, so a result for older inputs is never shown.
- */
-export function planStatus<I>(hasTarget: boolean, plan: { inputs: I; status: PlanStatus } | null, inputs: I): PlanStatus {
-  if (!hasTarget) return { kind: 'noTarget' };
-  return plan !== null && plan.inputs === inputs ? plan.status : { kind: 'solving' };
-}
+// --- Errors ---------------------------------------------------------------
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ExplorationCapError) return STRINGS.verdict.capError(error.cap);

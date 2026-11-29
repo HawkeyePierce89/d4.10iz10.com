@@ -8,6 +8,11 @@ export function NextAction({ view }: { view: ResultView }) {
   return (
     <section className="next-action" aria-labelledby="next-heading">
       <h2 id="next-heading">{STRINGS.next.heading}</h2>
+      {view.confirming !== null && (
+        <p className="plan-confirming" role="status" aria-busy="true">
+          {view.confirming}
+        </p>
+      )}
       <p className="action-title">
         <strong>{next.title}</strong> — {next.detail}
       </p>

@@ -11,6 +11,11 @@
 //   be loaded at runtime instead of bundled, or the generated game data is not
 //   found inlined in the JavaScript.
 //
+// It also checks the build settings the solver's speed depends on
+// (`checkBuildSettings`): the solver worker chunk is emitted, every chunk is
+// minified, the worker keeps ES2020 syntax (`??`, `?.`) instead of a
+// down-levelled copy, and no chunk holds the game data twice.
+//
 // The scanners are pure string functions so they can be unit-tested.
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -152,6 +157,50 @@ export function checkDistFiles(files: readonly DistFile[], bundledMarker?: strin
   return violations;
 }
 
+/** A minified chunk averages at least this many characters per line; readable output averages under 100. */
+export const MIN_MINIFIED_LINE_LENGTH = 500;
+
+/** The solver's Web Worker chunk, as Vite names it after `src/solver/solve.worker.ts`. */
+const WORKER_CHUNK = /(?:^|\/)solve\.worker-[\w-]+\.m?js$/;
+
+/** Optional chaining (`a?.b`, `a?.()`, `a?.[i]`), not a ternary before a number (`a?.5:1`). */
+const OPTIONAL_CHAINING = /\?\.[A-Za-z_$([]/;
+
+function occurrences(text: string, part: string): number {
+  let count = 0;
+  for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length)) count++;
+  return count;
+}
+
+/**
+ * Checks the build settings the solver's speed depends on. `bundledMarker`
+ * is a string from the generated data file that appears once per copy of the
+ * data: the worker chunk must hold exactly one copy, and no chunk more.
+ */
+export function checkBuildSettings(files: readonly DistFile[], bundledMarker: string): Violation[] {
+  const violations: Violation[] = [];
+  const scripts = files.filter((f) => /\.m?js$/i.test(f.path));
+  for (const f of scripts) {
+    const lines = f.content.split('\n').length;
+    if (f.content.length / lines < MIN_MINIFIED_LINE_LENGTH) {
+      violations.push({ file: f.path, message: `not minified (${lines} lines, ${Math.round(f.content.length / lines)} characters per line)` });
+    }
+    const copies = occurrences(f.content, bundledMarker);
+    if (copies > 1) violations.push({ file: f.path, message: `holds the game data ${copies} times` });
+  }
+  const workers = scripts.filter((f) => WORKER_CHUNK.test(f.path));
+  if (workers.length !== 1) {
+    violations.push({ file: '.', message: `expected one solver worker chunk (solve.worker-*.js), found ${workers.length}` });
+  }
+  for (const w of workers) {
+    if (!w.content.includes('??') || !OPTIONAL_CHAINING.test(w.content)) {
+      violations.push({ file: w.path, message: 'no ES2020 syntax (?? and ?.): the solver was down-levelled' });
+    }
+    if (occurrences(w.content, bundledMarker) === 0) violations.push({ file: w.path, message: 'does not hold the game data' });
+  }
+  return violations;
+}
+
 /** Text files whose content is scanned; anything else is listed only. */
 const TEXT_EXTENSIONS = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.svg', ...DATA_EXTENSIONS]);
 
@@ -180,13 +229,13 @@ function main(): void {
   const dir = process.argv[2] ?? 'dist';
   const marker = dataMarker('src/data/generated/barbarian.json');
   const files = readDist(dir);
-  const violations = checkDistFiles(files, marker);
+  const violations = [...checkDistFiles(files, marker), ...checkBuildSettings(files, marker)];
   if (violations.length > 0) {
     console.error(`check-dist: ${violations.length} problem(s) in ${dir}/:`);
     for (const v of violations) console.error(`  ${v.file}: ${v.message}`);
     process.exit(1);
   }
-  console.log(`check-dist: ${dir}/ is offline-safe (${files.length} files, data bundled, relative asset paths).`);
+  console.log(`check-dist: ${dir}/ is offline-safe (${files.length} files, data bundled, relative asset paths; worker minified, ES2020, one copy of the data).`);
 }
 
 const entry = process.argv[1];

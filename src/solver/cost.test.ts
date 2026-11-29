@@ -3,11 +3,15 @@ import { gameIndex } from '../data/gameData.ts';
 import { ctxWith, item, target } from '../rules/testUtil.ts';
 import type { ItemState, Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
-import { evaluatePolicy, lexicographicSsp, planSafe } from './cost.ts';
+import { evaluatePolicy, lexicographicSsp, planSafe, policyValues, policyValuesOf, safeOperationsFrom } from './cost.ts';
 import { explore } from './explore.ts';
-import { FAIL } from './mdp.ts';
-import { act, mdp } from './testMdp.ts';
-import { policyReachable, policyReachesGoalSurely } from './winning.ts';
+import { FAIL, type MdpAction } from './mdp.ts';
+import { makeRng } from '../test/prng.ts';
+import { isPrismAvailable } from '../rules/types.ts';
+import { CASES } from './regressionCases.ts';
+import { act, mdp, randomMdp } from './testMdp.ts';
+import { referenceEvaluatePolicy, referenceLexicographicSsp } from './testReference.ts';
+import { almostSureWinning, policyReachable, policyReachesGoalSurely } from './winning.ts';
 
 const ALL_PRISMS = gameIndex.prisms.map((p) => p.id);
 
@@ -154,6 +158,39 @@ describe('safe plan', () => {
   });
 });
 
+describe('safe operations from a start', () => {
+  it('gives the safe plan’s expected operations there, or null outside its winning set, on random MDPs', () => {
+    const rng = makeRng(11);
+    let compared = 0;
+    for (let i = 0; i < 300; i++) {
+      const m = randomMdp(rng, rng.int(2, 14));
+      const plan = planSafe(m);
+      for (let s = 0; s < m.goal.length; s++) {
+        const ops = safeOperationsFrom(m, s);
+        if (plan.win.win[s] !== true) {
+          expect(ops).toBeNull();
+          continue;
+        }
+        const expected = plan.ssp.operations[s] ?? Infinity;
+        expect(ops).not.toBeNull();
+        expect(Math.abs((ops ?? 0) - expected)).toBeLessThanOrEqual(1e-9 * Math.max(1, expected));
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(100);
+  });
+
+  it('gives the safe plan’s expected operations at the start of a real graph', () => {
+    const c = CASES.junkBoots;
+    const actx = buildContext(ctxWith(), c.state, c.target, ALL_PRISMS);
+    const start = toAbstract(actx, c.state);
+    if (start === null) throw new Error('no start');
+    const g = explore(actx, start, undefined, (a) => a.safe);
+    const expected = planSafe(g).ssp.operations[g.start] ?? Infinity;
+    expect(safeOperationsFrom(g, g.start)).toBeCloseTo(expected, 6);
+  });
+});
+
 describe('computed policy on real items', () => {
   const cases: [string, ItemState, Target][] = [
     ['Axe with a GA Strength', item('Axe', ['Strength+ga', 'Life On Hit']), target('Strength+ga', 'Weapon Damage', 'Maximum Life')],
@@ -187,6 +224,60 @@ describe('computed policy on real items', () => {
         .reduce((n, [, v]) => n + v, 0);
       expect(prismSum).toBeCloseTo(use.prisms, 6);
       expect((use.materials.cube ?? 0) + (use.materials.occultist ?? 0)).toBeCloseTo(use.operations, 6);
+    });
+  }
+});
+
+describe('value iteration against the v1 sweeps', () => {
+  // The lazy sweeps skip only work that cannot change a value, so values,
+  // policies and expected use equal v1's bit for bit, not just closely.
+  it('gives the same search and evaluation on random MDPs, bit for bit', () => {
+    const rng = makeRng(9001);
+    let solved = 0;
+    for (let n = 0; n < 300; n++) {
+      const m = randomMdp(rng, rng.int(2, 40));
+      const allowed = almostSureWinning(m, (_, a) => a.safe).actions;
+      const ssp = lexicographicSsp(m, allowed);
+      expect(ssp).toEqual(referenceLexicographicSsp(m, allowed));
+      for (let start = 0; start < m.goal.length; start++) {
+        if ((ssp.policy[start] ?? -1) < 0) continue;
+        expect(evaluatePolicy(m, ssp.policy, start)).toEqual(referenceEvaluatePolicy(m, ssp.policy, start));
+        solved++;
+      }
+    }
+    expect(solved).toBeGreaterThan(500);
+  });
+
+  it('evaluates several costs in one pass as it evaluates each alone', () => {
+    const rng = makeRng(77);
+    for (let n = 0; n < 100; n++) {
+      const m = randomMdp(rng, rng.int(2, 30));
+      const { policy } = lexicographicSsp(m, almostSureWinning(m, (_, a) => a.safe).actions);
+      const costs = [
+        { name: 'operations', cost: (a: MdpAction) => a.operations },
+        { name: 'prisms', cost: (a: MdpAction) => a.prisms },
+        { name: 'cube', cost: (a: MdpAction) => a.materials.cube ?? 0 },
+      ];
+      const together = policyValuesOf(m, policy, costs);
+      costs.forEach((c, i) => expect(together[i]).toEqual(policyValues(m, policy, c.cost, c.name)));
+    }
+  });
+
+  it('refuses a negative cost', () => {
+    const m = mdp([false, true], [[act([[1, 1]])], []]);
+    expect(() => policyValues(m, [0, -1], () => -1)).toThrow(/negative/);
+  });
+
+  for (const c of [CASES.pants, CASES.junkBoots]) {
+    it(`gives the v1 safe search on the ${c.name}, bit for bit`, () => {
+      const available = ALL_PRISMS.filter((p) => isPrismAvailable(c.inventory, p));
+      const actx = buildContext(ctxWith(), c.state, c.target, available);
+      const start = toAbstract(actx, c.state);
+      if (start === null) throw new Error('no start');
+      const g = explore(actx, start);
+      const plan = planSafe(g);
+      expect(plan.ssp).toEqual(referenceLexicographicSsp(g, plan.allowed));
+      expect(evaluatePolicy(g, plan.ssp.policy, g.start)).toEqual(referenceEvaluatePolicy(g, plan.ssp.policy, g.start));
     });
   }
 });

@@ -17,7 +17,7 @@
 // The action model below mirrors src/rules/actions.ts on abstract states.
 
 import type { RecipeData } from '../data/schema.ts';
-import { groupedOfferChance, occultistCandidates, recipeAccepts, type Action, type RulesContext } from '../rules/actions.ts';
+import { groupedOfferChances, occultistCandidates, recipeAccepts, type Action, type RulesContext } from '../rules/actions.ts';
 import { classifyRows } from '../rules/classify.ts';
 import { MAX_ROWS, type ItemState, type Row, type Target } from '../rules/types.ts';
 
@@ -218,6 +218,59 @@ export function stateKey(s: AbstractState): string {
   return `${s.legendary ? 'L' : 'n'}${s.protectedSlot ?? ''}|${s.enchanted ?? ''}|${s.live.join('.')}`;
 }
 
+/**
+ * Bits per token field of a state code: enough for every token id plus one,
+ * since a field holds token + 1 and 0 marks an empty field.
+ */
+export function stateCodeBits(actx: AbstractContext): number {
+  const bits = Math.max(1, Math.ceil(Math.log2(actx.tokens.length + 1)));
+  if (SLOT_BITS + 1 + (MAX_ROWS + 1) * bits > 53) throw new Error(`${actx.tokens.length} tokens do not fit a state code`);
+  return bits;
+}
+
+/** Bits of the protected-slot field: the slot index + 1, or 0 for none. */
+const SLOT_BITS = Math.ceil(Math.log2(MAX_ROWS + 1));
+const SLOT_SPAN = 2 ** SLOT_BITS;
+/** 2 ** bits for every token width a state code allows. */
+const RADIX: readonly number[] = Array.from({ length: 53 }, (_, b) => 2 ** b);
+
+/**
+ * The state as one safe integer, a key equal for equal states only: from the
+ * top, the Legendary bit, the protected slot + 1, the enchanted token + 1 and
+ * up to MAX_ROWS live tokens + 1, sorted, empty fields last. `bits` comes from
+ * `stateCodeBits` of the state's context.
+ */
+export function stateCode(s: AbstractState, bits: number): number {
+  const radix = RADIX[bits] as number;
+  let code = (s.legendary ? SLOT_SPAN : 0) + (s.protectedSlot === null ? 0 : s.protectedSlot + 1);
+  code = code * radix + (s.enchanted === null ? 0 : s.enchanted + 1);
+  const live = s.live;
+  for (let i = 0; i < MAX_ROWS; i++) code = code * radix + (i < live.length ? (live[i] as number) + 1 : 0);
+  return code;
+}
+
+/** The state a `stateCode` stands for. */
+export function decodeStateCode(code: number, bits: number): AbstractState {
+  const radix = 2 ** bits;
+  const fields: number[] = [];
+  let rest = code;
+  for (let i = 0; i < MAX_ROWS + 1; i++) {
+    fields.push(rest % radix);
+    rest = Math.floor(rest / radix);
+  }
+  fields.reverse();
+  const slot = rest % SLOT_SPAN;
+  const live: number[] = [];
+  for (const f of fields.slice(1)) if (f > 0) live.push(f - 1);
+  const enchanted = fields[0] ?? 0;
+  return {
+    legendary: Math.floor(rest / SLOT_SPAN) === 1,
+    protectedSlot: slot === 0 ? null : slot - 1,
+    enchanted: enchanted === 0 ? null : enchanted - 1,
+    live,
+  };
+}
+
 /** The rows of a state: protected rows first, then the enchanted live row, then the other live rows. */
 export function abstractRows(actx: AbstractContext, s: AbstractState): AbstractRow[] {
   const rows: AbstractRow[] = actx.protectedRows.map((p, index) => ({
@@ -276,18 +329,21 @@ export function toAbstract(actx: AbstractContext, state: ItemState): AbstractSta
   return { legendary: state.rarity === 'legendary', protectedSlot, enchanted, live };
 }
 
+// Both build packed arrays (push only), so every live list has the same
+// element kind and the loops over them stay monomorphic.
 function insertSorted(list: readonly number[], t: number): number[] {
-  const out = [...list];
-  let i = out.length;
-  while (i > 0 && (out[i - 1] ?? 0) > t) i--;
-  out.splice(i, 0, t);
+  const out: number[] = [];
+  let i = 0;
+  for (; i < list.length && (list[i] as number) <= t; i++) out.push(list[i] as number);
+  out.push(t);
+  for (; i < list.length; i++) out.push(list[i] as number);
   return out;
 }
 
 function removeOne(list: readonly number[], t: number): number[] {
-  const out = [...list];
-  const i = out.indexOf(t);
-  if (i >= 0) out.splice(i, 1);
+  const at = list.indexOf(t);
+  const out: number[] = [];
+  for (let i = 0; i < list.length; i++) if (i !== at) out.push(list[i] as number);
   return out;
 }
 
@@ -335,11 +391,11 @@ export function abstractPool(actx: AbstractContext, rows: readonly AbstractRow[]
 
 // --- Occultist offer --------------------------------------------------------
 
-/** Tokens an Occultist enchant of a row can offer, besides keeping the current affix. */
-export function abstractOccultistCandidates(actx: AbstractContext, rows: readonly AbstractRow[], row: number): AbstractPoolEntry[] {
+/** Tokens an Occultist enchant of a row can offer from its `pool`, besides keeping the current affix. */
+function occultistCandidatesFrom(actx: AbstractContext, rows: readonly AbstractRow[], row: number, pool: readonly AbstractPoolEntry[]): AbstractPoolEntry[] {
   const current = rows[row]?.token;
   const out: AbstractPoolEntry[] = [];
-  for (const e of abstractPool(actx, rows, null, row)) {
+  for (const e of pool) {
     if (e.token !== current) {
       out.push(e);
       continue;
@@ -352,10 +408,40 @@ export function abstractOccultistCandidates(actx: AbstractContext, rows: readonl
   return out;
 }
 
+/**
+ * What the actions of one state share: its rows and the roll pools, built
+ * once per (prism, replaced row). The pools are read-only.
+ */
+interface StateScratch {
+  actx: AbstractContext;
+  rows: readonly AbstractRow[];
+  pools: Map<string | null, (readonly AbstractPoolEntry[] | undefined)[]>;
+}
+
+function poolOf(sc: StateScratch, prism: string | null, replaced: number | null): readonly AbstractPoolEntry[] {
+  let byRow = sc.pools.get(prism);
+  if (byRow === undefined) {
+    byRow = [];
+    sc.pools.set(prism, byRow);
+  }
+  const at = replaced === null ? 0 : replaced + 1;
+  let pool = byRow[at];
+  if (pool === undefined) {
+    pool = abstractPool(sc.actx, sc.rows, prism, replaced);
+    byRow[at] = pool;
+  }
+  return pool;
+}
+
 // --- Actions ----------------------------------------------------------------
 
 export function rowRefKey(ref: RowRef): string {
   return ref.kind === 'protected' ? `p${ref.index}` : `${ref.enchanted ? 'e' : 'l'}${ref.token}`;
+}
+
+/** `rowRefKey` as a small integer: protected rows first, then two codes per token. */
+function rowRefCode(ref: RowRef): number {
+  return ref.kind === 'protected' ? ref.index : MAX_ROWS + 2 * ref.token + (ref.enchanted ? 1 : 0);
 }
 
 export function actionKey(a: AbstractAction): string {
@@ -364,18 +450,24 @@ export function actionKey(a: AbstractAction): string {
 
 function hitList(rows: readonly AbstractRow[], chances: ReadonlyMap<number, number>, pick: (r: AbstractRow) => boolean): AbstractRowHit[] {
   const hits: AbstractRowHit[] = [];
+  const codes: number[] = [];
   for (const [i, chance] of chances) {
     const r = rows[i];
     if (r === undefined || !pick(r)) continue;
-    const at = hits.find((h) => rowRefKey(h.row) === rowRefKey(r.ref));
-    if (at !== undefined) at.chance += chance;
-    else hits.push({ row: r.ref, chance });
+    const code = rowRefCode(r.ref);
+    const at = codes.indexOf(code);
+    if (at >= 0) (hits[at] as AbstractRowHit).chance += chance;
+    else {
+      codes.push(code);
+      hits.push({ row: r.ref, chance });
+    }
   }
   return hits;
 }
 
-function analyzeCube(actx: AbstractContext, s: AbstractState, rows: readonly AbstractRow[], recipe: RecipeData): AbstractActionAnalysis | null {
+function analyzeCube(sc: StateScratch, s: AbstractState, recipe: RecipeData): AbstractActionAnalysis | null {
   if (!recipeAccepts(recipe, s.legendary ? 'legendary' : 'nonLegendary')) return null;
+  const { actx, rows } = sc;
   const outcomes: AbstractOutcome[] = [];
   const draw = (pool: readonly AbstractPoolEntry[], scale: number, sourceRow: RowRef | null, apply: (token: number) => AbstractState | null): void => {
     const total = pool.reduce((n, e) => n + e.weight, 0);
@@ -386,12 +478,16 @@ function analyzeCube(actx: AbstractContext, s: AbstractState, rows: readonly Abs
   if (recipe.operation === 'addAffix') {
     const n = rows.length;
     if (n >= MAX_ROWS) return null;
-    const pool = abstractPool(actx, rows, recipe.prism, null);
+    const pool = poolOf(sc, recipe.prism, null);
     if (pool.length === 0) return null;
-    draw(pool, 1, null, (t) => ({ ...s, legendary: s.legendary || n + 1 >= MAX_ROWS, live: insertSorted(s.live, t) }));
+    const legendary = s.legendary || n + 1 >= MAX_ROWS;
+    draw(pool, 1, null, (t) => ({ legendary, protectedSlot: s.protectedSlot, enchanted: s.enchanted, live: insertSorted(s.live, t) }));
   } else {
     const prism = recipe.prism;
-    sources = rows.flatMap((r, i) => (!r.enchanted && (prism === null || actx.tokens[r.token]?.prisms.has(prism) === true) ? [i] : []));
+    sources = [];
+    rows.forEach((r, i) => {
+      if (!r.enchanted && (prism === null || actx.tokens[r.token]?.prisms.has(prism) === true)) sources.push(i);
+    });
     if (sources.length === 0) return null;
     const rowChance = 1 / sources.length;
     for (const i of sources) {
@@ -401,19 +497,23 @@ function analyzeCube(actx: AbstractContext, s: AbstractState, rows: readonly Abs
         outcomes.push({ probability: rowChance, sourceRow: r.ref, token: null, next: withoutRow(s, r.ref) });
         continue;
       }
-      let pool: AbstractPoolEntry[];
+      let pool: readonly AbstractPoolEntry[];
       if (recipe.operation === 'focusedReroll') {
         if (prism === null) return null;
-        pool = abstractPool(actx, rows, prism, i);
+        pool = poolOf(sc, prism, i);
       } else {
-        pool = abstractPool(actx, rows, null, i);
+        pool = poolOf(sc, null, i);
         if (actx.rules.assumptions.chaoticDestination === 'differentCategory') {
           const category = actx.tokens[r.token]?.category;
           pool = pool.filter((e) => actx.tokens[e.token]?.category !== category);
         }
       }
       if (pool.length === 0) return null;
-      draw(pool, rowChance, r.ref, (t) => (r.protected ? null : { ...s, live: insertSorted(removeOne(s.live, r.token), t) }));
+      if (r.protected) draw(pool, rowChance, r.ref, () => null);
+      else {
+        const rest = removeOne(s.live, r.token);
+        draw(pool, rowChance, r.ref, (t) => ({ legendary: s.legendary, protectedSlot: s.protectedSlot, enchanted: s.enchanted, live: insertSorted(rest, t) }));
+      }
     }
   }
 
@@ -422,7 +522,7 @@ function analyzeCube(actx: AbstractContext, s: AbstractState, rows: readonly Abs
   const protectedHits = hitList(rows, chances, (r) => r.protected);
   return {
     action: { kind: 'cube', recipe },
-    outcomes: mergeOutcomes(outcomes),
+    outcomes: mergeOutcomes(actx, outcomes),
     safe: protectedHits.length === 0,
     protectedHits,
     readyHits: hitList(rows, chances, (r) => r.ready),
@@ -431,26 +531,45 @@ function analyzeCube(actx: AbstractContext, s: AbstractState, rows: readonly Abs
   };
 }
 
-/** Outcomes with the same source row, token and next state merged into one. */
-function mergeOutcomes(outcomes: readonly AbstractOutcome[]): AbstractOutcome[] {
-  const byKey = new Map<string, AbstractOutcome>();
+/** Outcomes with the same source row, token and next state merged into one; the outcomes are the caller's own and are updated in place. */
+function mergeOutcomes(actx: AbstractContext, outcomes: readonly AbstractOutcome[]): AbstractOutcome[] {
+  const span = actx.tokens.length + 1;
+  const byKey = new Map<number, AbstractOutcome>();
   for (const o of outcomes) {
-    const key = `${o.sourceRow === null ? '-' : rowRefKey(o.sourceRow)}|${o.token ?? '-'}`;
+    const key = (o.sourceRow === null ? 0 : rowRefCode(o.sourceRow) + 1) * span + (o.token === null ? 0 : o.token + 1);
     const at = byKey.get(key);
     if (at !== undefined) at.probability += o.probability;
-    else byKey.set(key, { ...o });
+    else byKey.set(key, o);
   }
-  return [...byKey.values()];
+  return byKey.size === outcomes.length ? (outcomes as AbstractOutcome[]) : [...byKey.values()];
 }
 
-function analyzeOccultist(
-  actx: AbstractContext,
-  s: AbstractState,
-  rows: readonly AbstractRow[],
-  i: number,
-  into: number | 'keep',
-  candidates: readonly AbstractPoolEntry[],
-): AbstractActionAnalysis | null {
+/** The Occultist offer of one row: its candidates and the chance of each being offered. */
+interface Offer {
+  candidates: readonly AbstractPoolEntry[];
+  chance: (at: number) => number;
+  /** Hits of an enchant that changes the row, shared (read-only) by every such enchant of the row. */
+  protectedHits: readonly AbstractRowHit[];
+  readyHits: readonly AbstractRowHit[];
+}
+
+const NO_HITS: readonly AbstractRowHit[] = Object.freeze([]);
+
+function occultistOffer(sc: StateScratch, i: number): Offer {
+  const candidates = occultistCandidatesFrom(sc.actx, sc.rows, i, poolOf(sc, null, i));
+  const counts = candidates.map((e) => e.count);
+  const weights = candidates.map((e) => (e.count > 0 ? e.weight / e.count : 0));
+  const chances = new Map([[i, 1]]);
+  return {
+    candidates,
+    chance: groupedOfferChances(counts, weights, sc.actx.rules.assumptions.occultistOffer),
+    protectedHits: hitList(sc.rows, chances, (x) => x.protected),
+    readyHits: hitList(sc.rows, chances, (x) => x.ready),
+  };
+}
+
+function analyzeOccultist(sc: StateScratch, s: AbstractState, i: number, into: number | 'keep', offer: Offer): AbstractActionAnalysis | null {
+  const { rows } = sc;
   const r = rows[i];
   if (r === undefined) return null;
   let next: AbstractState | null;
@@ -459,11 +578,9 @@ function analyzeOccultist(
     if (r.ref.kind === 'protected') next = { ...s, protectedSlot: r.ref.index };
     else next = r.enchanted ? s : { ...s, enchanted: r.token, live: removeOne(s.live, r.token) };
   } else {
-    const at = candidates.findIndex((e) => e.token === into);
+    const at = offer.candidates.findIndex((e) => e.token === into);
     if (at < 0) return null;
-    const counts = candidates.map((e) => e.count);
-    const weights = candidates.map((e) => (e.count > 0 ? e.weight / e.count : 0));
-    expectedOperations = 1 / groupedOfferChance(counts, weights, at, actx.rules.assumptions.occultistOffer);
+    expectedOperations = 1 / offer.chance(at);
     if (r.protected) next = null;
     else {
       const rest = withoutRow(s, r.ref);
@@ -471,14 +588,13 @@ function analyzeOccultist(
     }
   }
   const changes = into !== 'keep';
-  const chances = new Map(changes ? [[i, 1]] : []);
-  const protectedHits = hitList(rows, chances, (x) => x.protected);
+  const protectedHits = changes ? offer.protectedHits : NO_HITS;
   return {
     action: { kind: 'occultist', row: r.ref, into },
     outcomes: [{ probability: 1, sourceRow: r.ref, token: into === 'keep' ? r.token : into, next }],
     safe: protectedHits.length === 0,
     protectedHits,
-    readyHits: hitList(rows, chances, (x) => x.ready),
+    readyHits: changes ? offer.readyHits : NO_HITS,
     expectedOperations,
     prism: null,
   };
@@ -487,25 +603,54 @@ function analyzeOccultist(
 /** Every legal abstract action on the state: each usable Cube recipe, then each Occultist enchant. */
 export function enumerateAbstractActions(actx: AbstractContext, s: AbstractState): AbstractActionAnalysis[] {
   const rows = abstractRows(actx, s);
+  const sc: StateScratch = { actx, rows, pools: new Map() };
   const result: AbstractActionAnalysis[] = [];
   for (const recipe of actx.recipes) {
-    const a = analyzeCube(actx, s, rows, recipe);
+    const a = analyzeCube(sc, s, recipe);
     if (a !== null) result.push(a);
   }
   const slotFree = s.protectedSlot === null && s.enchanted === null;
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   rows.forEach((r, i) => {
     if (!slotFree && !r.enchanted) return;
-    const key = rowRefKey(r.ref);
-    if (seen.has(key)) return;
-    seen.add(key);
-    const candidates = abstractOccultistCandidates(actx, rows, i);
-    for (const into of ['keep' as const, ...candidates.map((e) => e.token)]) {
-      const a = analyzeOccultist(actx, s, rows, i, into, candidates);
+    const code = rowRefCode(r.ref);
+    if (seen.has(code)) return;
+    seen.add(code);
+    const offer = occultistOffer(sc, i);
+    const keep = analyzeOccultist(sc, s, i, 'keep', offer);
+    if (keep !== null) result.push(keep);
+    for (const e of offer.candidates) {
+      const a = analyzeOccultist(sc, s, i, e.token, offer);
       if (a !== null) result.push(a);
     }
   });
   return result;
+}
+
+/**
+ * The abstract action with the given `actionKey` on the state, analysed
+ * alone: equal to the matching entry of `enumerateAbstractActions`, or null
+ * when the state has no such legal action. Following a plan computes only
+ * the policy's action at each state this way.
+ */
+export function abstractActionByKey(actx: AbstractContext, s: AbstractState, key: string): AbstractActionAnalysis | null {
+  const rows = abstractRows(actx, s);
+  const sc: StateScratch = { actx, rows, pools: new Map() };
+  if (key.startsWith('c:')) {
+    const id = key.slice(2);
+    const recipe = actx.recipes.find((r) => r.id === id);
+    return recipe === undefined ? null : analyzeCube(sc, s, recipe);
+  }
+  const [kind, ref, into] = key.split(':');
+  if (kind !== 'o' || ref === undefined || into === undefined) return null;
+  const i = rows.findIndex((r) => rowRefKey(r.ref) === ref);
+  const r = rows[i];
+  if (r === undefined) return null;
+  const slotFree = s.protectedSlot === null && s.enchanted === null;
+  if (!slotFree && !r.enchanted) return null;
+  const target = into === 'keep' ? 'keep' : Number(into);
+  if (target !== 'keep' && !Number.isInteger(target)) return null;
+  return analyzeOccultist(sc, s, i, target, occultistOffer(sc, i));
 }
 
 // --- Mapping between concrete and abstract actions --------------------------

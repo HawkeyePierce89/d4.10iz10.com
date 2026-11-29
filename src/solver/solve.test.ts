@@ -4,9 +4,10 @@ import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '
 import { checkItemState } from '../rules/state.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
-import { ExplorationCapError } from './explore.ts';
-import { CASES } from './regressionCases.ts';
-import { ESTIMATE_ASSUMPTIONS, prismShortfalls, smallestSets, solve, type SolveOptions } from './solve.ts';
+import { buildContext, toAbstract } from './abstract.ts';
+import { ExplorationCapError, GraphExplorer } from './explore.ts';
+import { ALL_CASES, ALL_PROBES, CASES, PROBES } from './regressionCases.ts';
+import { ESTIMATE_ASSUMPTIONS, EXPENSIVE_ROUTE_OPERATIONS, checkDependence, costWarningFor, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
 
@@ -206,6 +207,47 @@ describe('exploration with the prisms at hand first', () => {
   });
 });
 
+describe('exploration through safe actions first', () => {
+  const sizes = (state: ItemState, t: Target): { safe: number; all: number } => {
+    const all = gameIndex.prisms.map((p) => p.id);
+    const actx = buildContext({ index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS }, state, t, all);
+    const start = toAbstract(actx, state);
+    if (start === null) throw new Error('no start');
+    const ex = new GraphExplorer(actx, start);
+    return { safe: ex.graph((a) => a.safe).states.length, all: ex.graph().states.length };
+  };
+
+  it('finds a safe route under a cap that the graph with the unsafe actions exceeds', () => {
+    const { safe, all } = sizes(SLOT_TAKEN, SLOT_TAKEN_TARGET);
+    expect(safe).toBeLessThan(all);
+    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET, {}, {}, { cap: safe, checkDependence: false });
+    expect(r.verdict).toBe('safe');
+    expect(routeOf(r)).toEqual(routeOf(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, {}, {}, { checkDependence: false })));
+  });
+
+  it('extends the graph with the unsafe actions when no route is safe', () => {
+    const { all } = sizes(TWO_GA, TWO_GA_TARGET);
+    const r = run(TWO_GA, TWO_GA_TARGET, {}, {}, { cap: all, checkDependence: false });
+    expect(r.verdict).toBe('risky');
+    expect(() => run(TWO_GA, TWO_GA_TARGET, {}, {}, { cap: all - 1, checkDependence: false })).toThrow(ExplorationCapError);
+  });
+});
+
+describe('phase profile', () => {
+  it('gives the result of a solve without the dependence check and a time per phase', () => {
+    for (const [state, t, inventory] of [
+      [SLOT_TAKEN, SLOT_TAKEN_TARGET, {}],
+      [TWO_GA, TWO_GA_TARGET, {}],
+      [CASES.axeEnchantedNoAdept.state, CASES.axeEnchantedNoAdept.target, CASES.axeEnchantedNoAdept.inventory],
+    ] as const) {
+      const { result, phases } = profileSolve(state, t, DEFAULT_ASSUMPTIONS, inventory);
+      expect(result).toEqual(run(state, t, inventory, {}, { checkDependence: false }));
+      expect(Object.keys(phases).sort()).toEqual([...SOLVE_PHASES].sort());
+      for (const p of SOLVE_PHASES) expect(phases[p]).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
+
 // Two missing prisms that each complete the route alone. The Occultist slot
 // is taken by a protected row, so only the Cube can change J.
 const FARM_TARGET = target('X+ga', 'T');
@@ -373,7 +415,145 @@ describe('dependence on assumptions', () => {
   });
 
   it('skips the check on request', () => {
-    expect(run(TWO_GA, TWO_GA_TARGET, {}, {}, { checkDependence: false }).dependsOn).toEqual([]);
+    const r = run(TWO_GA, TWO_GA_TARGET, {}, {}, { checkDependence: false });
+    expect(r.dependsOn).toEqual([]);
+    expect(r.dependenceChecked).toBe(false);
+  });
+
+  it('gives the same result without the check, apart from the dependence fields', () => {
+    for (const [, state, t, inventory] of cases) {
+      const on = run(state, t, inventory);
+      const off = run(state, t, inventory, {}, { checkDependence: false });
+      expect(on.dependenceChecked).toBe(true);
+      expect({ ...off, dependsOn: on.dependsOn, dependenceChecked: true }).toEqual(on);
+    }
+  });
+
+  it('runs as a separate check against a main result with the same answer as solve', () => {
+    const c = CASES.axe;
+    for (const [state, t, inventory, overrides] of [
+      ...cases.map(([, s, tt, inv]) => [s, tt, inv, {}] as const),
+      [item('Axe', ['Strength']), target('Life On Hit', 'Life on Kill'), {}, {}] as const,
+      [c.state, c.target, c.inventory, { families: false }] as const,
+    ]) {
+      const assumptions = { ...DEFAULT_ASSUMPTIONS, ...overrides };
+      const off = solve(state, t, assumptions, inventory, { checkDependence: false });
+      const main = { verdict: off.verdict, next: off.next?.action ?? null };
+      expect(checkDependence(state, t, assumptions, inventory, main)).toEqual(solve(state, t, assumptions, inventory).dependsOn);
+    }
+  });
+
+  it('compares against the main result it is given', () => {
+    const [, state, t, inventory] = cases[0] ?? [];
+    if (state === undefined || t === undefined || inventory === undefined) throw new Error('no case');
+    // A main result no alternative can give depends on every possibility assumption.
+    expect(checkDependence(state, t, DEFAULT_ASSUMPTIONS, inventory, { verdict: 'risky', next: null })).toEqual([...POSSIBILITY_ASSUMPTIONS]);
+  });
+
+  it('keeps the cap and marks the rule as a dependence when the alternative hits it', () => {
+    const c = CASES.axe;
+    const main = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+    const next = main.next?.action ?? null;
+    expect(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, next }, { cap: 29 })).toContain('families');
+  });
+});
+
+describe('dependenceChecked', () => {
+  it('is true without the check when there is no alternative to check', () => {
+    const done = run(item('Axe', ['Strength+ga', 'Weapon Damage']), target('Strength+ga', 'Weapon Damage'), {}, {}, { checkDependence: false });
+    expect(done.verdict).toBe('done');
+    expect(done.dependenceChecked).toBe(true);
+    const invalid = run(item('Axe', ['Strength', 'Strength']), target('Weapon Damage'), {}, {}, { checkDependence: false });
+    expect(invalid.verdict).toBe('impossible');
+    expect(invalid.dependenceChecked).toBe(true);
+  });
+
+  it('is false without the check for an impossible verdict an assumption can change', () => {
+    const r = run(item('Axe', ['Strength']), target('Life On Hit', 'Life on Kill'), {}, {}, { checkDependence: false });
+    expect(r.verdict).toBe('impossible');
+    expect(r.dependsOn).toEqual([]);
+    expect(r.dependenceChecked).toBe(false);
+    expect(needsDependenceCheck(r)).toBe(true);
+  });
+
+  it('is true for every verdict with the check on', () => {
+    expect(run(item('Axe', ['Strength']), target('Life On Hit', 'Life on Kill')).dependenceChecked).toBe(true);
+    expect(run(TWO_GA, TWO_GA_TARGET).dependenceChecked).toBe(true);
+  });
+
+  it('matches the profile solve', () => {
+    const { result } = profileSolve(TWO_GA, TWO_GA_TARGET, DEFAULT_ASSUMPTIONS, {});
+    expect(result.dependenceChecked).toBe(false);
+  });
+});
+
+describe('cost warning', () => {
+  const TIMEOUT_MS = 120_000;
+
+  it('is set only above the threshold', () => {
+    const cheaper = [{ prism: PROTECTOR, operations: 10 }];
+    expect(costWarningFor(EXPENSIVE_ROUTE_OPERATIONS, cheaper)).toBeNull();
+    expect(costWarningFor(EXPENSIVE_ROUTE_OPERATIONS + 0.5, cheaper)).toEqual({ operations: EXPENSIVE_ROUTE_OPERATIONS + 0.5, cheaperWith: cheaper });
+  });
+
+  it(
+    'warns on case 4’s pants with every prism at zero, keeps the safe verdict and names the prisms that make it cheaper, best first',
+    () => {
+      const c = PROBES.pantsNoPrisms;
+      const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+      expect(r.verdict).toBe('safe');
+      const operations = r.materials?.operations ?? 0;
+      expect(operations).toBeGreaterThan(EXPENSIVE_ROUTE_OPERATIONS);
+      expect(r.costWarning?.operations).toBe(operations);
+      const cheaper = r.costWarning?.cheaperWith ?? [];
+      expect(cheaper.length).toBeGreaterThan(0);
+      for (const [i, x] of cheaper.entries()) {
+        expect(c.inventory[x.prism]).toBe(0);
+        expect(r.prismsToFarm).not.toContain(x.prism);
+        expect(x.operations).toBeLessThan(operations);
+        if (i > 0) expect(x.operations).toBeGreaterThanOrEqual(cheaper[i - 1]?.operations ?? 0);
+      }
+      expect(new Set(cheaper.map((x) => x.prism)).size).toBe(cheaper.length);
+
+      // The best prism's estimate is the safe route's with that prism at hand.
+      const best = cheaper[0];
+      if (best === undefined) throw new Error('no cheaper prism');
+      const withBest = run(c.state, c.target, { ...c.inventory, [best.prism]: 1 }, {}, { checkDependence: false });
+      expect(withBest.verdict).toBe('safe');
+      expect(withBest.materials?.operations).toBeCloseTo(best.operations, 6);
+      expect(withBest.costWarning).toBeNull();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'is absent for every v1 regression case and the other probes, each with its own inventory (AC7)',
+    () => {
+      const others = ALL_PROBES.filter((c) => c.name !== PROBES.pantsNoPrisms.name);
+      for (const c of [...ALL_CASES, ...others]) {
+        const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+        expect(r.costWarning, c.name).toBeNull();
+        expect(r.materials?.operations ?? 0, c.name).toBeLessThan(EXPENSIVE_ROUTE_OPERATIONS);
+      }
+    },
+    TIMEOUT_MS,
+  );
+
+  it('marks the cheaper prisms as not evaluated when the graph with every prism exceeds the state cap', () => {
+    // Case 1's boots with every prism at zero: the safe route at hand fits a
+    // cap of 1,164 states, the graph with every prism does not.
+    const c = CASES.boots;
+    const full = run(c.state, c.target, NO_PRISMS, {}, { checkDependence: false });
+    expect(full.costWarning?.cheaperWith?.length ?? 0).toBeGreaterThan(0);
+    const capped = run(c.state, c.target, NO_PRISMS, {}, { checkDependence: false, cap: 1_164 });
+    expect(routeOf(capped)).toEqual(routeOf(full));
+    expect(capped.costWarning).toEqual({ operations: full.costWarning?.operations, cheaperWith: null });
+  });
+
+  it('is null for every verdict but safe and safe if you farm', () => {
+    expect(run(SLOT_TAKEN, SLOT_TAKEN_TARGET, NO_PRISMS).costWarning).toBeNull();
+    expect(run(CASES.amulet.state, CASES.amulet.target).costWarning).toBeNull();
+    expect(run(item('Boots', ['Movement Speed']), target('Movement Speed')).costWarning).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 // The solver's Web Worker: a large item can take seconds to plan, so the
-// page runs `solve` here to keep the interface responsive. Loaded by
-// `client.ts` as a module worker.
+// page runs its solve and dependence requests here to keep the interface
+// responsive. Each response carries the compute time measured here. Loaded
+// by `client.ts` as a module worker.
 
 import { handleSolveRequest, type SolveRequest, type WorkerMessage } from './protocol.ts';
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildIndex, gameData, gameIndex } from '../data/gameData.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
-import { initialState, type PlannerState } from './reducer.ts';
+import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { MemoryStorage } from './testStorage.ts';
 import { loadSession, parseSession, saveSession, serializeSession, sessionKey, SESSION_FORMAT, SESSION_KEY_PREFIX } from './session.ts';
 
@@ -37,6 +37,19 @@ describe('session persistence', () => {
     saveSession(storage, gameIndex, sample());
     expect(storage.map.has(sessionKey(gameIndex))).toBe(true);
     expect(loadSession(storage, gameIndex)).toEqual(sample());
+  });
+
+  it('keeps a prism count decremented by a reported outcome', () => {
+    const adept = prismId("Adept's Tuning Prism");
+    const reduce = makeReducer(gameIndex);
+    const after = reduce(sample(), { type: 'reportOutcome', item: item('Boots', ['Movement Speed+ga', 'Strength+ench', 'Armor+prot', 'Maximum Life']), prism: adept });
+    expect(after.inventory[adept]).toBe(3);
+    const storage = new MemoryStorage();
+    saveSession(storage, gameIndex, after);
+    const loaded = loadSession(storage, gameIndex);
+    expect(loaded).toEqual(after);
+    expect(loaded?.inventory[adept]).toBe(3);
+    expect(SESSION_FORMAT).toBe(1);
   });
 
   it('versions the key with the data version', () => {

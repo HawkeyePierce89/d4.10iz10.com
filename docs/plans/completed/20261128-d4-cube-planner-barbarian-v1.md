@@ -39,7 +39,7 @@ The pinned data commit is `75e619f0d90a0951945747f45feef59c076a5db0`, titled "Re
 - It goes into a cache directory outside the repo: `$D4DATA_DIR`, defaulting to `~/.cache/d4-cube-planner/d4data`.
 - It is treated as untrusted data: it is only parsed as JSON, never executed, with no submodules and no hooks.
 - **Private material:** `diablo-4-chat-export/` in the main checkout is never read, committed or depended on.
-- **Optional research reference outputs** (Task 4 cross-check only, never committed or depended on): `/private/tmp/claude-501/-Users-antonkarmanov-git-d4-10iz10-com/fdafec7c-bd7c-43c4-be1f-1f3636109817/scratchpad/out/barb_affix_names.json` and `barb_pools.json` in the same directory. They may no longer exist.
+- **Optional research reference outputs** (Task 4 cross-check only, never committed or depended on): the one-time research outputs `barb_affix_names.json` and `barb_pools.json` in a temporary scratch directory outside the repository. They may no longer exist.
 
 ## Development Approach
 

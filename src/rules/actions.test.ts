@@ -7,6 +7,9 @@ import {
   drawPool,
   enumerateActions,
   occultistCandidates,
+  occultistKeptRow,
+  occultistNotOffered,
+  occultistOfferChance,
   offerChance,
   recipeAccepts,
   type ActionAnalysis,
@@ -358,6 +361,44 @@ describe('Occultist', () => {
     expect(k1.expectedOperations).toBeGreaterThan(k2.expectedOperations);
     const k3 = must(occ(f, 0, 'to War Cry', NO_TARGET, ctxWith({ occultistOffer: 3 })));
     expect(k3.expectedOperations).toBeLessThan(k2.expectedOperations);
+  });
+
+  it('"not offered": the row keeps its affix and GA and takes the slot (AC6)', () => {
+    const missed = must(occultistNotOffered(s, 0, 0.75));
+    expect(missed.offered).toBe(false);
+    expect(missed.probability).toBe(0.75);
+    expect(missed.sourceRow).toBe(0);
+    expect(missed.affix).toBe('Strength');
+    expect(missed.state.rows).toEqual([{ ...must(s.rows[0]), enchanted: true }, ...s.rows.slice(1)]);
+    expect(missed.state.rarity).toBe(s.rarity);
+    // The same item as a keep, which is unchanged.
+    expect(missed.state).toEqual(must(must(occ(s, 0, 'Strength')).outcomes[0]).state);
+    expect(occultistKeptRow(s, 0)).toEqual(missed.state);
+    // The slot is now taken: the Occultist can enchant only that row, and the Cube skips it.
+    const rows = new Set(enumerateActions(ctxWith(), missed.state, NO_TARGET).flatMap((a) => (a.action.kind === 'occultist' ? [a.action.row] : [])));
+    expect([...rows]).toEqual([0]);
+    expect(cubeSourceRows(ctxWith(), missed.state, null)).toEqual([1, 2]);
+  });
+
+  it('"not offered" is null where the Occultist cannot enchant', () => {
+    const e = item('Boots', ['Strength', 'Maximum Life+ench', 'Armor'], 'nonLegendary');
+    expect(occultistNotOffered(e, 0, 0.5)).toBeNull();
+    expect(occultistNotOffered(s, 5, 0.5)).toBeNull();
+    expect(occultistKeptRow(e, 2)).toBeNull();
+    // On the row that holds the slot, nothing changes.
+    expect(must(occultistNotOffered(e, 1, 0.5)).state).toEqual(e);
+  });
+
+  it('gives the offer chance of one enchant: the inverse of the expected enchants', () => {
+    const f = item('Boots', ['Strength', 'Maximum Life', 'Armor'], 'nonLegendary');
+    const pool = occultistCandidates(ctxWith(), f, 0);
+    const at = pool.members.findIndex((m) => m.name === 'to War Cry');
+    const p = must(occultistOfferChance(ctxWith(), f, 0, 'to War Cry'));
+    expect(p).toBe(offerChance(pool.members.map((m) => m.weight), at, 2));
+    expect(must(occ(f, 0, 'to War Cry')).expectedOperations).toBe(1 / p);
+    // Keeping is not an offer, and neither is an affix the row cannot take.
+    expect(occultistOfferChance(ctxWith(), f, 0, 'Strength')).toBeNull();
+    expect(occultistOfferChance(ctxWith(), f, 0, 'Maximum Life')).toBeNull();
   });
 });
 

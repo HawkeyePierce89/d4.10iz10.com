@@ -100,9 +100,18 @@ export const STRINGS = {
     successChance: 'Шанс дойти до цели без потерь',
     reasonsHeading: 'Почему:',
     dependsHeading: 'Вердикт или следующий шаг зависят от непроверенного правила:',
+    dependencePending: 'Проверяю зависимость от непроверенных правил…',
+    confirming: 'Шаг взят из прежнего плана. План подтверждается…',
+    changed: 'Пересчитанный план отличается от показанного: изменился следующий шаг или вердикт. Сверьтесь с шагом ниже.',
     estimatesNote: 'Шансы и расход — оценки. Они опираются на допущения:',
     shortfallHeading: 'Призм может не хватить (это не мешает маршруту):',
     shortfall: (prism: string, expected: string, count: number) => `${prism}: ожидаемый расход ${expected}, у вас ${count}.`,
+    costWarning: (operations: string) =>
+      `Маршрут безопасный, но очень дорогой: ожидаемое число операций (крафтов в Кубе и зачарований у Оккультиста) ${operations}. Вердикт от этого не меняется.`,
+    costWarningCheaper: 'Маршрут станет дешевле, если добыть одну из призм (оценка с этой призмой):',
+    costWarningCheaperLine: (prism: string, operations: string) => `${prism}: ожидаемое число операций ${operations}.`,
+    costWarningNoCheaper: 'Ни одна недостающая призма сама по себе не делает маршрут дешевле.',
+    costWarningCheaperUnknown: 'Не удалось проверить, сделает ли маршрут дешевле недостающая призма: со всеми призмами вариантов слишком много.',
   },
 
   next: {
@@ -149,6 +158,9 @@ export const STRINGS = {
     rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились, GA пропадает)`,
     enchanted: (row: string, affix: string) => `${row} стала «${affix}» (зачарована)`,
     kept: (row: string) => `${row} сохранена и закреплена`,
+    notOffered: (row: string) => `Нужное свойство не предложено: ${row} осталась прежней и теперь зачарована`,
+    /** Appended to the chance of an Occultist outcome: the chance is for one enchant. */
+    perEnchant: 'за одно зачарование',
   },
 
   outcomePicker: {

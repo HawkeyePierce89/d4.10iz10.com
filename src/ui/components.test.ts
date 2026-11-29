@@ -3,14 +3,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { item, target } from '../rules/testUtil.ts';
+import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
+import { solve } from '../solver/solve.ts';
 import { App } from './App.tsx';
 import { AffixPicker } from './components/AffixPicker.tsx';
 import { ItemEditor } from './components/ItemEditor.tsx';
+import { PlanPanel } from './components/PlanPanel.tsx';
 import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, type PlannerState } from './reducer.ts';
 import { saveSession } from './session.ts';
 import { MemoryStorage } from './testStorage.ts';
-import { ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.ru.ts';
+import { BADGE_TEXT, ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.ru.ts';
 
 const noop = (): void => {};
 
@@ -70,5 +73,32 @@ describe('component smoke renders', () => {
     expect(html).toContain(STRINGS.target.heading);
     expect(html).toContain('Critical Strike Chance');
     expect(html).toContain('Cooldown Reduction');
+  });
+
+  describe('the plan panel in the planning flow', () => {
+    const state: PlannerState = { ...initialState(gameIndex), item: item('Axe', ['Strength+ga', 'Life On Hit']), target: target('Strength+ga', 'Weapon Damage', 'Maximum Life') };
+    const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
+    const render = (flags: { confirming: boolean; changed: boolean; dependencePending: boolean }) =>
+      renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...flags }, onOutcome: noop }));
+
+    it('renders a followed step being confirmed, with the dependence check pending', () => {
+      const html = render({ confirming: true, changed: false, dependencePending: true });
+      expect(html).toContain(STRINGS.verdict.confirming);
+      expect(html).toContain('class="plan-confirming" role="status" aria-busy="true"');
+      expect(html).toContain(STRINGS.verdict.dependencePending);
+      expect(html).toContain(BADGE_TEXT.safe.label);
+      expect(html).toContain(STRINGS.next.heading);
+      expect(html).toContain(STRINGS.outcomePicker.heading);
+      expect(html).not.toContain(STRINGS.verdict.changed);
+      expect(html).not.toContain('role="alert"');
+    });
+
+    it('renders the change notice as an alert once the confirmation differs', () => {
+      const html = render({ confirming: false, changed: true, dependencePending: false });
+      expect(html).toContain(STRINGS.verdict.changed);
+      expect(html).toContain('role="alert"');
+      expect(html).not.toContain(STRINGS.verdict.confirming);
+      expect(html).not.toContain(STRINGS.verdict.dependencePending);
+    });
   });
 });

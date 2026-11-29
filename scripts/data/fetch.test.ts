@@ -28,7 +28,7 @@ import {
 const REPO = '/work/project';
 const MAIN = '/work/main-checkout';
 const ROOTS = [REPO, MAIN];
-const CACHE = '/home/u/.cache/d4-cube-planner/d4data';
+const CACHE = '/srv/u/.cache/d4-cube-planner/d4data';
 
 /** The git subcommand of a step: the first argument after `-C <dir>`. */
 function subcommand(args: readonly string[]): string[] {
@@ -74,15 +74,15 @@ describe('config', () => {
 
 describe('resolveD4dataDir', () => {
   it('defaults to ~/.cache/d4-cube-planner/d4data', () => {
-    expect(resolveD4dataDir({}, '/home/u')).toBe(CACHE);
-    expect(resolveD4dataDir({ D4DATA_DIR: '  ' }, '/home/u')).toBe(CACHE);
+    expect(resolveD4dataDir({}, '/srv/u')).toBe(CACHE);
+    expect(resolveD4dataDir({ D4DATA_DIR: '  ' }, '/srv/u')).toBe(CACHE);
   });
 
   it('honours $D4DATA_DIR and expands ~', () => {
-    expect(resolveD4dataDir({ D4DATA_DIR: '/data/d4' }, '/home/u')).toBe('/data/d4');
-    expect(resolveD4dataDir({ D4DATA_DIR: '~/d4' }, '/home/u')).toBe('/home/u/d4');
-    expect(resolveD4dataDir({ D4DATA_DIR: '~' }, '/home/u')).toBe('/home/u');
-    expect(path.isAbsolute(resolveD4dataDir({ D4DATA_DIR: 'relative/d4' }, '/home/u'))).toBe(true);
+    expect(resolveD4dataDir({ D4DATA_DIR: '/data/d4' }, '/srv/u')).toBe('/data/d4');
+    expect(resolveD4dataDir({ D4DATA_DIR: '~/d4' }, '/srv/u')).toBe('/srv/u/d4');
+    expect(resolveD4dataDir({ D4DATA_DIR: '~' }, '/srv/u')).toBe('/srv/u');
+    expect(path.isAbsolute(resolveD4dataDir({ D4DATA_DIR: 'relative/d4' }, '/srv/u'))).toBe(true);
   });
 });
 
@@ -319,9 +319,9 @@ describe('fetchD4data', () => {
   });
 
   it('stops if git resolves an enclosing work tree', () => {
-    const repo = fakeRepo({ topLevel: '/home/u' });
+    const repo = fakeRepo({ topLevel: '/srv/u' });
     expect(() => fetchD4data({ targetDir: CACHE, forbiddenRoots: ROOTS, env: {}, deps: repo.deps })).toThrow(
-      /expected \/home\/u\/.cache/,
+      /expected \/srv\/u\/.cache/,
     );
     expect(repo.calls.some((c) => c[0] === 'fetch')).toBe(false);
   });
@@ -336,7 +336,7 @@ describe('fetchD4data', () => {
   });
 
   it('refuses a target that resolves through a symlink into the repository', () => {
-    const link = '/home/u/link-to-repo';
+    const link = '/srv/u/link-to-repo';
     const repo = fakeRepo({ realpath: (p) => (p === link ? `${REPO}/d4data` : p) });
     expect(() => fetchD4data({ targetDir: link, forbiddenRoots: ROOTS, env: {}, deps: repo.deps })).toThrow(
       /inside the repository/,

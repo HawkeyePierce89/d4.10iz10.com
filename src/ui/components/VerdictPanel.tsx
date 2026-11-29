@@ -56,6 +56,17 @@ export function VerdictPanel({ view }: { view: ResultView }) {
         </div>
       )}
 
+      {view.costWarning !== null && (
+        <div className="warning cost-warning" role="status">
+          <p>
+            <span aria-hidden="true">⚠ </span>
+            {view.costWarning.text}
+          </p>
+          <p>{view.costWarning.cheaperHeading}</p>
+          {view.costWarning.cheaper.length > 0 && <List items={view.costWarning.cheaper} />}
+        </div>
+      )}
+
       {view.shortfalls.length > 0 && (
         <div className="warning shortfall" role="status">
           <p>
@@ -64,6 +75,12 @@ export function VerdictPanel({ view }: { view: ResultView }) {
           </p>
           <List items={view.shortfalls.map((s) => s.text)} />
         </div>
+      )}
+
+      {view.dependencePending !== null && (
+        <p className="hint dependence-pending" role="status" aria-busy="true">
+          {view.dependencePending}
+        </p>
       )}
 
       {view.dependsOn.length > 0 && (

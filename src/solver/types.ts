@@ -5,7 +5,7 @@ import type { OperationId } from '../data/schema.ts';
 import type { Action, ActionAnalysis } from '../rules/actions.ts';
 import type { StateProblem } from '../rules/state.ts';
 import type { ImpossibilityReason } from '../rules/target.ts';
-import type { AssumptionId } from '../rules/types.ts';
+import type { AssumptionId, ItemState } from '../rules/types.ts';
 
 export type VerdictKind = 'done' | 'safe' | 'safeNeedsPrisms' | 'risky' | 'impossible';
 
@@ -105,6 +105,29 @@ export interface PrismShortfall {
   count: number;
 }
 
+/** A missing prism whose availability alone makes the safe route cheaper. */
+export interface CheaperPrism {
+  prism: string;
+  /** Estimated expected crafting operations of the safe route with this prism. */
+  operations: number;
+}
+
+/**
+ * A safe route whose estimated expected crafting operations exceed
+ * `EXPENSIVE_ROUTE_OPERATIONS` (solve.ts). The verdict stays safe; the
+ * warning only says the route is impractically expensive.
+ */
+export interface CostWarning {
+  /** Estimated expected crafting operations of the recommended route. */
+  operations: number;
+  /**
+   * Prisms at zero (and not among the prisms to farm) whose availability
+   * alone lowers the estimate, best first; empty when none does. Null when
+   * they were not evaluated: the graph with every prism exceeds the state cap.
+   */
+  cheaperWith: readonly CheaperPrism[] | null;
+}
+
 export interface RiskyRoute {
   next: NextStep;
   /** Estimated chance the route reaches the goal without changing a protected row. */
@@ -121,6 +144,26 @@ export type SolveReason =
   /** No sequence of legal actions reaches the goal, even with every prism. */
   | { kind: 'unreachable' };
 
+/**
+ * The recommended safe policy as plain data, so the page can follow it after
+ * an anticipated outcome without solving again (`followPlan`). The keys and
+ * actions are `stateKey` and `actionKey` in the context built from `origin`.
+ */
+export interface PlanPolicy {
+  /** The item the context was built on. */
+  origin: ItemState;
+  /** The prisms the policy may use: the prisms at hand plus `prismsToFarm`. */
+  prisms: readonly string[];
+  /** The policy's action (`actionKey`) at every non-goal state it can reach (`stateKey`). */
+  entries: Readonly<Record<string, string>>;
+  /**
+   * Estimated expected material use of the policy from each state of
+   * `entries` until the goal, from the solve's own evaluation of the policy;
+   * a followed step reads its materials here instead of evaluating again.
+   */
+  materials: Readonly<Record<string, ExpectedMaterials>>;
+}
+
 export interface SolveResult {
   verdict: VerdictKind;
   /** The recommended next action; null for done and impossible. */
@@ -133,6 +176,8 @@ export interface SolveResult {
    * likely path; this covers every branch.
    */
   policySteps: readonly RouteStep[];
+  /** The recommended policy, for following it; set for safe and safeNeedsPrisms, null otherwise. */
+  policy: PlanPolicy | null;
   /** Estimated expected material use of the recommended route; null for done and impossible. */
   materials: ExpectedMaterials | null;
   /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */
@@ -141,6 +186,8 @@ export interface SolveResult {
   readyRowWarnings: readonly ReadyRowWarning[];
   /** Non-blocking: prisms whose entered count is below the route's estimated consumption. */
   prismShortfalls: readonly PrismShortfall[];
+  /** Safe and safeNeedsPrisms: the route is impractically expensive; null otherwise. */
+  costWarning: CostWarning | null;
   /** Missing prisms the recommended route needs (safeNeedsPrisms, or a risky route that needs a prism). */
   prismsToFarm: readonly string[];
   /** Every smallest set of missing prisms that works, the recommended one first. */
@@ -151,6 +198,12 @@ export interface SolveResult {
   reasons: readonly SolveReason[];
   /** Possibility assumptions whose alternative value changes the verdict or the next step. */
   dependsOn: readonly AssumptionId[];
+  /**
+   * The dependence check ran, or the result has no alternative to check (done,
+   * or impossible for an invalid item). When false, an empty `dependsOn` says
+   * nothing about independence.
+   */
+  dependenceChecked: boolean;
   /** The numbers (chances and expected materials) are estimates. */
   estimates: boolean;
   /** The assumptions the estimates rest on. */

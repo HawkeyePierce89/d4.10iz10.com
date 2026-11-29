@@ -39,8 +39,14 @@ export type PlannerAction =
   | { type: 'toggleTargetGa'; index: number }
   | { type: 'setAssumption'; id: AssumptionId; value: Assumptions[AssumptionId] }
   | { type: 'setPrismCount'; prism: string; count: number | null }
-  /** Replace the item outright: a reported outcome, or a restored state. */
+  /** Replace the item outright: a restored state. */
   | { type: 'replaceItem'; item: ItemState }
+  /**
+   * A reported outcome: the item becomes the outcome's item, and the prism
+   * the step used, when there is one, goes down by one if its count was
+   * entered. A blank count stays blank.
+   */
+  | { type: 'reportOutcome'; item: ItemState; prism: string | null }
   | { type: 'reset' };
 
 export function initialState(index: GameIndex): PlannerState {
@@ -104,6 +110,13 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
       affixes.push(t);
     }
     return { affixes };
+  };
+
+  /** The state with the item replaced and sanitised; unchanged for an unknown item type. */
+  const replaceItem = (state: PlannerState, item: ItemState): PlannerState => {
+    if (index.itemType(item.itemType) === undefined) return state;
+    const next = sanitizeItem(item);
+    return { ...state, item: next, target: sanitizeTarget(next.itemType, state.target) };
   };
 
   return (state, action) => {
@@ -171,10 +184,15 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
         if (index.prism(action.prism) === undefined) return state;
         return { ...state, inventory: { ...state.inventory, [action.prism]: normalizeCount(action.count) } };
       }
-      case 'replaceItem': {
-        if (index.itemType(action.item.itemType) === undefined) return state;
-        const next = sanitizeItem(action.item);
-        return { ...state, item: next, target: sanitizeTarget(next.itemType, target) };
+      case 'replaceItem':
+        return replaceItem(state, action.item);
+      case 'reportOutcome': {
+        const replaced = replaceItem(state, action.item);
+        const { prism } = action;
+        if (replaced === state || prism === null || index.prism(prism) === undefined) return replaced;
+        const count = state.inventory[prism];
+        if (typeof count !== 'number') return replaced;
+        return { ...replaced, inventory: { ...state.inventory, [prism]: Math.max(0, count - 1) } };
       }
       case 'reset':
         return initialState(index);
