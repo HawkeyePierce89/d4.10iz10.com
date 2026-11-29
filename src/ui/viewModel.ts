@@ -110,10 +110,14 @@ export function badge(kind: BadgeKind): BadgeView {
   return { kind, ...BADGE_TEXT[kind] };
 }
 
-/** The verdict badge, then a "depends on an unverified rule" badge when the result depends on one. */
-export function verdictBadges(result: SolveResult): BadgeView[] {
+/**
+ * The verdict badge, then a "depends on an unverified rule" badge when the
+ * result depends on one. While the dependence check is pending there is no
+ * dependence badge: an empty or stale list says nothing yet.
+ */
+export function verdictBadges(result: SolveResult, dependencePending = false): BadgeView[] {
   const badges = [badge(result.verdict)];
-  if (result.dependsOn.length > 0) badges.push(badge('dependsOn'));
+  if (!dependencePending && result.dependsOn.length > 0) badges.push(badge('dependsOn'));
   return badges;
 }
 
@@ -321,8 +325,14 @@ export interface ResultView {
   farm: readonly string[];
   /** Other smallest prism sets that also work, as lines. */
   farmAlternatives: readonly string[];
-  /** Labels of the unverified rules the verdict or next step depend on. */
+  /** Labels of the unverified rules the verdict or next step depend on; empty while the check is pending. */
   dependsOn: readonly string[];
+  /** "Checking dependence on unverified rules…" while that check runs; null once it answered. */
+  dependencePending: string | null;
+  /** A followed step whose confirming solve is still running: the status line; null otherwise. */
+  confirming: string | null;
+  /** The confirming solve changed the followed step or verdict: the notice; null otherwise. */
+  changed: string | null;
   /** Labels of the assumptions the estimates rest on; empty when there are no numbers. */
   estimateAssumptions: readonly string[];
   shortfalls: readonly ShortfallView[];
@@ -336,8 +346,16 @@ export interface ResultView {
   routes: readonly RouteView[];
 }
 
-export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult): ResultView {
+/** Where the shown result stands in the page's planning flow (`planFlow.ts`). */
+export interface ResultFlow {
+  confirming?: boolean;
+  changed?: boolean;
+  dependencePending?: boolean;
+}
+
+export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 'target'>, result: SolveResult, flow: ResultFlow = {}): ResultView {
   const { item, target } = state;
+  const pending = flow.dependencePending === true;
   const later = new Set<string>();
   for (const w of result.readyRowWarnings) {
     if (w.next) continue;
@@ -346,13 +364,16 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
   }
   return {
     verdict: result.verdict,
-    badges: verdictBadges(result),
+    badges: verdictBadges(result, pending),
     summary: STRINGS.verdict[result.verdict],
     successChance: result.verdict === 'risky' ? `${STRINGS.verdict.successChance}: ${formatChance(result.successChance)}` : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),
     farmAlternatives: result.farmOptions.slice(1).map((set) => set.map((p) => prismName(index, p)).join(' + ')),
-    dependsOn: result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label),
+    dependsOn: pending ? [] : result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label),
+    dependencePending: pending ? STRINGS.verdict.dependencePending : null,
+    confirming: flow.confirming === true ? STRINGS.verdict.confirming : null,
+    changed: flow.changed === true ? STRINGS.verdict.changed : null,
     estimateAssumptions: result.estimates ? result.estimateAssumptions.map((id) => ASSUMPTION_TEXT[id].label) : [],
     shortfalls: result.prismShortfalls.map((s) => {
       const prism = prismName(index, s.prism);
@@ -368,23 +389,7 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
   };
 }
 
-// --- Plan status ------------------------------------------------------------
-
-/** Where the page's planning stands. A result belongs to the inputs it was solved for. */
-export type PlanStatus =
-  | { kind: 'noTarget' }
-  | { kind: 'solving' }
-  | { kind: 'error'; message: string }
-  | { kind: 'ready'; result: SolveResult };
-
-/**
- * The status the page shows: the plan only when it was solved for exactly
- * the current inputs, so a result for older inputs is never shown.
- */
-export function planStatus<I>(hasTarget: boolean, plan: { inputs: I; status: PlanStatus } | null, inputs: I): PlanStatus {
-  if (!hasTarget) return { kind: 'noTarget' };
-  return plan !== null && plan.inputs === inputs ? plan.status : { kind: 'solving' };
-}
+// --- Errors ---------------------------------------------------------------
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ExplorationCapError) return STRINGS.verdict.capError(error.cap);

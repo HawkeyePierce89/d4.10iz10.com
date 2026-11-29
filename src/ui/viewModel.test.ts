@@ -34,14 +34,12 @@ import {
   itemRowText,
   outcomeViews,
   parseCountInput,
-  planStatus,
   prismCountsView,
   reasonText,
   resultView,
   settingsView,
   stepRowText,
   stepView,
-  type PlanStatus,
   type ResultView,
 } from './viewModel.ts';
 
@@ -571,24 +569,6 @@ describe('prism sets to farm', () => {
   });
 });
 
-describe('plan status', () => {
-  const inputs = { id: 1 };
-  const ready: PlanStatus = { kind: 'ready', result: result('safe') };
-
-  it('needs a target first', () => {
-    expect(planStatus(false, { inputs, status: ready }, inputs)).toEqual({ kind: 'noTarget' });
-  });
-
-  it('shows a plan only for the inputs it was solved for', () => {
-    expect(planStatus(true, null, inputs)).toEqual({ kind: 'solving' });
-    expect(planStatus(true, { inputs, status: ready }, inputs)).toBe(ready);
-    // An older plan arriving after the inputs changed is not shown.
-    expect(planStatus(true, { inputs: { id: 1 }, status: ready }, inputs)).toEqual({ kind: 'solving' });
-    const error: PlanStatus = { kind: 'error', message: 'x' };
-    expect(planStatus(true, { inputs, status: error }, inputs)).toBe(error);
-  });
-});
-
 describe('settings', () => {
   it('lists every assumption with a Russian description, its default and one selected choice', () => {
     const views = settingsView(DEFAULT_ASSUMPTIONS);
@@ -642,15 +622,16 @@ describe('plan panel, errors and footer', () => {
 
   it('renders each planning status', () => {
     const render = (status: Parameters<typeof PlanPanel>[0]['status']): string =>
-      renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state, status, dispatch: noop }));
+      renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state, status, onOutcome: noop }));
     expect(render({ kind: 'noTarget' })).toContain(STRINGS.verdict.noTarget);
     expect(render({ kind: 'solving' })).toContain(STRINGS.verdict.solving);
     expect(render({ kind: 'error', message: 'boom' })).toContain('boom');
-    const ready = render({ kind: 'ready', result: result('safe') });
+    const flags = { confirming: false, changed: false, dependencePending: false };
+    const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
     expect(ready).toContain(STRINGS.next.heading);
     expect(ready).toContain(STRINGS.outcomePicker.heading);
-    const done = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: plannerState('done'), status: { kind: 'ready', result: result('done') }, dispatch: noop }));
+    const done = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: plannerState('done'), status: { kind: 'ready', result: result('done'), ...flags }, onOutcome: noop }));
     expect(done).toContain(BADGE_TEXT.done.label);
     expect(done).not.toContain(STRINGS.outcomePicker.heading);
   });

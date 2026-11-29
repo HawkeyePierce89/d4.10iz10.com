@@ -66,6 +66,12 @@ export function VerdictPanel({ view }: { view: ResultView }) {
         </div>
       )}
 
+      {view.dependencePending !== null && (
+        <p className="hint dependence-pending" role="status" aria-busy="true">
+          {view.dependencePending}
+        </p>
+      )}
+
       {view.dependsOn.length > 0 && (
         <div className="depends">
           <p>{STRINGS.verdict.dependsHeading}</p>

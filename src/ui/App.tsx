@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer } from 'react';
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { createSolverClient, type SolverClient } from '../solver/client.ts';
+import type { NextStep } from '../solver/types.ts';
 import { ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Settings } from './components/Settings.tsx';
@@ -8,7 +9,8 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { errorMessage, footerView, planStatus, type PlanStatus } from './viewModel.ts';
+import { followShown, flowStatus, initialFlow, inputsKey, inputsOf, planFlowReducer } from './planFlow.ts';
+import { applyOutcome, errorMessage, footerView, type OutcomeView } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -26,8 +28,6 @@ function defaultSolver(): SolverClient {
   return sharedSolver;
 }
 
-type SolveInputs = Pick<PlannerState, 'item' | 'target' | 'assumptions' | 'inventory'>;
-
 export function App({ index = gameIndex, storage = browserStorage(), solver }: AppProps) {
   const reducer = useMemo(() => makeReducer(index), [index]);
   const [state, dispatch] = useReducer(
@@ -41,28 +41,61 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     saveSession(storage, index, state);
   }, [storage, index, state]);
 
-  // Plan again whenever an input changes; a result is shown only for the inputs it was solved for.
+  // The planning flow (planFlow.ts) names the requests to run; these effects
+  // run them and feed the answers back. A newer ticket cancels both requests,
+  // so stale plans never hold up the current one.
   const { item, target, assumptions, inventory } = state;
-  const inputs = useMemo((): SolveInputs => ({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
-  const [plan, setPlan] = useState<{ inputs: SolveInputs; status: PlanStatus } | null>(null);
-  const hasTarget = target.affixes.length > 0;
+  const inputs = useMemo(() => inputsOf({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
+  const key = inputsKey(inputs);
+  const [flow, send] = useReducer(planFlowReducer, inputs, initialFlow);
 
+  // Every edit but a reported outcome (which sends its own event) plans afresh.
   useEffect(() => {
-    if (!hasTarget) return;
-    // A newer input cancels this plan, so stale plans never hold up the current one.
+    if (flow.ticket.key !== key) send({ type: 'edited', inputs });
+  }, [key, flow.ticket.key, inputs]);
+
+  const { solveRequest, dependenceRequest } = flow;
+  useEffect(() => {
+    if (solveRequest === null) return;
     const controller = new AbortController();
-    client.solve(inputs.item, inputs.target, inputs.assumptions, inputs.inventory, {}, controller.signal).then(
+    const { ticket, inputs: i, options } = solveRequest;
+    client.solve(i.item, i.target, i.assumptions, i.inventory, options, controller.signal).then(
       (result) => {
-        if (!controller.signal.aborted) setPlan({ inputs, status: { kind: 'ready', result } });
+        if (!controller.signal.aborted) send({ type: 'solved', ticket, result });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) setPlan({ inputs, status: { kind: 'error', message: errorMessage(error) } });
+        if (!controller.signal.aborted) send({ type: 'failed', ticket, message: errorMessage(error) });
       },
     );
     return () => controller.abort();
-  }, [client, inputs, hasTarget]);
+  }, [client, solveRequest]);
 
-  const status = planStatus(hasTarget, plan, inputs);
+  useEffect(() => {
+    if (dependenceRequest === null) return;
+    const controller = new AbortController();
+    const { ticket, inputs: i, main, options } = dependenceRequest;
+    client.dependence(i.item, i.target, i.assumptions, i.inventory, main, options, controller.signal).then(
+      (dependsOn) => {
+        if (!controller.signal.aborted) send({ type: 'dependenceChecked', ticket, dependsOn });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted) send({ type: 'failed', ticket, message: errorMessage(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [client, dependenceRequest]);
+
+  // A reported outcome follows the shown plan at once when it can, and the
+  // confirming solve runs behind it.
+  const onOutcome = (outcome: OutcomeView, next: NextStep): void => {
+    const action = applyOutcome(outcome, next);
+    const after = inputsOf(reducer(state, action));
+    const followed = followShown(flow, inputs, after, index);
+    dispatch(action);
+    send({ type: 'outcomeReported', inputs: after, followed });
+  };
+
+  const status = flowStatus(flow, inputs);
   const footer = footerView(index);
 
   return (
@@ -78,7 +111,7 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
         <ItemEditor index={index} item={state.item} dispatch={dispatch} />
         <TargetEditor index={index} itemType={state.item.itemType} target={state.target} dispatch={dispatch} />
       </div>
-      <PlanPanel index={index} state={state} status={status} dispatch={dispatch} />
+      <PlanPanel index={index} state={state} status={status} onOutcome={onOutcome} />
       <Settings index={index} assumptions={state.assumptions} inventory={state.inventory} dispatch={dispatch} />
       <footer className="app-footer">
         {STRINGS.footer.data}: {STRINGS.footer.build} {footer.build}, {STRINGS.footer.commit}{' '}

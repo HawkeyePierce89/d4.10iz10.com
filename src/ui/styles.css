@@ -153,6 +153,16 @@ body {
   border-style: dashed;
 }
 
+.plan-confirming,
+.dependence-pending {
+  font-style: italic;
+}
+
+.plan-changed {
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
 .warning,
 .safety.unsafe {
   border-left: 3px solid currentColor;

@@ -305,7 +305,7 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
 - Modify: `src/ui/App.tsx`, `src/ui/viewModel.ts`, `src/ui/strings.ru.ts`, `src/ui/components/PlanPanel.tsx`, `src/ui/components/VerdictPanel.tsx`, `src/ui/components/NextAction.tsx`, `src/ui/styles.css`, `src/ui/components.test.ts`
 - Modify only if the Task 6 budget was exceeded: `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/solve.worker.ts`, `src/solver/client.test.ts`
 
-- [ ] Add `planFlow.ts`, a pure state machine keyed by a content key of the inputs (not object identity).
+- [x] Add `planFlow.ts`, a pure state machine keyed by a content key of the inputs (not object identity).
   - State: current inputs, the shown result with its source (`solve` or `followed`), the plan origin being followed (if any), main status (`running`, `done` or `error`), dependence status (`pending`, `done` or `notNeeded`), and `changed`.
   - Events:
     - `edited(inputs)`: show nothing yet, solve; clears the followed origin;
@@ -315,24 +315,28 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
     - `failed(inputs, error)`.
   - Stale events (other inputs) are ignored.
   - `solved` replaces a followed result and sets `changed` when the verdict or the next step's action differs.
-- [ ] App wiring:
+  - Done. `inputsKey` is canonical JSON of the inputs (keys sorted). The answers (`solved`, `dependenceChecked`, `failed`) carry a ticket, the content key plus a run number (one per edit or report), instead of the inputs: a report that leaves the inputs unchanged ("not offered" on a row that already holds the slot) still starts a new confirmation, and an answer to the earlier run is stale. The state also names the requests to run (`solveRequest`, `dependenceRequest`), so App only executes them. `followShown` follows the shown result and returns null when that result is not for the current inputs; `flowStatus` gives the page status. A failed dependence check shows the error, as a failed combined solve did before.
+- [x] App wiring:
   - the outcome handler calls `followPlan` from the shown result, then dispatches `reportOutcome` and sends `outcomeReported`;
   - every other edit sends `edited`;
   - one effect per inputs key starts the main solve with the dependence check off. While a followed result is shown, it passes `planOrigin` (or the equivalent fix chosen in Task 6);
   - after `solved`, it starts the dependence request when the verdict is not `done` or `impossible`;
   - a newer input aborts both requests;
   - the player can report the next outcome while a confirmation is still running.
-- [ ] If any `followPlan` call measured in Task 6 exceeded 50 ms, move it behind the worker client instead of blocking the page:
+  - Done. The dependence request starts when the solved result has `dependenceChecked: false`, i.e. `needsDependenceCheck`: not for done, nor for impossible on an invalid item. An impossible verdict on a valid item is still checked, because it can depend on a possibility assumption (the families case in `planFlow.test.ts`). `PlanPanel` takes an `onOutcome` callback instead of `dispatch`. The old `planStatus` (object identity) is gone.
+- [x] If any `followPlan` call measured in Task 6 exceeded 50 ms, move it behind the worker client instead of blocking the page:
   - add a `follow` request kind;
   - run it on a second worker instance owned by the client, so it never waits behind a running confirmation or a worker restart;
   - the outcome handler shows the followed step when the request resolves; a client test covers it.
 
   Otherwise `followPlan` stays a direct call.
-- [ ] Interface, Russian strings:
+  - Not needed: the Task 6 maximum was 35.1 ms (ring probe without prisms, best of 3), under 50 ms. `followPlan` stays a direct call. Only a run under a load average above 60 went over (76.5 ms).
+- [x] Interface, Russian strings:
   - "plan is being confirmed" status while a followed step is shown;
   - a noticeable `role="alert"` notice when the fresh plan changed the step or verdict;
   - "checking dependence on unverified rules…" until the dependence check completes, then the badge and the list of rules.
-- [ ] Tests:
+  - Done: `STRINGS.verdict.confirming` (a `role="status"` line in the next step), `STRINGS.verdict.changed` (a `role="alert"` notice at the top of the plan) and `STRINGS.verdict.dependencePending` (in the verdict, in place of the badge and the list). `resultView` takes the flow flags.
+- [x] Tests:
   - the AC1 walk in `planFlow.test.ts`: for cases 1, 4, 5 and 6, at least five seeded reported outcomes each. At each step:
     - the followed step is shown before any `solved` event, and it is safe on a safe route;
     - after `solved`, the fresh result (solved the way the page runs it, with `planOrigin` while following) is shown, and `changed` is set exactly when they differ;
@@ -341,7 +345,9 @@ Apply these in the order the Task 3 phase timings justify, measuring after each.
   - stale events are ignored;
   - a manual edit never follows and never passes `planOrigin`;
   - a smoke render of the confirming and changed states.
-- [ ] Run `npm test` and `npm run typecheck`; both must pass before Task 9.
+  - Done in `planFlow.test.ts` and `components.test.ts`. The walk reports outcomes through the outcome views and the planner reducer, so prism counts go down as on the page. Cases 1, 4, 5 and 6, seeds 1 to 5: 211 reported outcomes, 204 followed steps, 0 changed on confirmation (boots 42, pants 56, ring 51, junk boots 55 followed).
+- [x] Run `npm test` and `npm run typecheck`; both must pass before Task 9.
+  - Done. 914 tests pass (performance test included), `npm run typecheck` passes.
 
 ### Task 9: Expensive safe route warning
 
