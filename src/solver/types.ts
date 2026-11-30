@@ -242,3 +242,90 @@ export interface Strategy {
    */
   omittedCases: number;
 }
+
+// --- The printed route: a straight recipe -------------------------------------
+
+/** A Cube recipe a recipe step (or its repair) crafts with. */
+export interface RecipeCraft {
+  recipe: string;
+  operation: OperationId;
+  /** The prism the recipe consumes; null for a recipe without one. */
+  prism: string | null;
+}
+
+/**
+ * What a step does:
+ * - `remove`: remove affixes until none of the named ones is left on an unlocked row;
+ * - `change`: reroll an affix until the item holds `want.need` of `want.affixes`;
+ * - `add`: add an affix, then repair until the item holds `want.need` of `want.affixes`;
+ * - `lock`: the Occultist keeps (locks) the affix of `want`;
+ * - `enchant`: the Occultist enchants a row until one of `want` is offered, and takes it.
+ */
+export type RecipeStepKind = 'remove' | 'change' | 'add' | 'lock' | 'enchant';
+
+/** The unwanted affixes a step acts on. */
+export interface RecipeApplies {
+  /** The starting item's own affixes the step acts on, by name, in the item's row order. */
+  named: readonly string[];
+  /** The step can act on an unwanted affix rolled along the way (not one of the starting item's own). */
+  leftover: boolean;
+  /** The step acts on the locked (Occultist) row. */
+  locked: boolean;
+}
+
+/** The aim of a step: the item holds at least `need` rows with one of `affixes`. */
+export interface RecipeWant {
+  /** Wanted (target) affixes; "any of" them when there are several. */
+  affixes: readonly string[];
+  need: number;
+}
+
+/**
+ * What a change or add does when its craft misses the aim: `reroll` repeats
+ * the repair craft; `removeAndAdd` crafts the repair (a removal) once, then
+ * the step's own craft again.
+ */
+export interface RecipeRepair {
+  kind: 'reroll' | 'removeAndAdd';
+  craft: RecipeCraft;
+}
+
+export interface RecipeRisk {
+  /** Kept (wanted) affixes the step's own crafts can hit. */
+  affixes: readonly string[];
+  /** Estimated chance, from the start, that the route loses a kept affix in this step. */
+  lossChance: number;
+}
+
+/**
+ * One step of a recipe. It is finished before the next one starts; the only
+ * condition it carries is about its own result.
+ */
+export interface RecipeStep {
+  kind: RecipeStepKind;
+  /** The step's Cube craft; null for an Occultist step (lock, enchant). */
+  craft: RecipeCraft | null;
+  appliesTo: RecipeApplies;
+  /** The aim of a change or add, the affix a lock keeps, or the affix an enchant takes; null for a removal. */
+  want: RecipeWant | null;
+  /** The repair of an add, or of a change that does not repeat its own craft; null otherwise. */
+  repair: RecipeRepair | null;
+  /** How many crafts (an enchant counts once) the step takes on every route to the target that does it; null when that varies. */
+  count: number | null;
+  /** Estimated expected crafting operations in the step, when it is done at all. */
+  expectedTries: number;
+  /** Estimated expected crafting operations spent in the step, from the start (the steps' sum is the recipe's). */
+  expectedOperations: number;
+  /** Estimated chance the route does the step at all. */
+  reachChance: number;
+  /** Null for a step that cannot lose a kept affix. */
+  risk: RecipeRisk | null;
+}
+
+/** The route as a straight recipe: do the steps top to bottom, until every affix of `goal` is on the item. */
+export interface Recipe {
+  goal: readonly string[];
+  steps: readonly RecipeStep[];
+  /** Steps left out at the end by the size cap. */
+  omittedSteps: number;
+}

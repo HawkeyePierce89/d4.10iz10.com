@@ -65,7 +65,7 @@ const OPERATION_PREFERENCE: Readonly<Record<OperationId, number>> = {
 };
 const OCCULTIST_PREFERENCE = 4;
 
-function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], nothingKept: boolean): MdpAction {
+export function toMdpAction(a: AbstractActionAnalysis, outcomes: MdpOutcome[], nothingKept: boolean): MdpAction {
   const materials: Record<string, number> = {};
   if (a.action.kind === 'cube') {
     materials[CUBE_MATERIAL] = 1;

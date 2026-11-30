@@ -1,0 +1,273 @@
+# Print a short straight recipe, not the optimal policy
+
+## Overview
+
+The branch `task/recipe-list` (head `637dec5`) prints the unrestricted optimal policy π\* as a decision list. On the player's ring (regression case 8) that is 5 items with 54 nested conditions and "21 items not shown". The player rejected it. This plan replaces the printed route with a **straight recipe**: an ordered list of steps done top to bottom. Each step is finished before the next one starts, and the only condition a step carries is about its own result ("если выпало другое").
+
+The solver searches a defined class of recipes exactly. It prints the best recipe by the player's priorities. Every figure is computed for that recipe as written. The unrestricted solver stays as the reference: it decides "impossible", supplies admissible bounds for the search, and adds one line when a clearly better route exists. The decision-list model (exception cases, guarded items, sub-lists, `lead`/`until`/`casesNote`, the 10 % margin and the rule-order search) is removed.
+
+## Context
+
+- Solver, reused: `src/solver/abstract.ts` (`abstractActionByKey`, `abstractPool`, tokens and rows), `src/solver/cost.ts` (`planSafe`, `policyUse`, `policyOccupation`, `policyValues`), `src/solver/risky.ts` (`planRisky`, `riskyPolicyUse`, `OPTIMAL`), `src/solver/explore.ts`, `src/solver/mdp.ts`, `src/solver/steps.ts`
+- Solver, changed: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/progress.ts`
+- Solver, removed: `src/solver/strategy.ts` (compile, select, conditions, exception cases, rule orders, margin; only what the recipe reuses survives, moved), `strategy.test.ts`, `strategySelect.test.ts`, `strategy.bounds.test.ts`, `strategyWalk.test.ts`, `testStrategyWalk.ts`, `testPolicy.ts` (where nothing else uses it)
+- Solver, new: `src/solver/recipe.ts` (the recipe model, its semantics, validity and exact evaluation), `src/solver/recipeSearch.ts` (the search), `src/solver/testRecipeWalk.ts`, `src/solver/testRecipeReference.ts` (exhaustive enumerator for small inputs)
+- Tests touched: `solve.test.ts`, `solve.errors.test.ts`, `regression.test.ts`, `property.test.ts`, `exactness*.test.ts`, `testExactness.ts`, `fixtures/exactness.json`, `perf.test.ts`, `progress.test.ts`, `client.test.ts`
+- UI: `src/ui/strategyView.ts` is replaced by `recipeView.ts`, `components/StrategyList.tsx` by `RecipeList.tsx`; also `viewModel.ts`, `components/PlanPanel.tsx`, `components/VerdictPanel.tsx`, `strings.ru.ts`, `styles.css`, `styles.test.ts`, `components.test.ts`, `viewModel.test.ts`, `planFlow.test.ts`
+- Docs: `README.md`, `CLAUDE.md`
+- Unchanged: `src/rules/**` (rules, rarity fix, kept-row model), `src/solver/testReference.ts`, `PlannerState` (so no `SESSION_FORMAT` bump), `SCHEMA_VERSION`
+- No new dependencies.
+
+### The recipe class (solver terms, no game names)
+
+A recipe is a list of steps. It is executed over the abstract MDP with a cursor `(state, step index, phase)`. At entry, a step whose stop condition already holds does nothing. The step kinds:
+
+- **remove** `(removeRecipe r, tokens T)`: do `r` while an unlocked row holds a token of `T`. `T` is the set of unwanted tokens it names.
+- **change** `(reroll recipe r, named tokens T, want W, need c, repair q?)`: do `r`. Then, while fewer than `c` tokens of `W` are on the item, do `q` (a reroll recipe) if a repair is given, otherwise `r` again.
+- **add** `(addRecipe r, want W, need c, repair)`: do `r`. While fewer than `c` tokens of `W` are on the item, apply the repair. The repair is `reroll q` (repeat `q`) or `removeAndAdd q` (`q` once, then `r` again).
+- **lock** `(target tokens L)`: Occultist keep on the unlocked row that holds a token of `L`.
+- **enchant** `(row token or the locked row, target token t)`: Occultist enchant of that row into `t`, repeated until `t` is offered. This is the existing abstract Occultist action.
+
+`W` is either every missing target token the action can produce at that point, or a single one of them. A recipe is **admissible** only when all of these hold:
+
+- at every reachable cursor, the prescribed action is legal;
+- a lock or enchant finds exactly one row to act on;
+- every step ends with probability 1;
+- every non-FAIL end state is the goal.
+
+The search only returns admissible recipes. A step's risk is the set of kept tokens its own actions can hit at reachable cursors, and its loss chance is the FAIL mass produced inside it. Step loss chances sum to 1 − the success chance.
+
+### Ranking
+
+1. If some safe recipe exists (every action safe, goal surely reached), print a safe one: fewest expected operations, then fewest expected prisms, then fewest steps.
+2. Otherwise: highest success chance (within `OPTIMAL`, 1e-9), then fewest expected operations, then fewest steps.
+
+Remaining ties break on a deterministic canonical step order. There is no cost margin.
+
+## Development Approach
+
+- **Testing approach**: Regular (code first, then tests), with the exhaustive reference enumerator written alongside the search.
+- Complete each task fully before moving to the next.
+- Follow `CLAUDE.md`:
+  - layering, and no game names in rules or solver logic (step kinds come from operation ids and prism filters in the data);
+  - Russian UI text in `strings.ru.ts`, colours through tokens;
+  - pure UI modules, markup smoke-tested with `react-dom/server`;
+  - no machine-specific paths;
+  - do not edit `testReference.ts`.
+- Exactness first, then speed. A pruning rule or bound that can change a result is dropped, never approximated. A deterministic node cap (`RECIPE_NODE_CAP`, raising `RecipeSearchCapError`, handled like `ExplorationCapError` across the worker boundary) is only a safety net, and a test asserts that no case, probe or corpus entry reaches it.
+- If a criterion cannot be met, stop and report. This applies to:
+  - the class has no route where the unrestricted solver has one;
+  - the ring cannot be printed in 12 steps;
+  - an exact search cannot be made fast enough (the Task 2 feasibility gate).
+
+  Never pin a bad result as expected.
+- Between the solver switch (Task 3) and the recording task (Task 7), the exactness suites check only the regenerated inputs and determinism. The staged-list fixture is deleted in Task 3. The comparison returns in Task 7 against the one new recording.
+- **CRITICAL: every task MUST include new/updated tests**
+- **CRITICAL: all tests must pass before starting next task**
+
+## Implementation Steps
+
+### Task 1: Recipe model and exact evaluation
+
+**Files:**
+- Create: `src/solver/recipe.ts`, `src/solver/recipe.test.ts`
+- Modify: `src/solver/types.ts`
+
+- [x] Define the structured-clonable result types in `types.ts`:
+  - `RecipeStep`: kind, `operation`/`recipe`/`prism` or Occultist, `appliesTo` (starting names, or a marker for a rolled leftover), `want`, `repair`, `count` (fixed count or null), `expectedTries`, `expectedOperations`, `reachChance`, `risk` (`{ affixes, lossChance }` or null);
+  - `Recipe`: `goal`, `steps`, `omittedSteps`.
+- [x] Implement the solver-side step semantics above on abstract states, using `abstractActionByKey` with a per-solve cache of analyses keyed by state code and action key.
+- [x] Build the recipe's product chain `(state, step, phase)` as an `Mdp` with one action per state, and evaluate it with the existing policy evaluation (`riskyPolicyUse` / `policyUse` / `policyOccupation`). This gives:
+  - success chance and expected materials;
+  - per step: reach chance, operations, loss chance, the kept tokens hit, expected tries, and a fixed count when every path does the step the same number of times.
+- [x] Implement the admissibility check: legal action at every reachable cursor, a unique row for lock/enchant, termination with probability 1, goal-or-FAIL end states. An inadmissible recipe is rejected with a reason.
+- [x] Implement incremental belief propagation (entry distribution of step k → exit distribution, by solving the step's in-step absorbing chain). The search uses this; it must agree with the product-chain evaluation.
+- [x] Tests:
+  - hand-written recipes on the ring (remove all four, then adds with repairs and a lock) and on a Legendary case (change in place): exact figures checked against hand computation where small;
+  - step risks sum to 1 − success, and step operations sum to the recipe's;
+  - incremental propagation equals product-chain evaluation within 1e-9;
+  - inadmissible recipes (illegal action, ambiguous lock, non-terminating loop, non-goal end) are rejected;
+  - a risk appears only on steps whose own action can hit a kept row.
+- [x] Run `npx vitest run src/solver/recipe.test.ts` and `npm run typecheck`, then the full suite.
+
+### Task 2: Exact recipe search
+
+**Files:**
+- Create: `src/solver/recipeSearch.ts`, `src/solver/recipeSearch.test.ts`, `src/solver/testRecipeReference.ts`
+- Modify: `src/solver/progress.ts`, `src/solver/progress.test.ts`
+
+- [ ] Generate candidate steps from a belief using only operation semantics, recipe prism filters and tokens:
+  - remove: one per usable remove recipe, with `T` = the unwanted unlocked tokens it matches;
+  - change: per reroll recipe, with `W` options and optional reroll repairs;
+  - add: per add recipe, with `W` options and the repairs `reroll q` / `removeAndAdd q`;
+  - lock: per target token present;
+  - enchant: per row × missing target token.
+- [ ] **Feasibility gate (the first thing proven in this task, right after candidate generation; nothing else is built on the search before it passes).** Implement the search core: depth-first branch-and-bound over beliefs, with steps ≤ 20 and these pieces:
+  - a memo keyed on the normalised belief;
+  - for safe beliefs (every state in the safe win set), an admissible lower bound on cost: operations so far + Σ b(s)·safe-optimal operations(s) from `planSafe`;
+  - for risky beliefs, an admissible upper bound on chance: Σ b(s)·V\*(s) from `planRisky`;
+  - candidate ordering by bound, so a good incumbent comes early;
+  - the lexicographic ranking from the Overview;
+  - a deterministic tie-break;
+  - `RECIPE_NODE_CAP` / `RecipeSearchCapError`.
+
+  Run it on the player's ring (case 8), case 5, case 4 and the empty-amulet probe, and record the nodes expanded and the wall time of each in the Notes. The limit: the recipe phase takes at most 2 s on each of them on this machine, and the node cap is never reached. If the full class misses the limit, the only allowed remedy is to narrow the class by a stated canonical form, for example:
+  - steps on the starting item's unwanted rows come first, in one fixed order;
+  - each target affix or any-of group is produced by exactly one add or change step;
+  - the lock comes directly after the step that produced its affix.
+
+  The search stays exact over the narrowed class. Record the narrowing and what it costs on the cases (chance and operations against the full class where the full class finishes) in the Notes. Approximation, a time limit or a heuristic cut are not allowed. If the narrowed class still misses the limit, stop and report before Task 3.
+- [ ] Add a test-only `bounds: false` mode (memo kept, bounds off) to cross-check the pruning.
+- [ ] Progress: replace the `strategy` stage with a `recipe` stage. Report once per fixed number of expanded beliefs (a cheap counter, as a pass). Results must be identical with and without a sink.
+- [ ] Write the exhaustive enumerator in `testRecipeReference.ts` (every admissible recipe up to a small depth, in the class as finally fixed by the gate).
+- [ ] Tests:
+  - on small synthetic inputs and small corpus items, the search equals the exhaustive enumerator: same objective, same recipe after the tie-break;
+  - on the regression cases and probes, `bounds: false` gives the same objective;
+  - the search is deterministic;
+  - the progress stage is reported and progress tests are updated.
+- [ ] Run the touched test files, then the full suite.
+
+### Task 3: Solve pipeline prints the recipe; the decision list goes
+
+**Files:**
+- Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/solve.test.ts`, `src/solver/solve.errors.test.ts`, `src/solver/regression.test.ts`, `src/solver/property.test.ts`, `src/solver/client.test.ts`, `src/solver/exactness*.test.ts`, `src/solver/testExactness.ts`
+- Delete: `src/solver/strategy.ts` (after moving anything the recipe still needs), `src/solver/strategy.test.ts`, `src/solver/strategySelect.test.ts`, `src/solver/strategy.bounds.test.ts`, `src/solver/strategyWalk.test.ts`, `src/solver/testStrategyWalk.ts`, `src/solver/testPolicy.ts` (if unused), `src/solver/fixtures/exactness.json`
+
+- [ ] Update `SolveResult`:
+  - `strategy` becomes `recipe`, truncated to `MAX_RECIPE_STEPS` = 20 with `omittedSteps`; it is `null` in the no-recipe state below;
+  - `shape` becomes the recipe shape (per step: kind, recipe/Occultist, named affixes, want, repair);
+  - `alternative` holds the at-hand risky recipe;
+  - new `reference: { verdict: 'safe' | 'risky'; successChance: number } | null`, set when the unrestricted solver has a safe route and no safe recipe exists, or when its chance beats the recipe's by more than 0.01, and always set in the no-recipe state;
+  - new `noRecipe: boolean`: the unrestricted solver has a route and the recipe class has none. This is a plain result state that crosses the worker boundary as data, never as an error.
+  - `DependenceMain` compares verdict and recipe shape (the no-recipe state included). `toError` handles `RecipeSearchCapError`.
+- [ ] Rewrite `solveCore`:
+  - "impossible" still comes from the unrestricted solver;
+  - the verdict is the recipe's (safe / safe if you farm / risky);
+  - the farming sets are searched with the recipe search, using the unrestricted safe win set as a cheap necessary prefilter; the recommended set is the one whose safe recipe has the fewest expected operations;
+  - the cost warning's figure and its `cheaperWith` come from recipe searches;
+  - when the unrestricted solver finds a route and the class has none, return the no-recipe state (`noRecipe: true`, `recipe: null`, `reference` with the unrestricted verdict and chance). It is a class defect to fix, never a verdict, and never a thrown error.
+- [ ] Remove `strategyBudget`, `STATABLE_COST_MARGIN`, `STRATEGY_SEARCH_BUDGET`, list conditions, exception cases and guarded items, and the code and tests that only served them.
+- [ ] Exactness suites: delete the staged-list fixture. Until Task 7, the suites check only that the corpus inputs regenerate from their definitions and that solves are deterministic.
+- [ ] Tests:
+  - solve/regression/property tests assert the recipe verdicts and invariants: risks sum to 1 − chance, operations sum, every step names what it acts on, the `reference` rule;
+  - no no-recipe state and no `RecipeSearchCapError` on the cases, probes or the 300-item corpus;
+  - client/protocol round-trip of the new fields, including a synthetic no-recipe result.
+- [ ] Run the full suite and `npm run typecheck`.
+
+### Task 4: Following the printed recipe works (walk test)
+
+**Files:**
+- Create: `src/solver/testRecipeWalk.ts`, `src/solver/recipeWalk.test.ts`
+
+- [ ] Write a concrete interpreter: given the full recipe, a cursor and a concrete `ItemState`, return the concrete action (through `toConcreteAction`) and the next cursor. Play it against the rules layer with seeded random outcomes.
+- [ ] On the ring, every regression case and probe, and a seeded corpus sample, assert:
+  - at every reached state the recipe gives an action, or the walk is at the goal or a loss;
+  - the success frequency matches the printed chance within 4 standard errors;
+  - a safe recipe reaches the goal on every walk;
+  - each step's printed count holds on every walk, and its reach chance matches the share of walks that reach it.
+- [ ] Carry the `KNOWN_ESTIMATE_GAPS` rule over unchanged: a measured abstraction cause, a strict match under `weights: uniform`, at most 4 SE + 0.03. Never add an entry to hide a recipe fault.
+- [ ] Run the new test, then the full suite.
+
+### Task 5: The page prints the recipe
+
+**Files:**
+- Create: `src/ui/recipeView.ts`, `src/ui/recipeView.test.ts`, `src/ui/components/RecipeList.tsx`
+- Modify: `src/ui/viewModel.ts`, `src/ui/components/PlanPanel.tsx`, `src/ui/components/VerdictPanel.tsx`, `src/ui/strings.ru.ts`, `src/ui/styles.css`, `src/ui/styles.test.ts`, `src/ui/components.test.ts`, `src/ui/viewModel.test.ts`, `src/ui/planFlow.test.ts`
+- Delete: `src/ui/strategyView.ts`, `src/ui/strategyView.test.ts`, `src/ui/components/StrategyList.tsx`
+
+- [ ] Write `recipeView.ts` (pure, imports `format.ts`), one short line per step:
+  - remove: "Remove Affix + Protector's Tuning Prism: Maximum Life, Life on Kill — 2 раза", or without a prism;
+  - change: "Chaotic Reroll + … : Fire Resistance — повторять, пока не выпадет …";
+  - add: "Add Affix + …: нужно одно из …; если выпало другое — Focused Reroll + …, повторять, пока не выпадет нужное — в среднем N";
+  - lock: "Occultist: закрепить …";
+  - enchant: "Occultist: зачаровывать …, пока не предложат …".
+- [ ] Naming rules: an affix from the starting item is named concretely; a rolled leftover is "выпавшее свойство" / "лишнее свойство"; an obtained wanted affix of an "any of" step is "полученное свойство".
+- [ ] Mark risk on the step itself: the kept affixes it can hit and its loss chance.
+- [ ] `RecipeList` is a flat, hook-free `<ol>` with no nested lists.
+- [ ] Add the truncation line for more than 20 steps, the materials line, the re-plan line, and the `reference` line ("есть маршрут надёжнее: …" / its chance) in the verdict block.
+- [ ] The no-recipe state: a `resultView` state in `viewModel.ts` that shows the reference verdict and chance, one plain line from a new string in `strings.ru.ts` (for this item no short recipe was found), and no list.
+- [ ] Remove the sub-list styles and strings; the colour tokens and contrast pairs stay valid.
+- [ ] Tests:
+  - `recipeView` texts for every step kind;
+  - a markup test over every regression case and probe: no nested `ol`/`ul` in the plan, and none of the forbidden wordings ("на незакреплённых строках", "(оценка)", "может не понадобиться", "пока не выполнится", brackets, and "и"/"или" joining conditions);
+  - for the ring with every prism at hand: at most 12 steps, the steps pinned in order (operation, prism, affix), starting by removing or changing the four unwanted affixes and ending at the target;
+  - `reference` line rendering;
+  - the no-recipe state: the view model from a synthetic no-recipe result gives the reference verdict and chance and the plain line; the markup has that line and no `<ol>`;
+  - the view-model, plan-flow and component tests updated.
+- [ ] Run the UI tests, then the full suite.
+
+### Task 6: Measurements and performance
+
+**Files:**
+- Create: `src/solver/recipe.bounds.test.ts`
+- Modify: `src/solver/perf.test.ts`, `src/solver/recipeSearch.test.ts` (if needed)
+
+- [ ] `recipe.bounds.test.ts` logs and asserts the following on the cases, probes and corpus:
+  - step counts: ≤ 20 without truncation for every case and probe, ≤ 12 for the ring;
+  - the distribution of the chance gap and the operations gap to the unrestricted optimum;
+  - how often the `reference` line appears;
+  - the optimality cross-check (`bounds: false` equal objective) on the cases, probes and a corpus sample.
+- [ ] Rework `perf.test.ts`:
+  - time the main result, including the recipe search, with the `recipe` phase reported;
+  - keep the progress-gap assertion with the `recipe` stage;
+  - replace the selection-cost rule with this one: an entry whose reference solve meets its target must meet it with the recipe search, after optimisation (better candidate order, memo and bounds; never approximation);
+  - list any remaining miss in `KNOWN_OVER_TARGET` with its measured phase breakdown and cause.
+- [ ] Record the figures, step counts, gaps and line frequency in this plan's Notes.
+- [ ] Run the full suite.
+
+### Task 7: Record the exactness fixture once, from the final solver
+
+**Files:**
+- Modify: `src/solver/testExactness.ts`, `src/solver/exactness.test.ts`, `src/solver/exactness.named.test.ts`, `src/solver/exactness.split.test.ts`
+- Create: `src/solver/fixtures/exactness.json`
+
+- [ ] Rewrite `project` for recipes:
+  - per printed step: kind, action, prism, applies-to, want, repair, count, risk mark with loss chance;
+  - then `omittedSteps`, verdict, reasons, success chance, `materials.operations` and `materials.prisms`, farming, the alternative's chance, `reference`, `noRecipe`, `dependsOn`;
+  - numbers compare within 1e-9 relative; everything else compares exactly.
+- [ ] Commit the final solver. Record with `RECORD_EXACTNESS_FIXTURE=1`, with `solver: recipe` and a `note` that names the recording commit. Then restore the comparison through `solve` and the split worker path.
+- [ ] Run the full suite.
+
+### Task 8: Verify acceptance criteria
+
+- [ ] `npm run typecheck`
+- [ ] `npm test` (long timeout or in the background)
+- [ ] `npm run test:coverage` (80 % on `src/rules`, `src/solver`, `scripts/data`)
+- [ ] `npm run build`
+- [ ] Confirm no scratch files are in the worktree, and `scripts/localPaths.test.ts` is green.
+- [ ] Browser check on the built page through `npm run preview` (vite preview): the ring (case 8) from an empty page to the printed list; write the step count and the first and last step into the Notes, with a screenshot-level description of the list.
+- [ ] Browser check: a Legendary item (case 4).
+- [ ] Browser check: a safe case (case 6).
+- [ ] Browser check: a risky case (case 5).
+- [ ] Browser check: at 320 px width in the light and the dark theme.
+- [ ] Go through the ticket's acceptance criteria 1 to 9 one by one and write the result of each (met, with the evidence: test name, figure or observation) into the Notes.
+
+### Task 9: Update documentation
+
+- [ ] README:
+  - the page and "How the route is chosen" describe the recipe class, the ranking, the `reference` line, the no-recipe state, the 20-step cap and the step wording;
+  - drop the decision-list, margin and exception sections;
+  - update the performance table and the exactness paragraph (the new recording commit, the retired staged-list fixture).
+- [ ] `CLAUDE.md`:
+  - the `SolveResult` fields (`recipe`, `shape`, `alternative`, `reference`, `noRecipe`) and `DependenceMain`;
+  - `recipeView.ts` / `RecipeList`;
+  - the recipe invariants (admissibility, exact figures, risks summing, no nested list), the search's exactness rule, any canonical-form narrowing from the Task 2 gate, the node cap, the new perf rule, the fixture (`solver: recipe`);
+  - remove the decision-list, margin and budget rules.
+
+## Notes
+
+To be filled during implementation:
+
+- the feasibility gate (Task 2): nodes expanded and wall time of the recipe phase on case 8, case 5, case 4 and the empty-amulet probe; any canonical-form narrowing and its cost on the cases;
+- step counts per regression case and probe;
+- the ring's printed list, step by step;
+- the distribution of the gap to the unrestricted optimum (chance and operations) over the cases, probes and corpus;
+- how often the `reference` line appears;
+- performance figures and any listed miss with its cause;
+- the fixture recording commit;
+- the browser check (Task 8);
+- the result of each acceptance criterion (Task 8).
+
+## Post-Completion
+
+- Fill the Chrome timing table in README if measured.
