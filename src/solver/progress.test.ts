@@ -7,7 +7,7 @@ import { STATES_REPORT_EVERY } from './explore.ts';
 import { chanceFloorPercent, createProgressReporter, throttleSink, type SolveProgress, type SolveStage } from './progress.ts';
 import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
 import { checkDependence, profileSolve, solve } from './solve.ts';
-import { RANDOM_SETS, randomInput, randomName } from './testExactness.ts';
+import { FAST_RISKY, RANDOM_SETS, randomInput, randomName } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
 
 const TIMEOUT_MS = 300_000;
@@ -69,48 +69,6 @@ function expectChanceBound(reports: readonly SolveProgress[], result: SolveResul
 
 /** The possibility assumptions the dependence check re-solves under the default settings. */
 const ALTERNATIVES = POSSIBILITY_ASSUMPTIONS.filter((id) => alternativeValue(id, DEFAULT_ASSUMPTIONS[id]) !== undefined).length;
-
-/**
- * Risky samples of the seeded corpus, as (random set, slot, seed): the inputs
- * `randomInput` regenerates, whose main result took under 400 ms when this
- * list was chosen (under the corrected Legendary rule); the slower risky
- * samples are left out.
- */
-const FAST_RISKY: readonly (readonly [set: string, slot: number, seed: number])[] = [
-  ['general', 14, 20261149],
-  ['general', 71, 20261219],
-  ['general', 81, 20261229],
-  ['general', 83, 20261232],
-  ['general', 87, 20261238],
-  ['general', 105, 20261259],
-  ['general', 111, 20261266],
-  ['general', 149, 20261309],
-  ['general', 159, 20261322],
-  ['general', 160, 20261323],
-  ['general', 162, 20261330],
-  ['general', 171, 20261343],
-  ['general', 172, 20261345],
-  ['general', 173, 20261347],
-  ['general', 177, 20261352],
-  ['general', 187, 20261365],
-  ['general', 193, 20261371],
-  ['general', 194, 20261372],
-  ['kept', 8, 1000008],
-  ['kept', 11, 1000011],
-  ['kept', 21, 1000021],
-  ['kept', 22, 1000022],
-  ['kept', 42, 1000042],
-  ['kept', 44, 1000044],
-  ['kept', 51, 1000051],
-  ['kept', 52, 1000052],
-  ['kept', 55, 1000055],
-  ['kept', 56, 1000056],
-  ['kept', 59, 1000059],
-  ['kept', 62, 1000062],
-  ['kept', 66, 1000066],
-  ['kept', 78, 1000078],
-  ['kept', 81, 1000081],
-];
 
 describe('progress reporter', () => {
   it('behind the worker\'s throttle, posts the first report at once, then at most one per interval, with the latest snapshot', () => {

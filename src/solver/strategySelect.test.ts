@@ -24,20 +24,11 @@ import {
 } from './strategy.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import { RANDOM_SETS, randomInput } from './testExactness.ts';
-import { optimalPolicy, type OptimalPolicy } from './testPolicy.ts';
+import { optimalPolicy, selectionInput, type OptimalPolicy } from './testPolicy.ts';
 import type { Strategy } from './types.ts';
 import { policyReachable, policyReachesGoalSurely } from './winning.ts';
 
 const close = (x: number, y: number, tolerance = 1e-6): boolean => Math.abs(x - y) <= tolerance * Math.max(1, Math.abs(x), Math.abs(y));
-
-function selectionInput(p: OptimalPolicy): SelectionInput {
-  return {
-    g: p.g,
-    policy: p.policy,
-    plan: p.risky === null ? { kind: 'safe', plan: planSafe(p.g) } : { kind: 'risky', plan: p.risky },
-    concreteStart: p.state,
-  };
-}
 
 /** The selection, with a progress sink, checked to be the same as without one; the reports are one pass per evaluation in the `strategy` stage. */
 function select(input: SelectionInput, options: Omit<SelectionOptions, 'reporter'> = {}): StrategySelection {

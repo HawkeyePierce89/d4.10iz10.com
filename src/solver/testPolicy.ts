@@ -14,6 +14,7 @@ import { planSafe } from './cost.ts';
 import { GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { planRisky, type RiskyPlan } from './risky.ts';
 import { smallestSets } from './solve.ts';
+import type { SelectionInput } from './strategy.ts';
 
 export interface OptimalPolicy {
   kind: 'safe' | 'risky';
@@ -86,4 +87,14 @@ export function optimalPolicy(input: PolicyInput): OptimalPolicy | null {
   });
   const best = [...options].sort((x, y) => (y.value.plan.success[y.value.g.start] ?? 0) - (x.value.plan.success[x.value.g.start] ?? 0))[0];
   return best === undefined ? null : { kind: 'risky', g: best.value.g, policy: best.value.plan.policy, state, risky: best.value.plan };
+}
+
+/** The selection's input for π*: its graph, policy and plan (the safe plan rebuilt on its graph). */
+export function selectionInput(p: OptimalPolicy): SelectionInput {
+  return {
+    g: p.g,
+    policy: p.policy,
+    plan: p.risky === null ? { kind: 'safe', plan: planSafe(p.g) } : { kind: 'risky', plan: p.risky },
+    concreteStart: p.state,
+  };
 }

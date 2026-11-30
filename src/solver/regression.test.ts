@@ -30,7 +30,7 @@ import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/ty
 import { CASES, NO_PRISMS, PRISM, type RegressionCase } from './regressionCases.ts';
 import { solve } from './solve.ts';
 import { STATABLE_COST_MARGIN } from './strategy.ts';
-import type { RouteStep, SolveResult } from './types.ts';
+import type { ListAction, RouteStep, SolveResult } from './types.ts';
 
 const memo = new Map<string, SolveResult>();
 
@@ -361,6 +361,57 @@ describe('regression 8: rare ring with four affixes', () => {
     expect(r.next?.analysis.keptHits).toEqual([]);
     expect(r.policySteps.some((step) => cubeOf(step)?.operation === 'removeAffix' && step.rows.length === 4)).toBe(true);
     expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
+  });
+
+  /** The actions an item of the full list prints, as "operation prism" (the prism's name without "Tuning Prism"), in order, each once. */
+  const itemActions = (shape: string): string[] => {
+    const prism = (id: string | null): string => (id === null ? 'no prism' : (gameIndex.prisms.find((p) => p.id === id)?.name.replace(' Tuning Prism', '') ?? id));
+    const label = (a: ListAction): string => (a.kind === 'cube' ? `${a.operation} ${prism(a.prism)}` : a.into === 'keep' ? 'Occultist keep' : 'Occultist enchant');
+    return [...new Set((JSON.parse(shape) as { actions: ListAction[] }).actions.map(label))];
+  };
+
+  // Criterion 1, solver side. The ticket expected a list of 10 to 15 items
+  // that removes the four affixes first. The best route within the player's
+  // priorities is π* itself (26 items, 196 lines): stripping first keeps
+  // the chance but costs 24.46 expected operations against π*'s 21.62
+  // (+13 %, beyond the 10 % margin), and no rule order keeps the chance.
+  // The plan's Notes (Task 5) record why. Pinned as it is.
+  it('prints π*’s route: 26 items, the page showing the first 5 and the count of the rest', () => {
+    const r = run(c);
+    expect(r.strategy?.goal).toEqual(c.target.affixes);
+    expect(r.shape).toHaveLength(26);
+    expect(r.strategy?.items).toHaveLength(5);
+    expect(r.strategy?.omittedItems).toBe(21);
+    expect(r.strategy?.omittedLines).toBe(137);
+    expect(JSON.parse(r.shape[0] as string).appliesTo).toEqual(['Strength', 'All Damage Multiplier', 'Fire Damage Multiplier', 'Physical Damage Multiplier', 'Attack Speed', 'Damage Over Time Multiplier']);
+    expect(r.shape.map(itemActions)).toEqual([
+      ['focusedReroll Aggressive'],
+      ['Occultist enchant'],
+      ['removeAffix Resourceful', 'chaoticReroll Chromatic', 'chaoticReroll Resourceful'],
+      ['focusedReroll Aggressive', 'removeAffix no prism', 'addAffix Aggressive'],
+      ['removeAffix Pragmatic', "removeAffix Protector's", 'removeAffix Chromatic', 'focusedReroll Aggressive', 'removeAffix Aggressive', "chaoticReroll Protector's", 'chaoticReroll Pragmatic'],
+      ['focusedReroll Aggressive', "removeAffix Protector's", 'removeAffix Chromatic', 'removeAffix Aggressive', 'chaoticReroll Chromatic', "chaoticReroll Protector's"],
+      ['addAffix Pragmatic'],
+      ['Occultist enchant', "removeAffix Protector's", 'removeAffix Chromatic', 'focusedReroll Pragmatic'],
+      ['removeAffix Aggressive', "removeAffix Adept's", 'removeAffix no prism', 'focusedReroll Chromatic', "removeAffix Protector's", 'Occultist enchant'],
+      ['focusedReroll Chromatic', "removeAffix Protector's", 'Occultist enchant'],
+      ['removeAffix Resourceful', 'chaoticReroll Resourceful'],
+      ["removeAffix Protector's", 'removeAffix Chromatic', 'focusedReroll Chromatic', 'chaoticReroll Chromatic', 'Occultist enchant'],
+      ['removeAffix Aggressive', "removeAffix Adept's", 'removeAffix no prism', "removeAffix Protector's", 'focusedReroll Chromatic', 'Occultist enchant'],
+      ["removeAffix Protector's", 'focusedReroll Chromatic', 'removeAffix Chromatic', 'chaoticReroll Chromatic', 'Occultist enchant'],
+      ["removeAffix Protector's", 'Occultist enchant'],
+      ['focusedReroll Chromatic', 'Occultist enchant'],
+      ["removeAffix Protector's", 'focusedReroll Chromatic', 'chaoticReroll Chromatic', 'Occultist enchant'],
+      ['Occultist enchant'],
+      ['Occultist enchant'],
+      ['Occultist enchant'],
+      ['focusedReroll Aggressive', "removeAffix Adept's", 'removeAffix no prism', 'focusedReroll Chromatic', "removeAffix Protector's", 'Occultist enchant'],
+      ['focusedReroll Aggressive', "removeAffix Adept's", 'removeAffix no prism', "removeAffix Protector's", 'focusedReroll Chromatic', 'Occultist enchant'],
+      ['focusedReroll Chromatic', 'Occultist enchant'],
+      ["removeAffix Protector's"],
+      ["removeAffix Adept's"],
+      ['addAffix Aggressive'],
+    ]);
   });
 });
 
