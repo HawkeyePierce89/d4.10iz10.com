@@ -344,18 +344,18 @@ The constants and the rest of the selection:
 - Create: `src/solver/fixtures/exactness.json`
 - Modify: `src/solver/perf.test.ts`, `src/solver/strategy.ts` (the budget, only under the rule below)
 
-- [ ] Performance: the targets stay (1 s per case main result, 4 s per probe), and the timed solve now includes the selection. Drop the `followPlan` budget. For every regression case and probe, measure the main result twice: once with the selection (the default budget) and once without it (budget 1, π\* compiled only). Log both in the test output.
-- [ ] Apply the selection-cost rule:
+- [x] Performance: the targets stay (1 s per case main result, 4 s per probe), and the timed solve now includes the selection. Drop the `followPlan` budget. For every regression case and probe, measure the main result twice: once with the selection (the default budget) and once without it (budget 1, π\* compiled only). Log both in the test output.
+- [x] Apply the selection-cost rule:
   - an entry that meets its target without the selection must also meet it with the selection. If the selection pushes such an entry over its target × `PERF_MARGIN`, lower `STRATEGY_SEARCH_BUDGET` deterministically (by evaluation count: 48 → 32 → 24 → 16 → 8) until every such entry meets it. Never add such an entry to `KNOWN_OVER_TARGET`. After a budget change, re-run the Task 5 bound tests and record the new figures;
   - an entry that misses its target even without the selection goes in `KNOWN_OVER_TARGET`, with that reason and the measured figures, as today. No result is approximated.
-- [ ] Keep the progress-gap assertion (the largest raw gap < 1 s) on the slowest main results, including the `strategy` stage.
-- [ ] After the last solver change (including any budget change), record the fixture once with `RECORD_EXACTNESS_FIXTURE=1`: the regression cases (case 8 included) and the probes, with the dependence check, plus 200 `general` and 100 `kept` samples. The note names the commit it was recorded on top of and says never to re-record it from a later solver. Restore the compare suites, through `solve` and the split worker path.
-- [ ] Record in the Notes:
+- [x] Keep the progress-gap assertion (the largest raw gap < 1 s) on the slowest main results, including the `strategy` stage.
+- [x] After the last solver change (including any budget change), record the fixture once with `RECORD_EXACTNESS_FIXTURE=1`: the regression cases (case 8 included) and the probes, with the dependence check, plus 200 `general` and 100 `kept` samples. The note names the commit it was recorded on top of and says never to re-record it from a later solver. Restore the compare suites, through `solve` and the split worker path.
+- [x] Record in the Notes:
   - the fixture's verdict counts;
   - the final `STRATEGY_SEARCH_BUDGET`, and any lowering with the entries that forced it;
   - per entry, the timing with and without the selection;
   - every `KNOWN_OVER_TARGET` entry and its reason.
-- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 8.
+- [x] Run `npm run typecheck` and `npm test`; both must pass before Task 8.
 
 ### Task 8: Verify acceptance criteria
 
@@ -496,3 +496,36 @@ Test changes that follow from the rule:
 - `steps.ts` keeps only `toExpectedMaterials`. `SESSION_FORMAT` stays 3: `PlannerState` did not change (only the `reportOutcome` action went).
 - The exactness projection (`project` in `testExactness.ts`) records the printed list: per item its case actions, `appliesTo`, aims, the nested kinds of `done` and the risk mark; then the omission counts, verdict, reasons, chance, materials (operations and prisms), farming, the alternative's chance and, with the check, `dependsOn`. `shape` is no longer recorded on its own: the items cover the printed part and `dependsOn` reflects the full list's shape.
 - The source grep test (`components.test.ts`) walks the page sources under `src/ui` and skips test files, which name the removed words to check they are gone.
+
+### Task 7: the fixture and the performance figures
+
+- Timing on this machine needs the machine awake. Its power settings put it to sleep after a minute idle, which froze a plain busy loop for 27 to 44 s out of 60 s and produced stray gaps of up to 35 s inside `planRisky` and `exploreAtHand`. Under `caffeinate -dimsu` the same loop's worst gap was 50 ms. Every figure below was measured that way.
+- `STRATEGY_SEARCH_BUDGET` stays **48**. No entry that meets its target without the selection misses it with the selection, so the selection-cost rule never lowered the budget, and the Task 5 bound figures stand.
+- The main result of every case and probe, best of 3, the dependence check off (`perf.test.ts`; with the selection at the default budget / without it, at a budget of 1, and the `strategy` phase of the first):
+
+  | Entry | Verdict | With selection | Without | `strategy` | Target |
+  |---|---|---|---|---|---|
+  | 1 magic boots | safe | 44 ms | 36 ms | 4 ms | 1 s |
+  | 2 rare axe, Adept's at hand | safe | 0 ms | 0 ms | 0 ms | 1 s |
+  | 2 rare axe, no Adept's | safe | 0 ms | 0 ms | 0 ms | 1 s |
+  | 2 rare axe, a row enchanted, no Adept's | safe if you farm | 1 ms | 0 ms | 0 ms | 1 s |
+  | 3 rare amulet | impossible | 0 ms | 0 ms | 0 ms | 1 s |
+  | 4 legendary pants | risky | 268 ms | 170 ms | 138 ms | 1 s |
+  | 5 rare ring | risky | 2569 ms | 2643 ms | 30 ms | 1 s (known miss) |
+  | 6 rare boots, three unwanted affixes | safe | 162 ms | 156 ms | 6 ms | 1 s |
+  | 7 two skill ranks | impossible | 0 ms | 0 ms | 0 ms | 1 s |
+  | 8 rare ring, four affixes | risky | 2753 ms | 2525 ms | 323 ms | 1 s (known miss) |
+  | probe: 5 rare ring, no prisms | risky | 2508 ms | 2345 ms | 307 ms | 4 s |
+  | probe: 4 legendary pants, no prisms | risky | 69 ms | 59 ms | 18 ms | 4 s |
+  | probe: empty amulet | risky | 6411 ms | 6271 ms | 195 ms | 4 s (known miss) |
+
+  The selection costs at most about 0.3 s on any entry; the risky probability iteration (`planRisky`: 2.1 s on case 5, 2.0 s on case 8, 5.0 s on the empty amulet) is what dominates the misses.
+- `KNOWN_OVER_TARGET` keeps the same three entries, each now with the reason that it misses without the selection too: case 5's ring, case 8's ring and the empty-amulet probe, all on the risky path (`planRisky`). The test now refuses a known miss whose figure without the selection is within its limit, so the list can only hold misses the selection does not cause, and it logs a listed entry that meets its target.
+- The progress gaps (unthrottled sink, one solve each): case 5 142 ms (216 reports), case 8 100 ms (225), the empty amulet 266 ms (273). The test also checks that the `strategy` stage reported on each.
+- The deferred dependence check, logged only: case 5 5.4 s, case 8 5.4 s, the ring probe 6.7 s, the empty amulet 12.5 s, case 4 0.4 s, case 6 0.4 s, everything else under 0.25 s.
+- The fixture (`solver: staged-list`) was recorded once on top of commit `3596726`, with no solver change after it, in 153 s. It holds 313 entries:
+  - the 13 cases and probes with the dependence check: 4 safe, 1 safe if you farm, 6 risky, 2 impossible;
+  - 200 `general` samples: 131 safe, 23 safe if you farm, 23 risky, 23 impossible (2 seeds skipped at the state cap, 47 already done);
+  - 100 `kept` samples: 51 safe, 10 safe if you farm, 15 risky, 24 impossible (none skipped).
+
+  The compare suites are back: `exactness.test.ts` (the fixture's match with its definition, and the random samples through `solve`), `exactness.named.test.ts` (`solve` with the check) and `exactness.split.test.ts` (the split worker path, with progress).

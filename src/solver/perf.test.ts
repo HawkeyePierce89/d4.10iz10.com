@@ -1,22 +1,30 @@
 // The performance test: the main result of every regression case and probe
 // (the dependence check off), timed in Node on the page's path (reporting
 // progress to a no-op sink behind the worker's throttle) and held to the
-// plan's targets. The deferred dependence check is timed for every case and probe and logged only.
+// plan's targets. The timed solve includes the choice of the printed route
+// (`selectStrategy`, `STRATEGY_SEARCH_BUDGET` candidate evaluations). Each
+// entry is also timed without that choice (a budget of 1: π* compiled only),
+// and both figures are logged. The deferred dependence check is timed for
+// every case and probe and logged only.
 // Timings vary by machine and load, so a figure fails only when it exceeds
 // its target by more than PERF_MARGIN, and each figure is the best of
 // RUNS solves. Under PERF=off (set by `test:coverage`, whose v8
 // instrumentation distorts timings) the figures are logged only. The
 // figures are recorded in README.
 //
-// `KNOWN_OVER_TARGET` lists the entries whose figure is known to miss its
-// target, with the reason; they are logged with the others and not
-// asserted. Exactness is never traded for speed: a miss is recorded (in the
-// plan's Notes and this list), not approximated away.
+// The selection-cost rule: an entry that meets its target without the
+// selection must meet it with the selection too; if the selection pushes it
+// over, `STRATEGY_SEARCH_BUDGET` is lowered by evaluation count, never the
+// entry listed as a known miss. `KNOWN_OVER_TARGET` lists only the entries
+// that miss their target even without the selection, with the reason; they
+// are logged with the others and not asserted. Exactness is never traded for
+// speed: a miss is recorded (in the plan's Notes and this list), not
+// approximated away.
 //
 // The slowest main results are solved once more with an unthrottled
 // progress sink, and the largest wall-clock gap without a report (from the
-// start of the solve to its end) is held to `REPORT_GAP_TARGET_MS`, so the
-// page never shows frozen progress for long.
+// start of the solve to its end, the `strategy` stage included) is held to
+// `REPORT_GAP_TARGET_MS`, so the page never shows frozen progress for long.
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
@@ -40,19 +48,20 @@ const GAP_ENTRIES: readonly RegressionCase[] = [CASES.ring, CASES.rareRing, PROB
 const REPORT_GAP_TARGET_MS = 1_000;
 
 /**
- * Entries known to miss their target. Under the kept-row model case 5's ring
- * and the empty-amulet probe have no safe route, so they take the risky path:
- * the graph with every action, and the success-probability iteration over it
- * (`planRisky`), which dominates (measured in Task 4 of the kept-row plan: about
- * 4.9 s and 27 s in all, of which `planRisky` about 4.0 s and 21.7 s).
- * Case 8's ring, added with the corrected Legendary rule, is the same ring
- * problem with a fourth unwanted affix: no safe route either, so the same
- * risky path.
+ * Entries known to miss their target, even without the selection of the
+ * printed route. Case 5's ring, case 8's ring (the same ring problem with a
+ * fourth unwanted affix) and the empty-amulet probe have no safe route, so
+ * they take the risky path: the graph with every action, and the
+ * success-probability iteration over it (`planRisky`), which dominates.
+ * Measured with the list model (Task 7 of the numbered-list plan, best of 3,
+ * with / without the selection; `planRisky` alone): case 5 about 2.6 / 2.6 s
+ * (2.1 s), case 8 about 2.8 / 2.5 s (2.0 s), the empty amulet about
+ * 6.4 / 6.3 s (5.0 s). The selection adds at most about 0.3 s to any of them.
  */
 const KNOWN_OVER_TARGET: Readonly<Record<string, string>> = {
-  '5 rare ring': 'risky path under the kept-row model (planRisky)',
-  '8 rare ring, four affixes': 'risky path, like case 5 (planRisky)',
-  'probe: empty amulet, four-affix target': 'risky path under the kept-row model (planRisky)',
+  '5 rare ring': 'risky path (planRisky about 2.1 s); misses without the selection too',
+  '8 rare ring, four affixes': 'risky path, like case 5 (planRisky about 2.0 s); misses without the selection too',
+  'probe: empty amulet, four-affix target': 'risky path (planRisky about 5.0 s); misses without the selection too',
 };
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -67,15 +76,22 @@ interface Figure {
 /** Main results by case name, kept for the dependence-check timing. */
 const mainResults = new Map<string, SolveResult>();
 
-function measure(c: RegressionCase): Figure {
+/**
+ * The best of RUNS main solves of an entry. `budget` is the selection's
+ * evaluation budget; undefined is the page's default, 1 compiles π* only.
+ */
+function measure(c: RegressionCase, budget?: number): Figure {
   let best: Figure | null = null;
   for (let run = 0; run < RUNS; run++) {
     const t0 = performance.now();
     // As in the worker: the reports go through the throttle (one sink per request).
     const progress = throttleSink(() => {}, defaultClock);
-    const { result, phases } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress });
+    const { result, phases } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, {
+      progress,
+      ...(budget === undefined ? {} : { strategyBudget: budget }),
+    });
     const ms = performance.now() - t0;
-    mainResults.set(c.name, result);
+    if (budget === undefined) mainResults.set(c.name, result);
     if (best === null || ms < best.ms) best = { verdict: result.verdict, ms, phases };
   }
   return best as Figure;
@@ -90,51 +106,88 @@ function mainResult(c: RegressionCase): SolveResult {
 }
 
 describe('solve performance', () => {
-  it(`meets the targets: ${CASE_TARGET_MS} ms per regression case, ${PROBE_TARGET_MS} ms per probe (dependence check off)`, () => {
+  it(`meets the targets: ${CASE_TARGET_MS} ms per regression case, ${PROBE_TARGET_MS} ms per probe (dependence check off, selection included)`, () => {
     const name = 44;
     const col = 13;
-    const header = ['case'.padEnd(name), 'verdict'.padEnd(16), ...SOLVE_PHASES.map((p) => p.padStart(col)), 'total'.padStart(col), 'target'.padStart(col)].join(' ');
+    const header = [
+      'case'.padEnd(name),
+      'verdict'.padEnd(16),
+      ...SOLVE_PHASES.map((p) => p.padStart(col)),
+      'total'.padStart(col),
+      'no selection'.padStart(col),
+      'target'.padStart(col),
+    ].join(' ');
     const rows: string[] = [];
     const over: string[] = [];
     const knownOver: string[] = [];
+    const notKnown: string[] = [];
     const entries = [...ALL_CASES.map((c) => ({ c, target: CASE_TARGET_MS })), ...ALL_PROBES.map((c) => ({ c, target: PROBE_TARGET_MS }))];
     // Every known miss names an entry, so the list cannot outlive its cases.
     for (const known of Object.keys(KNOWN_OVER_TARGET)) expect(entries.map((e) => e.c.name)).toContain(known);
     for (const { c, target } of entries) {
       const f = measure(c);
+      const bare = measure(c, 1);
+      const limit = target * PERF_MARGIN;
       const cells = SOLVE_PHASES.map((p) => `${f.phases[p].toFixed(0)} ms`.padStart(col));
-      rows.push([c.name.padEnd(name), f.verdict.padEnd(16), ...cells, `${f.ms.toFixed(0)} ms`.padStart(col), `${target} ms`.padStart(col)].join(' '));
-      if (f.ms > target * PERF_MARGIN) {
-        const line = `${c.name}: ${f.ms.toFixed(0)} ms > ${target} ms × ${PERF_MARGIN}`;
-        const known = KNOWN_OVER_TARGET[c.name];
-        if (known === undefined) over.push(line);
+      rows.push(
+        [
+          c.name.padEnd(name),
+          f.verdict.padEnd(16),
+          ...cells,
+          `${f.ms.toFixed(0)} ms`.padStart(col),
+          `${bare.ms.toFixed(0)} ms`.padStart(col),
+          `${target} ms`.padStart(col),
+        ].join(' '),
+      );
+      const known = KNOWN_OVER_TARGET[c.name];
+      if (f.ms > limit) {
+        const line = `${c.name}: ${f.ms.toFixed(0)} ms (${bare.ms.toFixed(0)} ms without the selection) > ${target} ms × ${PERF_MARGIN}`;
+        // Only a miss without the selection may be known; one the selection causes lowers the budget instead.
+        if (known === undefined || bare.ms <= limit) over.push(line);
         else knownOver.push(`${line} (known: ${known})`);
-      }
+      } else if (known !== undefined) notKnown.push(`${c.name}: ${f.ms.toFixed(0)} ms, within ${target} ms × ${PERF_MARGIN}, but listed as a known miss`);
     }
     console.log(
-      [`solve time per case, best of ${RUNS} (dependence check off${ASSERT ? '' : '; PERF=off, not asserted'}):`, header, ...rows, ...knownOver].join('\n'),
+      [
+        `solve time per case, best of ${RUNS} (dependence check off; "total" with the selection at the default budget, "no selection" with a budget of 1${ASSERT ? '' : '; PERF=off, not asserted'}):`,
+        header,
+        ...rows,
+        ...knownOver,
+        ...notKnown,
+      ].join('\n'),
     );
     if (ASSERT) expect(over).toEqual([]);
   }, 600_000);
 });
 
-/** The largest wall-clock gap of a main result without a progress report, the solve's start and end included. */
-function largestReportGap(c: RegressionCase): { gapMs: number; reports: number } {
+/**
+ * The largest wall-clock gap of a main result without a progress report, the
+ * solve's start and end included, and the stages that reported.
+ */
+function largestReportGap(c: RegressionCase): { gapMs: number; reports: number; stages: Set<string> } {
   const times: number[] = [];
+  const stages = new Set<string>();
   const t0 = performance.now();
-  profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: () => times.push(performance.now()) });
+  profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, {
+    progress: (p) => {
+      times.push(performance.now());
+      stages.add(p.stage);
+    },
+  });
   const marks = [t0, ...times, performance.now()];
   let gapMs = 0;
   for (let i = 1; i < marks.length; i++) gapMs = Math.max(gapMs, (marks[i] as number) - (marks[i - 1] as number));
-  return { gapMs, reports: times.length };
+  return { gapMs, reports: times.length, stages };
 }
 
 describe('progress report gaps', () => {
-  it(`stay under ${REPORT_GAP_TARGET_MS} ms on the slowest main results (unthrottled sink)`, () => {
+  it(`stay under ${REPORT_GAP_TARGET_MS} ms on the slowest main results, the strategy stage included (unthrottled sink)`, () => {
     const rows: string[] = [];
     const over: string[] = [];
     for (const c of GAP_ENTRIES) {
-      const { gapMs, reports } = largestReportGap(c);
+      const { gapMs, reports, stages } = largestReportGap(c);
+      // The choice of the printed route reports too, so its stretch is part of the measured gaps.
+      expect(stages.has('strategy'), c.name).toBe(true);
       rows.push(`${c.name.padEnd(44)} ${String(reports).padStart(6)} reports, largest gap ${gapMs.toFixed(0).padStart(5)} ms`);
       if (gapMs >= REPORT_GAP_TARGET_MS) over.push(`${c.name}: ${gapMs.toFixed(0)} ms`);
     }
