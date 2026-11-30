@@ -159,15 +159,15 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 **Files:**
 - Create: `src/solver/testRecipeWalk.ts`, `src/solver/recipeWalk.test.ts`
 
-- [ ] Write a concrete interpreter: given the full recipe, a cursor and a concrete `ItemState`, return the concrete action (through `toConcreteAction`) and the next cursor. Play it against the rules layer with seeded random outcomes.
-- [ ] On the ring, every regression case and probe, and a seeded corpus sample, assert:
+- [x] Write a concrete interpreter: given the full recipe, a cursor and a concrete `ItemState`, return the concrete action (through `toConcreteAction`) and the next cursor. Play it against the rules layer with seeded random outcomes.
+- [x] On the ring, every regression case and probe, and a seeded corpus sample, assert:
   - at every reached state the recipe gives an action, or the walk is at the goal or a loss;
   - the success frequency matches the printed chance within 4 standard errors;
   - a safe recipe reaches the goal on every walk;
   - each step's printed count holds on every walk, and its reach chance matches the share of walks that reach it.
   - `property.test.ts` (criterion 1): walk every safe recipe concretely through the interpreter and assert that no outcome changes a row whose affix is in the target (Task 3 left it checking only the risk marks and the first action).
-- [ ] Carry the `KNOWN_ESTIMATE_GAPS` rule over unchanged: a measured abstraction cause, a strict match under `weights: uniform`, at most 4 SE + 0.03. Never add an entry to hide a recipe fault.
-- [ ] Run the new test, then the full suite.
+- [x] Carry the `KNOWN_ESTIMATE_GAPS` rule over unchanged: a measured abstraction cause, a strict match under `weights: uniform`, at most 4 SE + 0.03. Never add an entry to hide a recipe fault.
+- [x] Run the new test, then the full suite.
 
 ### Task 5: The page prints the recipe
 
@@ -355,6 +355,28 @@ Other entries:
 - Progress: the main solve no longer reports `chanceAtLeast`. The risky search's running value bounds π\*'s chance, not the recipe's, so it is no lower bound on the shown chance. The field and its page text remain, always null; Task 5 can remove them.
 - The page was switched to an interim `recipeView.ts` / `RecipeList.tsx` so it type-checks: a plain line per step and a flat `<ol>`. Task 5 still owns the final wording, the naming rules, the reference line, the no-recipe view and the clean-up of the old list strings and styles.
 - Synthetic tests in `solve.test.ts` were rebuilt for the class: an add needs a repair of its own prism, so each add prism there has its own removal.
+
+### Walk test (Task 4)
+
+- The interpreter (`testRecipeWalk.ts`) takes the steps in solver terms from `solveWithSpecs` (solve.ts, tests only; its result equals `solve` without the dependence check). It reads the step semantics through the now-exported `stepDone`, `stepActionKey`, `nextPhase` and `STEP_DONE` of recipe.ts, and carries each action out through `toConcreteAction`. Each action is checked against the printed step:
+  - the craft for the phase (the repair's in a repair phase), or the Occultist;
+  - the locked or enchanted affix;
+  - every row the action can change is named (a starting affix still on its own row), a leftover, or the locked row, as `appliesTo` says;
+  - the stop condition read from the printed want agrees with the recipe's on entry and after each action;
+  - a loss only on a step whose risk names the lost affix.
+- 10,000 walks per case and probe, 4,000 per corpus input. Every case, probe and walked corpus input matches: 34 safe and 40 risky inputs, every safe one reaching the goal on every walk. Every printed count and reach chance holds. The largest chance gap is kept 051 (printed 0.1071, measured 0.1210, 2.8 SE). No `KNOWN_ESTIMATE_GAPS` entry is needed; the staged list's kept 081 entry did not carry over (printed 0.1428, measured 0.1420).
+- `property.test.ts` walks every safe recipe 40 times with `safe: true`: every outcome of every action taken, drawn or not, leaves the target's rows alone, and every walk reaches the goal.
+- Walk figures on the cases and probes (printed / measured chance, actions per walk):
+
+  | Entry | Steps | Printed | Measured | Actions |
+  |---|---|---|---|---|
+  | case 4, legendary pants | 5 | 0.1449 | 0.1501 | 9.4 |
+  | case 5, rare ring | 7 | 0.3434 | 0.3446 | 8.3 |
+  | case 8, rare ring, four affixes | 5 | 0.2222 | 0.2257 | 10.7 |
+  | probe: ring, no prisms | 5 | 0.0096 | 0.0091 | 14.5 |
+  | probe: pants, no prisms | 5 | 0.0249 | 0.0266 | 3.3 |
+  | probe: empty amulet | 5 | 0.1939 | 0.1907 | 13.8 |
+  | case 1 boots, case 6 boots, case 2 axes (three) | 6, 7, 1 | 1 | 1 | 8.9, 15.0, 1.0 |
 
 ## Post-Completion
 

@@ -155,7 +155,7 @@ function uniqueLive(s: AbstractState, tokens: readonly number[]): number | 'ille
 }
 
 /** The `actionKey` of the action the step prescribes in `phase` on `s`, or why it has none. */
-function stepActionKey(spec: RecipeStepSpec, phase: number, s: AbstractState): string | 'illegal' | 'ambiguous' {
+export function stepActionKey(spec: RecipeStepSpec, phase: number, s: AbstractState): string | 'illegal' | 'ambiguous' {
   switch (spec.kind) {
     case 'remove':
       return `c:${spec.recipe}`;
@@ -177,11 +177,12 @@ function stepActionKey(spec: RecipeStepSpec, phase: number, s: AbstractState): s
   }
 }
 
-/** The step is done. */
-const DONE = -1;
+/** The step is done (`nextPhase`). */
+export const STEP_DONE = -1;
+const DONE = STEP_DONE;
 
-/** The phase after an action of `phase` led to `s`, or DONE. */
-function nextPhase(spec: RecipeStepSpec, phase: number, s: AbstractState): number {
+/** The phase after an action of `phase` led to `s` (not the goal, not a loss), or `STEP_DONE`. */
+export function nextPhase(spec: RecipeStepSpec, phase: number, s: AbstractState): number {
   switch (spec.kind) {
     case 'remove':
       return stepDone(spec, s) ? DONE : 0;

@@ -97,6 +97,14 @@ interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperatio
   costWarning?: boolean;
   /** Where the solve reports its progress. */
   reporter?: ProgressReporter;
+  /** Receives the printed recipe in solver terms (`solveWithSpecs`, tests only). */
+  onPrinted?: (printed: PrintedSpecs) => void;
+}
+
+/** The printed recipe in solver terms: its context and steps, for the walk test (`testRecipeWalk.ts`). */
+export interface PrintedSpecs {
+  actx: AbstractContext;
+  specs: readonly RecipeStepSpec[];
 }
 
 /** A reporter that posts every report to `sink`; the caller (the worker) throttles. */
@@ -221,6 +229,7 @@ interface Core {
   state: ItemState;
   inventory: PrismInventory;
   reporter: ProgressReporter | undefined;
+  onPrinted: ((printed: PrintedSpecs) => void) | undefined;
 }
 
 /** A recipe the search found, evaluated as written from the start. */
@@ -277,6 +286,7 @@ function printedRoute(core: Core, found: Found): Pick<SolveResult, 'recipe' | 's
 }
 
 function recipeResult(core: Core, verdict: 'safe' | 'risky', found: Found): SolveResult {
+  core.onPrinted?.({ actx: core.actx, specs: found.specs });
   return { ...emptyResult(verdict), ...printedRoute(core, found) };
 }
 
@@ -344,7 +354,7 @@ function solveCore(
   const { reporter } = options;
   const explorer = new GraphExplorer(actx, start, options.cap, reporter === undefined ? undefined : (count) => reporter.states(count));
   const enter = (stage: SolveStage): void => reporter?.stage(stage, explorer.examinedCount);
-  const core: Core = { time, actx, an: new RecipeAnalyses(actx), start, state, inventory, reporter };
+  const core: Core = { time, actx, an: new RecipeAnalyses(actx), start, state, inventory, reporter, onPrinted: options.onPrinted };
   const risky = (g: ExploredGraph) => planRisky(g, reporter === undefined ? undefined : { reporter });
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
@@ -521,6 +531,29 @@ export function profileSolve(
   const phases = Object.fromEntries(SOLVE_PHASES.map((p) => [p, 0])) as PhaseTimes;
   const result = solveCore(options.index ?? gameIndex, state, target, assumptions, inventory, mainOptions(options), phaseClock(phases));
   return { result: { ...result, dependsOn: [], dependenceChecked: !needsDependenceCheck(result), ...estimatesOf(result) }, phases };
+}
+
+/**
+ * Solve without the dependence check, and return the printed recipe in solver
+ * terms with the result (null without a recipe). Tests only: the walk test
+ * plays the full recipe against the rules layer. The result equals
+ * `solve(..., { checkDependence: false })`.
+ */
+export function solveWithSpecs(
+  state: ItemState,
+  target: Target,
+  assumptions: Assumptions,
+  inventory: PrismInventory,
+  options: Omit<SolveOptions, 'checkDependence' | 'progress'> = {},
+): { result: SolveResult; printed: PrintedSpecs | null } {
+  let printed: PrintedSpecs | null = null;
+  const result = solveCore(options.index ?? gameIndex, state, target, assumptions, inventory, {
+    ...options,
+    onPrinted: (p) => {
+      printed = p;
+    },
+  });
+  return { result: { ...result, dependsOn: [], dependenceChecked: !needsDependenceCheck(result), ...estimatesOf(result) }, printed };
 }
 
 function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'estimateAssumptions'> {
