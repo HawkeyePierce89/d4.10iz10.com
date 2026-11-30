@@ -5,7 +5,6 @@ import { STRINGS } from '../strings.ru.ts';
 import { progressView, resultView, type ReportOutcomeAction } from '../viewModel.ts';
 import { NextAction } from './NextAction.tsx';
 import { ProgressStatus } from './ProgressStatus.tsx';
-import { RiskyRoutes } from './RiskyRoutes.tsx';
 import { VerdictPanel } from './VerdictPanel.tsx';
 
 /** The planning controls: cancelling the running request and running a cancelled one again. */
@@ -58,7 +57,6 @@ export function PlanPanel({ index, state, status, onOutcome, elapsedMs, onCancel
       )}
       <VerdictPanel view={view} dependence={dependence} onCancel={onCancel} onRetryDependence={onRetryDependence} />
       <NextAction view={view} onOutcome={onOutcome} confirming={confirming} onCancel={onCancel} />
-      <RiskyRoutes view={view} />
     </div>
   );
 }

@@ -29,6 +29,7 @@ import { item, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { CASES, NO_PRISMS, PRISM, type RegressionCase } from './regressionCases.ts';
 import { solve } from './solve.ts';
+import { STATABLE_COST_MARGIN } from './strategy.ts';
 import type { RouteStep, SolveResult } from './types.ts';
 
 const memo = new Map<string, SolveResult>();
@@ -63,18 +64,19 @@ function hitAffixes(step: RouteStep): string[] {
 }
 
 /**
- * Criterion 2: the best route of a risky result (whose every branch is
+ * Criterion 2: the printed route of a risky result (whose every branch is
  * `policySteps`) has steps that can change a kept row; returns, per affix of
  * such a row, the step's estimated chance of changing it. Each hit names a
  * kept row whose affix is in the target, with a positive chance, and the
- * step's `failChance` is positive and covers it.
+ * step's `failChance` is positive and covers it. The list marks the same
+ * risk: its items' loss chances add up to the route's.
  */
 function keptRowHits(r: SolveResult, t: Target): Map<string, number> {
-  const best = r.routes[0];
-  if (best === undefined) throw new Error('no risky route');
-  expect(best.next.action).toEqual(r.next?.action);
-  expect(best.successChance).toBe(r.successChance);
-  expect(best.lossChance).toBeGreaterThan(0);
+  const list = r.strategy;
+  if (list === null) throw new Error('no risky route');
+  const loss = list.items.reduce((sum, it) => sum + (it.risk?.lossChance ?? 0), 0);
+  expect(loss).toBeGreaterThan(0);
+  if (list.omittedItems === 0) expect(loss).toBeCloseTo(1 - r.successChance, 6);
   const hits = new Map<string, number>();
   for (const step of r.policySteps) {
     for (const h of step.keptHits) {
@@ -180,8 +182,10 @@ describe('regression 2: rare two-handed axe with three kept rows, plus Strength'
     // The site names the prism to farm rather than switching to a riskier route.
     expect(r.verdict).toBe('safeNeedsPrisms');
     expect(r.prismsToFarm).toEqual([PRISM.adept]);
-    expect(r.routes.length).toBeGreaterThan(0);
-    for (const route of r.routes) expect(route.lossChance).toBeGreaterThan(0);
+    // The at-hand alternative is risky: it can lose a kept row.
+    expect(r.alternative).not.toBeNull();
+    expect(r.alternative?.successChance).toBeLessThan(1);
+    expect(r.alternative?.strategy.items.some((it) => it.risk !== null)).toBe(true);
     // With Adept's at hand the same item is safe again.
     expect(run({ ...CASES.axeEnchantedNoAdept, name: '2 enchanted, Adept’s at hand', inventory: {} }).verdict).toBe('safe');
   });
@@ -210,7 +214,7 @@ describe('regression 4: legendary pants', () => {
     expect(r.verdict).toBe('risky');
     expect(r.successChance).toBeGreaterThan(0);
     expect(r.successChance).toBeLessThan(1);
-    expect(r.routes.length).toBeGreaterThan(0);
+    expect(r.strategy?.items.some((it) => it.risk !== null)).toBe(true);
     // The risk is a kept row being changed somewhere on the policy.
     expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
   });
@@ -248,11 +252,12 @@ describe('regression 4: legendary pants', () => {
     expect(hitAffixes(r.policySteps[0] as RouteStep)).not.toContain('Strength');
   });
 
-  // Safe: three rows are kept and only "to Bash" has to change; the
-  // Occultist turns it into a junk class first, then into the missing affix.
+  // Safe: three rows are kept and only "to Bash" has to change. π* (the
+  // printed route with a budget of 1) has the Occultist turn it into a junk
+  // class first, then into the missing affix.
   it('enchants a junk row into any member of the class the plan accepts, at the class-level cost', () => {
     const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
-    const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
+    const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false, strategyBudget: 1 });
     const next = r.next;
     expect(next?.action).toMatchObject({ kind: 'occultist', row: 3 });
     expect(next?.anyOf).toEqual(['Dodge Chance', 'Maximum Life']);
@@ -278,6 +283,23 @@ describe('regression 4: legendary pants', () => {
     for (const m of pool) expect(offered.find((o) => o.affix === m.name)?.probability).toBeCloseTo((m.weight / total) * pClass, 12);
     const step = r.steps[0]?.action;
     expect(step?.kind === 'occultist' && step.into !== 'keep' ? step.into : null).toEqual({ affix: null, candidates: ['Dodge Chance', 'Maximum Life'] });
+    expect(r.strategy?.items).toHaveLength(2);
+  });
+
+  // The printed route spends the margin on a shorter list: one item that
+  // enchants "to Bash" straight into the missing affix, a little dearer.
+  it('prints a one-item list for the same item, within the cost margin of π*', () => {
+    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
+    const star = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false, strategyBudget: 1 });
+    const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
+    expect(r.verdict).toBe('safe');
+    expect(r.strategy?.items.map((it) => it.cases.map((k) => k.action))).toEqual([
+      [{ kind: 'occultist', row: { kind: 'unlocked', choices: [['to Bash', 'to Basic Skills', 'to Flay', 'to Frenzy', 'to Lunging Strike']] }, into: ['Resistance to All Elements'] }],
+    ]);
+    expect(r.next?.action).toEqual({ kind: 'occultist', row: 3, affix: 'Resistance to All Elements' });
+    const ops = r.materials?.operations ?? NaN;
+    expect(ops).toBeGreaterThan(star.materials?.operations ?? NaN);
+    expect(ops).toBeLessThanOrEqual((1 + STATABLE_COST_MARGIN) * (star.materials?.operations ?? NaN));
   });
 });
 

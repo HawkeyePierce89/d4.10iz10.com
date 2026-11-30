@@ -191,6 +191,27 @@ export function strategyLines(strategy: Pick<Strategy, 'items'>): number {
 }
 
 /**
+ * The list's shape as plain strings, one per item: its actions (with their
+ * prisms and Occultist rows), the affixes it acts on and its aims. Figures
+ * and conditions are left out, so two solves print the same steps exactly
+ * when their shapes are equal. The dependence check compares it.
+ */
+export function strategyShape(strategy: Pick<Strategy, 'items'>): string[] {
+  return strategy.items.map((it) =>
+    JSON.stringify({
+      actions: it.cases.map((c) => c.action),
+      appliesTo: it.appliesTo,
+      aims: it.cases.map((c) => c.aim),
+    }),
+  );
+}
+
+/** The two shapes are equal. */
+export function sameShape(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/**
  * The list as the page prints it: at most `maxItems` top-level items and
  * `maxLines` lines. Whole items are kept in order, cut before the first item
  * that would break either cap; a first item longer than the line cap keeps

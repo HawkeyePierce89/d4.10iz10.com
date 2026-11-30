@@ -142,7 +142,8 @@ export function project(r: SolveResult, checkDependence: boolean): Json {
     next: r.next === null ? null : { action: r.next.action, safe: r.next.analysis.safe, keptHits: r.next.analysis.keptHits },
     prismsToFarm: r.prismsToFarm,
     farmOptions: r.farmOptions,
-    routes: r.routes.map((route) => ({ next: route.next.action, lossChance: route.lossChance })),
+    shape: r.shape,
+    alternative: r.alternative === null ? null : { successChance: r.alternative.successChance },
     successChance: r.successChance,
     materials: r.materials === null ? null : { operations: r.materials.operations, prisms: r.materials.prisms },
     ...(checkDependence ? { dependsOn: r.dependsOn } : {}),
@@ -177,7 +178,7 @@ export function runSplit(input: Input, onProgress?: (message: ProgressMessage) =
   const main = handle({ ...base, id: 1, kind: 'solve', options: { ...options, checkDependence: false } });
   if (!main.ok || main.kind !== 'solve') throw new Error(`the solve request failed: ${JSON.stringify(main)}`);
   expect(main.result.dependenceChecked).toBe(!needsDependenceCheck(main.result));
-  const dependence = handle({ ...base, id: 2, kind: 'dependence', options, main: { verdict: main.result.verdict, next: main.result.next?.action ?? null } });
+  const dependence = handle({ ...base, id: 2, kind: 'dependence', options, main: { verdict: main.result.verdict, shape: main.result.shape } });
   if (!dependence.ok || dependence.kind !== 'dependence') throw new Error(`the dependence request failed: ${JSON.stringify(dependence)}`);
   return { ...main.result, dependsOn: dependence.dependsOn, dependenceChecked: true };
 }

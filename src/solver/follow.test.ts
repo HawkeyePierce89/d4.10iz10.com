@@ -42,8 +42,15 @@ const SEEDS = [1, 2, 3, 4, 5];
 const MAX_STEPS = 12;
 const TIMEOUT_MS = 600_000;
 
+/**
+ * A plain solve that prints π* itself (a selection budget of 1). π* is
+ * optimal from every state it reaches, so following it gives what a fresh
+ * solve of the new item gives. A route the selection prefers is chosen for
+ * its start; chosen again from a later item it may differ from its own
+ * continuation, and the page's confirming solve reports that as a change.
+ */
 function fresh(c: { state: ItemState; target: Target; inventory: PrismInventory }, options: SolveOptions = {}): SolveResult {
-  return solve(c.state, c.target, A, c.inventory, { checkDependence: false, ...options });
+  return solve(c.state, c.target, A, c.inventory, { checkDependence: false, strategyBudget: 1, ...options });
 }
 
 const firstSolves = new Map<string, SolveResult>();
@@ -142,7 +149,8 @@ describe('followPlan', () => {
       expect(followed.verdict).toBe(result.verdict);
       expect(followed.next?.analysis.safe).toBe(true);
       expect(nextActionKey(followed)).toBe(policyAction(prev, o.state));
-      expect(followed.routes).toEqual([]);
+      expect(followed.strategy).toBeNull();
+      expect(followed.alternative).toBeNull();
       expect(followed.dependenceChecked).toBe(false);
       expect(followed.policy?.origin).toEqual(c.state);
     }

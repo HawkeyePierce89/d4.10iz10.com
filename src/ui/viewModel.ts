@@ -16,7 +16,7 @@ import { classifyRow, classifyRows } from '../rules/classify.ts';
 import { MAX_ROWS, type AssumptionId, type Assumptions, type ItemState, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
 import { chanceFloorPercent, type SolveProgress, type SolveStage } from '../solver/progress.ts';
-import type { ExpectedMaterials, NextStep, RiskyRoute, RouteStep, SolveReason, SolveResult, StepAction, StepRow, VerdictKind } from '../solver/types.ts';
+import type { ExpectedMaterials, NextStep, RouteStep, SolveReason, SolveResult, StepAction, StepRow, VerdictKind } from '../solver/types.ts';
 import { legalAffixNames } from './affixOptions.ts';
 import type { InventoryInput, PlannerAction, PlannerState } from './reducer.ts';
 import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS, type BadgeKind } from './strings.ru.ts';
@@ -304,28 +304,6 @@ export function stepView(index: GameIndex, step: RouteStep): StepView {
   };
 }
 
-export interface RouteView {
-  rank: number;
-  title: string;
-  loss: string;
-  success: string;
-  steps: readonly StepView[];
-  materials: readonly MaterialLine[];
-}
-
-export function routeView(index: GameIndex, route: RiskyRoute, rank: number): RouteView {
-  const steps = route.steps.map((s) => stepView(index, s));
-  return {
-    rank,
-    // A route always has its first step: the start is never the goal.
-    title: steps[0]?.text ?? '',
-    loss: `${STRINGS.routes.loss} ${formatChance(route.lossChance)}`,
-    success: `${STRINGS.routes.success} ${formatChance(route.successChance)}`,
-    steps,
-    materials: materialLines(index, route.materials),
-  };
-}
-
 // --- Reasons ----------------------------------------------------------------
 
 export function reasonText(index: GameIndex, reason: SolveReason): string[] {
@@ -393,8 +371,6 @@ export interface ResultView {
   materials: readonly MaterialLine[] | null;
   /** The route after the next step, along its most likely path. */
   route: readonly StepView[];
-  routesHeading: string;
-  routes: readonly RouteView[];
 }
 
 /** Where the shown result stands in the page's planning flow (`planFlow.ts`). */
@@ -450,8 +426,6 @@ export function resultView(index: GameIndex, state: Pick<PlannerState, 'item' | 
     next: result.next === null ? null : actionView(index, item, target, result.next),
     materials: result.materials === null ? null : materialLines(index, result.materials),
     route: result.steps.slice(1).map((s) => stepView(index, s)),
-    routesHeading: result.verdict === 'safeNeedsPrisms' ? STRINGS.routes.alternativesHeading : STRINGS.routes.heading,
-    routes: result.routes.map((r, i) => routeView(index, r, i + 1)),
   };
 }
 

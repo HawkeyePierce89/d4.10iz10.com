@@ -57,11 +57,20 @@ function plannerOf(c: { state: ItemState; target: PlannerState['target']; invent
   return { item: c.state, target: c.target, assumptions: { ...A }, inventory };
 }
 
-/** Run a solve request the way the worker does. */
+/**
+ * A solve that prints π* itself (a selection budget of 1). π* is optimal
+ * from every state it reaches, so a followed step and its confirming solve
+ * agree. The route the selection prefers is chosen for its own start; chosen
+ * again from a later item it may differ from its continuation, which the
+ * confirmation reports as a change (`differs`).
+ */
+const solveStar: typeof solve = (state, t, assumptions, inventory, options = {}) => solve(state, t, assumptions, inventory, { ...options, strategyBudget: 1 });
+
+/** Run a solve request the way the worker does, printing π*. */
 function run(request: FlowSolveRequest | null): SolveResult {
   if (request === null) throw new Error('no solve request');
   const { inputs: i, options } = request;
-  const value = runRequest({ id: 1, kind: 'solve', state: i.item, target: i.target, assumptions: i.assumptions, inventory: i.inventory, options });
+  const value = runRequest({ id: 1, kind: 'solve', state: i.item, target: i.target, assumptions: i.assumptions, inventory: i.inventory, options }, { solve: solveStar });
   if (value.kind !== 'solve') throw new Error('not a solve');
   return value.result;
 }
@@ -275,10 +284,10 @@ describe('the plan flow', () => {
     expect(flow.solveRequest?.inputs).toEqual(inputsOf(after));
     expect(flow.dependenceRequest).toBeNull();
     const confirmed = solvedFlow(flow);
-    expect(confirmed.shown?.result).toEqual(solve(after.item, after.target, A, after.inventory, { checkDependence: false }));
+    expect(confirmed.shown?.result).toEqual(solveStar(after.item, after.target, A, after.inventory, { checkDependence: false }));
     expect(confirmed.shown?.result.policy?.origin).toEqual(after.item);
     expect(confirmed.dependenceRequest?.inputs).toEqual(inputsOf(after));
-    expect(confirmed.dependenceRequest?.main).toEqual({ verdict: confirmed.shown?.result.verdict, next: confirmed.shown?.result.next?.action ?? null });
+    expect(confirmed.dependenceRequest?.main).toEqual({ verdict: confirmed.shown?.result.verdict, shape: confirmed.shown?.result.shape });
   });
 
   it('ignores stale answers', () => {

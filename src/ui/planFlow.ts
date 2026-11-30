@@ -142,7 +142,7 @@ function sameTicket(a: FlowTicket, b: FlowTicket): boolean {
 }
 
 function dependenceRequestOf(ticket: FlowTicket, inputs: PlanInputs, result: SolveResult): FlowDependenceRequest {
-  return { ticket, inputs, main: { verdict: result.verdict, next: result.next?.action ?? null } };
+  return { ticket, inputs, main: { verdict: result.verdict, shape: result.shape } };
 }
 
 /** The request reporting progress is the one running for the flow's ticket. */

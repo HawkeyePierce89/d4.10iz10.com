@@ -17,7 +17,6 @@ import type { CheaperPrism, NextStep, SolveResult } from '../solver/types.ts';
 import { App } from './App.tsx';
 import { NextAction } from './components/NextAction.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
-import { RiskyRoutes } from './components/RiskyRoutes.tsx';
 import { Settings } from './components/Settings.tsx';
 import { VerdictPanel } from './components/VerdictPanel.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
@@ -265,7 +264,7 @@ describe('planning progress', () => {
   });
 
   it('shows the state count only in the exploring stages', () => {
-    for (const stage of ['riskyChance', 'riskyCost'] as const) {
+    for (const stage of ['riskyChance', 'riskyCost', 'strategy'] as const) {
       expect(must(progressView(snapshot({ stage, states: 900 }), 500, 'solve').detail).counters, stage).toEqual([]);
     }
   });
@@ -276,6 +275,12 @@ describe('planning progress', () => {
       STRINGS.progress.pass(3),
     ]);
     expect(must(progressView(snapshot({ stage: 'riskyCost', pass: 17 }), 500, 'solve').detail).counters).toEqual([STRINGS.progress.pass(17)]);
+  });
+
+  it('names the choice of the printed route, with the candidate evaluated as its pass', () => {
+    const d = must(progressView(snapshot({ stage: 'strategy', states: 900, pass: 5 }), 500, 'solve').detail);
+    expect(d.stage).toBe(STRINGS.progress.stages.strategy);
+    expect(d.counters).toEqual([STRINGS.progress.pass(5)]);
   });
 
   it('shows the lower-bound chance rounded down, never above the bound', () => {
@@ -310,11 +315,9 @@ describe('verdict details', () => {
     expect(reasonText(gameIndex, { kind: 'unreachable' })[0]).toMatch(/[А-Яа-я]/);
   });
 
-  it('names the prisms to farm and lists the risky alternatives separately', () => {
+  it('names the prisms to farm', () => {
     const v = view('farm');
     expect(v.farm).toEqual(["Protector's Tuning Prism"]);
-    expect(v.routes.length).toBeGreaterThan(0);
-    expect(v.routesHeading).toBe(STRINGS.routes.alternativesHeading);
     expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }))).toContain(STRINGS.verdict.farmHeading);
   });
 
@@ -453,7 +456,8 @@ describe('prism over-consumption warning', () => {
     const v = view('shortOne');
     expect(v.verdict).toBe('safe');
     expect(v.line.kind).toBe('safe');
-    expect(v.dependsOnBadge).toBeNull();
+    // The badge follows the dependence check alone, never the shortfall.
+    expect(v.dependsOnBadge === null).toBe(r.dependsOn.length === 0);
     expect(v.shortfalls).toHaveLength(1);
     const s = v.shortfalls[0];
     expect(s?.prism).toBe("Adept's Tuning Prism");
@@ -535,23 +539,6 @@ describe('cost warning', () => {
   });
 });
 
-describe('risky routes', () => {
-  it('lists the routes best first with chances of loss and the rows each step can hit', () => {
-    const v = view('risky');
-    expect(v.routes.length).toBe(result('risky').routes.length);
-    expect(v.routes.map((r) => r.rank)).toEqual(v.routes.map((_, i) => i + 1));
-    for (const r of v.routes) {
-      expect(r.loss).toContain(EST);
-      expect(r.steps.length).toBeGreaterThan(0);
-    }
-    expect(v.routes.some((r) => r.steps.some((s) => s.keptHits.length > 0))).toBe(true);
-    const html = renderToStaticMarkup(createElement(RiskyRoutes, { view: v }));
-    expect(html).toContain(STRINGS.routes.heading);
-    expect(html).toContain(STRINGS.routes.loss);
-    expect(renderToStaticMarkup(createElement(RiskyRoutes, { view: view('safe') }))).toBe('');
-  });
-});
-
 describe('outcome reporting', () => {
   it('applies a reported outcome to the item, and the solver plans from the new item', () => {
     const reducer = makeReducer(gameIndex);
@@ -619,7 +606,8 @@ describe('outcome reporting', () => {
   it('offers "not offered" on a non-keep Occultist step, with chances for one enchant (AC6)', () => {
     const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
     const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
-    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
+    // π* (a selection budget of 1) enchants into a junk class first; the printed route goes straight to the target affix.
+    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false, strategyBudget: 1 });
     const next = must(r.next);
     const v = actionView(gameIndex, state, t, next);
     const row = itemRowText(state, t, 3);
@@ -683,7 +671,8 @@ describe('outcome reporting', () => {
   it('offers every member of a junk class as an Occultist outcome', () => {
     const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
     const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
-    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
+    // π* (a selection budget of 1) enchants into a junk class first; the printed route goes straight to the target affix.
+    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false, strategyBudget: 1 });
     const next = r.next;
     if (next === null) throw new Error('no next step');
     expect(next.anyOf).toEqual(['Dodge Chance', 'Maximum Life']);
@@ -723,7 +712,7 @@ describe('route and kept-row hits', () => {
 
   it('lists, for every step of a risky policy, the kept rows it can change', () => {
     expect(r.verdict).toBe('risky');
-    const steps = [...r.policySteps, ...r.routes.flatMap((route) => route.steps)];
+    const steps = r.policySteps;
     expect(steps.some((s) => s.keptHits.length > 0)).toBe(true);
     for (const s of steps) {
       const view = stepView(gameIndex, s);

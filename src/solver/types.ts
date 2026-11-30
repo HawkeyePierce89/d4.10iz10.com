@@ -116,15 +116,13 @@ export interface CostWarning {
   cheaperWith: readonly CheaperPrism[] | null;
 }
 
-export interface RiskyRoute {
-  next: NextStep;
+/** The at-hand risky route of a safe-if-you-farm result, printed as its own list. */
+export interface RiskyAlternative {
+  /** The list as the page prints it (truncated, with its omission counts). */
+  strategy: Strategy;
   /** Estimated chance the route reaches the goal without changing a kept row. */
   successChance: number;
-  /** Estimated chance the route changes a kept row and fails. */
-  lossChance: number;
   materials: ExpectedMaterials;
-  /** The route along its most likely path. */
-  steps: readonly RouteStep[];
 }
 
 export type SolveReason =
@@ -179,11 +177,22 @@ export interface SolveResult {
   prismsToFarm: readonly string[];
   /** Every smallest set of missing prisms that works, the recommended one first. */
   farmOptions: readonly (readonly string[])[];
-  /** Risky: the routes, best first. Safe if you farm: the risky alternatives with the prisms at hand. */
-  routes: readonly RiskyRoute[];
+  /**
+   * The printed route as a numbered list, truncated to the page's caps (its
+   * omission counts say what was left out); null for done and impossible.
+   * Every figure of the result describes this route.
+   */
+  strategy: Strategy | null;
+  /**
+   * The shape (`strategyShape`) of the full, untruncated list; empty without
+   * a list. The dependence check compares it.
+   */
+  shape: readonly string[];
+  /** Safe if you farm: the at-hand risky route, when one exists; null otherwise. */
+  alternative: RiskyAlternative | null;
   /** Impossible: why. */
   reasons: readonly SolveReason[];
-  /** Possibility assumptions whose alternative value changes the verdict or the next step. */
+  /** Possibility assumptions whose alternative value changes the verdict or the printed list's shape. */
   dependsOn: readonly AssumptionId[];
   /**
    * The dependence check ran, or the result has no alternative to check (done,

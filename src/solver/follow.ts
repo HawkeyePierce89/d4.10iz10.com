@@ -16,8 +16,8 @@
 //   evaluated the policy at every state it can reach. Evaluating it again
 //   from the new start gives the same values up to the iteration's tolerance.
 //
-// The followed result has no risky alternatives (`routes` is empty) and its
-// dependence check has not run for the new item. Its cost warning carries
+// The followed result has no list (`strategy` is null, `shape` empty, no
+// `alternative`) and its dependence check has not run for the new item. Its cost warning carries
 // the re-evaluated operations and the plan's prisms that would make the
 // route cheaper (`cheaperWith`, with their estimates from the plan's origin),
 // keeping only those still below the re-evaluated operations. When the plan
@@ -102,7 +102,6 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
     verdict: result.verdict,
     prismsToFarm: result.prismsToFarm,
     farmOptions: result.farmOptions,
-    routes: [],
     dependsOn: result.dependsOn,
     dependenceChecked: false,
     estimates: true,

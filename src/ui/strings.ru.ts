@@ -137,7 +137,7 @@ export const STRINGS = {
       safeSearch: 'Ищу безопасный маршрут',
       allRoutes: 'Просматриваю все маршруты, включая рискованные',
       riskyChance: 'Оцениваю шанс рискованного маршрута',
-      riskyCost: 'Сравниваю рискованные маршруты',
+      riskyCost: 'Считаю расход рискованного маршрута',
       prisms: 'Сравниваю варианты с недостающими призмами',
       strategy: 'Составляю список шагов',
     } satisfies Record<SolveStage, string>,
@@ -201,12 +201,6 @@ export const STRINGS = {
   },
 
   routes: {
-    heading: 'Рискованные маршруты',
-    count: (n: number) => `(${n})`,
-    alternativesHeading: 'Рискованные варианты с призмами, которые есть',
-    loss: 'шанс потери',
-    success: 'шанс успеха',
-    step: (n: number) => `Шаг ${n}`,
     hits: 'может задеть',
   },
 

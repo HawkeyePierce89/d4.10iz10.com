@@ -32,7 +32,7 @@ describe('dependence check errors', () => {
       throw new TypeError('broken invariant');
     });
     try {
-      expect(() => checkDependence(state, goal, DEFAULT_ASSUMPTIONS, {}, { verdict: main.verdict, next: main.next?.action ?? null })).toThrow('broken invariant');
+      expect(() => checkDependence(state, goal, DEFAULT_ASSUMPTIONS, {}, { verdict: main.verdict, shape: main.shape })).toThrow('broken invariant');
     } finally {
       graph.mockRestore();
     }

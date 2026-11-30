@@ -15,8 +15,7 @@
  *   needs a missing prism, every prism);
  * - `riskyChance`: the success-probability iteration of a risky search and
  *   its preparation;
- * - `riskyCost`: the cost search over the probability-optimal actions, and
- *   the risky routes' values;
+ * - `riskyCost`: the cost search over the probability-optimal actions;
  * - `prisms`: the safe graph with every prism, the farming sets and the
  *   cost warning's cheaper prisms;
  * - `strategy`: choosing the printed route (`selectStrategy`), one pass per

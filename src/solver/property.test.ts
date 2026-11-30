@@ -79,9 +79,12 @@ function expectCubeNamesNoRow(action: { kind: string } | StepAction): void {
 }
 
 function expectNoCubeRowPick(r: SolveResult): void {
-  const steps: RouteStep[] = [...r.steps, ...r.policySteps, ...r.routes.flatMap((route) => route.steps)];
-  for (const next of [r.next, ...r.routes.map((route) => route.next)]) if (next !== null) expectCubeNamesNoRow(next.action);
+  const steps: RouteStep[] = [...r.steps, ...r.policySteps];
+  if (r.next !== null) expectCubeNamesNoRow(r.next.action);
   for (const step of steps) expectCubeNamesNoRow(step.action);
+  for (const list of [r.strategy, r.alternative?.strategy ?? null]) {
+    for (const it of list?.items ?? []) for (const c of it.cases) expectCubeNamesNoRow(c.action);
+  }
 }
 
 const starts: Start[] = [...ALL_CASES.map((c) => ({ state: c.state, target: c.target }))];
@@ -242,7 +245,7 @@ describe('property: recommendations never pick a row inside the Cube', () => {
     expect(notOffered).toBeGreaterThan(0);
   }, 120_000);
 
-  it('holds for risky routes and safe-if-you-farm alternatives', () => {
+  it('holds for risky lists and safe-if-you-farm alternatives', () => {
     // Two kept rows and two rows to change on a Legendary Axe: no safe route.
     const twoKept = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const risky = solve(twoKept, target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'), DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
@@ -251,8 +254,9 @@ describe('property: recommendations never pick a row inside the Cube', () => {
     const farm = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
     expect(farm.verdict).toBe('safeNeedsPrisms');
     for (const r of [risky, farm]) {
-      expect(r.routes.length).toBeGreaterThan(0);
-      expect(r.routes.some((route) => route.steps.some((step) => step.action.kind === 'cube'))).toBe(true);
+      const list = r.verdict === 'risky' ? r.strategy : (r.alternative?.strategy ?? null);
+      expect(list?.items.length ?? 0).toBeGreaterThan(0);
+      expect(list?.items.some((it) => it.cases.some((c) => c.action.kind === 'cube'))).toBe(true);
       expectNoCubeRowPick(r);
     }
   });

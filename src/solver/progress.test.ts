@@ -45,12 +45,12 @@ function expectStatesMonotone(reports: readonly SolveProgress[]): void {
 
 /**
  * The chance the running bound is a bound on: a risky result's success
- * chance, or for a farming result its best risky route with the prisms at
- * hand (the at-hand risky search it ran first).
+ * chance, or for a farming result its at-hand risky route (the at-hand risky
+ * search it ran first).
  */
 function boundedChance(result: SolveResult): number | null {
   if (result.verdict === 'risky') return result.successChance;
-  if (result.verdict === 'safeNeedsPrisms') return result.routes[0]?.successChance ?? 0;
+  if (result.verdict === 'safeNeedsPrisms') return result.alternative?.successChance ?? 0;
   return null;
 }
 
@@ -221,8 +221,10 @@ describe('progress of a solve', () => {
         expect(offReports.every((r) => r.alternative === null)).toBe(true);
         expectStatesMonotone(offReports);
         expectStatesMonotone(onReports);
-        if (off.verdict === 'safe') expect(stages(offReports)).toEqual(['safeSearch']);
-        if (off.verdict === 'safeNeedsPrisms') expect(stages(offReports)).toEqual(expect.arrayContaining(['safeSearch', 'prisms']));
+        if (off.verdict === 'safe') expect(stages(offReports)).toEqual(['safeSearch', 'strategy']);
+        if (off.verdict === 'safeNeedsPrisms') expect(stages(offReports)).toEqual(expect.arrayContaining(['safeSearch', 'prisms', 'strategy']));
+        // Every result with a route ends by choosing its printed list.
+        if (off.strategy !== null) expect(offReports[offReports.length - 1]?.stage).toBe('strategy');
         // Only the main solve reports a chance, and only on its at-hand risky search.
         for (const r of offReports) if (r.chanceAtLeast !== null) expect(r.stage).toBe('riskyChance');
         expectChanceBound(offReports, off);
@@ -243,7 +245,7 @@ describe('progress of a solve', () => {
       const { reports, sink } = recorder();
       const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: sink });
       expect(result.verdict).toBe('risky');
-      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost']);
+      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'strategy']);
       expect(expectChanceBound(reports, result)).toBeGreaterThan(0);
     },
     TIMEOUT_MS,
@@ -286,7 +288,7 @@ describe('progress of a solve', () => {
       const { reports, sink } = recorder();
       const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: sink });
       expect(result.verdict).toBe('risky');
-      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost']);
+      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'strategy']);
       // The stretches, split at every stage entry (a report with no pass and a changed stage, or a re-entry).
       const stretches: SolveProgress[][] = [];
       reports.forEach((r, i) => {
@@ -295,14 +297,14 @@ describe('progress of a solve', () => {
         if (entry) stretches.push([r]);
         else stretches[stretches.length - 1]?.push(r);
       });
-      // safeSearch (explorer), riskyChance (success sweeps), riskyCost (cost sweeps), riskyCost again (route values).
+      // safeSearch (explorer), riskyChance (success sweeps), riskyCost (cost sweeps), strategy (candidate evaluations).
       const names = stretches.map((s) => s[0]?.stage);
-      expect(names).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'riskyCost']);
-      const [safeSearch, , riskyChance, riskyCost, routeValues] = stretches as [SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[]];
+      expect(names).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'strategy']);
+      const [safeSearch, , riskyChance, riskyCost, strategy] = stretches as [SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[]];
       // In-loop reports beyond the stage entry: one per 1024 examined states, one per sweep.
       expect(safeSearch.length - 1).toBeGreaterThanOrEqual(Math.floor((safeSearch[safeSearch.length - 1]?.states ?? 0) / STATES_REPORT_EVERY));
       expect(safeSearch.length).toBeGreaterThan(1);
-      for (const s of [riskyChance, riskyCost, routeValues]) {
+      for (const s of [riskyChance, riskyCost, strategy]) {
         expect(s.length).toBeGreaterThan(1);
         expect(s.slice(1).map((r) => r.pass)).toEqual(s.slice(1).map((_, i) => i + 1));
       }
@@ -326,8 +328,8 @@ describe('progress of a solve', () => {
       const c = CASES.pants;
       const main = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
       const { reports, sink } = recorder();
-      const withSink = checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, next: main.next?.action ?? null }, { progress: sink });
-      expect(withSink).toEqual(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, next: main.next?.action ?? null }));
+      const withSink = checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape: main.shape }, { progress: sink });
+      expect(withSink).toEqual(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape: main.shape }));
       expect(reports[0]).toEqual({ stage: 'safeSearch', states: null, pass: null, chanceAtLeast: null, alternative: { index: 1, count: ALTERNATIVES } });
       expect(reports.every((r) => r.alternative !== null && r.chanceAtLeast === null)).toBe(true);
       const indexes = reports.map((r) => r.alternative?.index ?? 0);
@@ -340,7 +342,7 @@ describe('progress of a solve', () => {
 
   it('the dependence check reports every alternative, in order, when an alternative hits the cap', () => {
     const k = CASES.ring;
-    const main = { verdict: 'safe' as const, next: null };
+    const main = { verdict: 'safe' as const, shape: [] };
     const { reports, sink } = recorder();
     const withSink = checkDependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, main, { cap: 10, progress: sink });
     expect(withSink).toEqual(checkDependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, main, { cap: 10 }));

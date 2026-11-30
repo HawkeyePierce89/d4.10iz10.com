@@ -5,7 +5,7 @@ import type { ItemState, Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
 import { explore, restrictGraph, type ExploredGraph } from './explore.ts';
 import { FAIL } from './mdp.ts';
-import { maxSuccessProbability, planRisky, riskyPolicyUse, riskyRouteValues } from './risky.ts';
+import { maxSuccessProbability, planRisky, riskyPolicyUse } from './risky.ts';
 import { act, mdp } from './testMdp.ts';
 import { planSafe } from './cost.ts';
 import { policyReachable } from './winning.ts';
@@ -124,52 +124,7 @@ describe('risky plan', () => {
   });
 });
 
-describe('risky routes', () => {
-  it('ranks every first action by chance of loss, then cost', () => {
-    const m = mdp(
-      [false, true, false],
-      [
-        [
-          act([[FAIL, 0.5], [1, 0.5]]),
-          act([[FAIL, 0.1], [2, 0.9]]),
-          act([[0, 1]]),
-          act([[FAIL, 0.5], [1, 0.5]], { operations: 0.5 }),
-        ],
-        [],
-        [act([[1, 1]], { operations: 2, prisms: 1, materials: { cube: 1, p1: 1 } })],
-      ],
-    );
-    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
-    const routes = riskyRouteValues(g, planRisky(g));
-    // The pure self-loop (action 2) is left out.
-    expect(routes.map((r) => r.first)).toEqual([1, 3, 0]);
-    expect(routes[0]?.lossChance).toBeCloseTo(0.1, 12);
-    expect(routes[0]?.successChance).toBeCloseTo(0.9, 12);
-    expect(routes[0]?.operations).toBeCloseTo(1 + 0.9 * 2, 12);
-    expect(routes[0]?.prisms).toBeCloseTo(0.9, 12);
-    expect(routes[0]?.materials).toEqual({ cube: expect.closeTo(1.9, 12), p1: expect.closeTo(0.9, 12) });
-    expect(routes[1]?.operations).toBeCloseTo(0.5, 12);
-  });
-
-  it('ranks routes of equal loss chance by cost: operations, then prisms', () => {
-    const m = mdp(
-      [false, true],
-      [
-        [
-          act([[FAIL, 0.5], [1, 0.5]], { operations: 3 }),
-          act([[FAIL, 0.5], [1, 0.5]], { operations: 1, prisms: 1, materials: { cube: 1, p1: 1 } }),
-          act([[FAIL, 0.5], [1, 0.5]], { operations: 1 }),
-          act([[FAIL, 0.25], [1, 0.75]], { operations: 9 }),
-        ],
-        [],
-      ],
-    );
-    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
-    const routes = riskyRouteValues(g, planRisky(g));
-    expect(routes.map((r) => r.first)).toEqual([3, 2, 1, 0]);
-    expect(routes[0]).not.toHaveProperty('hitsReady');
-  });
-
+describe('other first actions, evaluated as policies', () => {
   it('repeats the first action whenever the route comes back to the start', () => {
     // a0: 0.9 goal, 0.1 fail (the policy's). a1: 0.5 to state 2, 0.5 fail.
     // State 2: 0.5 goal, 0.5 back to the start, where a1 is taken again.
@@ -177,23 +132,15 @@ describe('risky routes', () => {
       [false, true, false],
       [[act([[1, 0.9], [FAIL, 0.1]]), act([[2, 0.5], [FAIL, 0.5]])], [], [act([[1, 0.5], [0, 0.5]])]],
     );
-    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
-    const plan = planRisky(g);
+    const plan = planRisky(m);
     expect(plan.policy[0]).toBe(0);
-    const second = riskyRouteValues(g, plan).find((r) => r.first === 1);
+    const second = riskyPolicyUse(plan, [1, -1, 0, -1], 0);
     // x = 0.5 (0.5 + 0.5 x): success 1/3; E = 1 + 0.5 (1 + 0.5 E): 2 operations.
-    expect(second?.successChance).toBeCloseTo(1 / 3, 9);
-    expect(second?.operations).toBeCloseTo(2, 9);
+    expect(second.successChance).toBeCloseTo(1 / 3, 9);
+    expect(second.operations).toBeCloseTo(2, 9);
   });
 
-  it('leaves out a first action whose repetition never ends the route', () => {
-    // a1 leads to state 2, which only leads back to the start.
-    const m = mdp([false, true, false], [[act([[1, 0.9], [FAIL, 0.1]]), act([[2, 1]])], [], [act([[0, 1]])]]);
-    const g = { ...m, context: undefined as never, start: 0, states: [], keys: [], analyses: [] } satisfies ExploredGraph;
-    expect(riskyRouteValues(g, planRisky(g)).map((r) => r.first)).toEqual([0]);
-  });
-
-  it('on a real item: the best route is optimal and every route follows a plan that ends', () => {
+  it('on a real item: the plan is optimal, no first action beats it, and its policy ends', () => {
     // Two kept rows and two rows to change on a Legendary Axe: no safe route.
     const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const t = target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life');
@@ -203,15 +150,13 @@ describe('risky routes', () => {
     const best = plan.success[g.start] ?? 0;
     expect(best).toBeGreaterThan(0);
     expect(best).toBeLessThan(1);
-    const routes = riskyRouteValues(g, plan);
-    expect(routes.length).toBeGreaterThan(1);
-    expect(routes[0]?.successChance).toBeCloseTo(best, 9);
-    for (const r of routes) {
-      expect(r.successChance + r.lossChance).toBeCloseTo(1, 12);
+    expect(riskyPolicyUse(plan, plan.policy, g.start).successChance).toBeCloseTo(best, 9);
+    (plan.costMdp.actions[g.start] ?? []).forEach((_, first) => {
+      const p = [...plan.policy];
+      p[g.start] = first;
+      const r = riskyPolicyUse(plan, p, g.start);
       expect(r.successChance).toBeLessThanOrEqual(best + 1e-9);
-      expect(Number.isFinite(r.operations)).toBe(true);
-    }
-    for (let i = 1; i < routes.length; i++) expect(routes[i]?.lossChance ?? 0).toBeGreaterThanOrEqual((routes[i - 1]?.lossChance ?? 0) - 1e-9);
+    });
     // The policy has an action at every live state it can reach.
     for (const s of policyReachable(plan.costMdp, plan.policy, g.start)) {
       if (plan.costMdp.goal[s] === true) continue;

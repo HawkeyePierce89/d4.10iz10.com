@@ -9,9 +9,16 @@
 //   certainty, using the prisms at hand.
 // - Safe if you farm: such a route exists only with prisms the player does
 //   not have. The verdict names the smallest set of missing prisms (singles
-//   first, then pairs, and so on) and lists the risky alternatives with the
-//   prisms at hand separately.
-// - Risky: no safe route; the routes are ranked by estimated chance of loss.
+//   first, then pairs, and so on) and prints the at-hand risky route
+//   separately (`alternative`).
+// - Risky: no safe route; the route with the highest chance, then the fewest
+//   expected operations.
+//
+// The plan found that way (π*) is not printed as is: `selectStrategy` picks
+// the route to print, π* or a route within the player's priorities that a
+// shorter list states, and every figure of the result (the list, the
+// materials, the chance, the shortfalls, the cost warning) describes that
+// printed route.
 //
 // Prism counts are read only as available or not: a prism is available when
 // its count is positive or left blank. A positive count lower than the
@@ -27,7 +34,7 @@
 //
 // The possibility assumptions (`families`, `chaoticDestination`) are
 // re-solved with their alternative value (`checkDependence`); when the
-// verdict or the next step changes, or the re-solve hits the state cap, the
+// verdict or the printed list's shape (`strategyShape`) changes, or the re-solve hits the state cap, the
 // result depends on them. Any other error of the re-solve is a bug and
 // propagates. `solve` runs the check by default; the page runs it as a
 // separate request after the main result is shown.
@@ -39,7 +46,8 @@
 //
 // A safe route whose estimated operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
 // carries a cost warning: the verdict stays safe, and the warning names the
-// prisms at zero whose availability alone would make the route cheaper.
+// prisms at zero whose availability alone would make the fastest safe route
+// cheaper than the one at hand.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import type { Action, RulesContext } from '../rules/actions.ts';
@@ -51,9 +59,10 @@ import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type 
 import { planSafe, policyUse, safeOperationsFrom, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { createProgressReporter, type ProgressReporter, type ProgressSink, type SolveStage } from './progress.ts';
-import { planRisky, riskyRouteValues, type RiskyPlan } from './risky.ts';
+import { planRisky, type RiskyPlan } from './risky.ts';
 import { expandRoute, nextStep, policySteps, toExpectedMaterials } from './steps.ts';
-import type { CheaperPrism, CostWarning, ExpectedMaterials, PlanPolicy, PrismShortfall, RiskyRoute, SolveReason, SolveResult, VerdictKind } from './types.ts';
+import { sameShape, selectStrategy, strategyShape, type SelectionPlan, type StrategySelection } from './strategy.ts';
+import type { CheaperPrism, CostWarning, ExpectedMaterials, PlanPolicy, PrismShortfall, RiskyAlternative, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
   /** Game data; the committed Barbarian data by default. */
@@ -73,11 +82,18 @@ export interface SolveOptions {
    * never crosses the worker (the worker throttles it and posts the reports).
    */
   progress?: ProgressSink;
+  /**
+   * Candidate evaluations the choice of the printed route may spend
+   * (`selectStrategy`); `STRATEGY_SEARCH_BUDGET` by default, and 1 prints
+   * π* itself. For tests and measurements only: the page never sets it, and
+   * it does not cross the worker.
+   */
+  strategyBudget?: number;
 }
 
 /** The options the solver core reads. */
-interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperations'> {
-  /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and next steps. */
+interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperations' | 'strategyBudget'> {
+  /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and list shapes. */
   costWarning?: boolean;
   /** Where the solve reports its progress. */
   reporter?: ProgressReporter;
@@ -119,12 +135,14 @@ function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveRea
     steps: [],
     policySteps: [],
     policy: null,
+    strategy: null,
+    shape: [],
+    alternative: null,
     materials: null,
     successChance: verdict === 'done' ? 1 : 0,
     prismShortfalls: [],
     prismsToFarm: [],
     farmOptions: [],
-    routes: [],
     reasons,
     costWarning: null,
     dependsOn: [],
@@ -171,7 +189,7 @@ export function smallestSets<T>(missing: readonly string[], test: (set: readonly
 }
 
 /** Solver phases timed by `profileSolve`; each call is counted in the outermost phase it runs in. */
-export const SOLVE_PHASES = ['exploreAtHand', 'planSafe', 'exploreFull', 'farming', 'planRisky', 'routeValues', 'safeResult', 'costWarning'] as const;
+export const SOLVE_PHASES = ['exploreAtHand', 'planSafe', 'exploreFull', 'farming', 'planRisky', 'strategy', 'safeResult', 'riskyResult', 'costWarning'] as const;
 export type SolvePhase = (typeof SOLVE_PHASES)[number];
 export type PhaseTimes = Record<SolvePhase, number>;
 
@@ -203,6 +221,8 @@ interface Core {
   /** Enters a stage of the progress report, with the state count. */
   enter: (stage: SolveStage) => void;
   reporter: ProgressReporter | undefined;
+  /** `SolveOptions.strategyBudget`. */
+  strategyBudget: number | undefined;
 }
 
 /**
@@ -225,11 +245,35 @@ function planPolicy(g: ExploredGraph, policy: readonly number[], origin: ItemSta
   return { origin, prisms: [...prisms].sort(), entries, materials };
 }
 
+/** The printed route of π* (`policy`, from `plan`) on graph `g` (`selectStrategy`). */
+function select(core: Core, g: ExploredGraph, policy: readonly number[], plan: SelectionPlan): StrategySelection {
+  const { reporter, strategyBudget } = core;
+  return core.time('strategy', () =>
+    selectStrategy(
+      { g, policy, plan, concreteStart: core.state },
+      { ...(reporter === undefined ? {} : { reporter }), ...(strategyBudget === undefined ? {} : { budget: strategyBudget }) },
+    ),
+  );
+}
+
+/** The fields of a result that describe the printed route: its list, the full list's shape and the route's own figures. */
+function printedRoute(core: Core, sel: StrategySelection): Pick<SolveResult, 'strategy' | 'shape' | 'materials' | 'successChance' | 'prismShortfalls'> {
+  const materials = toExpectedMaterials(sel.operations, sel.prisms, sel.materials);
+  return {
+    strategy: sel.truncated,
+    shape: strategyShape(sel.strategy),
+    materials,
+    successChance: sel.successChance,
+    prismShortfalls: prismShortfalls(core.inventory, materials),
+  };
+}
+
 function safeResult(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readonly string[]): SolveResult {
-  return core.time('safeResult', () => {
-    const { policy } = plan.ssp;
-    return buildSafeResult(core.actx, core.state, core.inventory, g, policy, planPolicy(g, policy, core.state, prisms));
-  });
+  const sel = select(core, g, plan.ssp.policy, { kind: 'safe', plan });
+  return core.time('safeResult', () => ({
+    ...buildSafeResult(core.actx, core.state, core.inventory, g, sel.policy, planPolicy(g, sel.policy, core.state, prisms)),
+    ...printedRoute(core, sel),
+  }));
 }
 
 /**
@@ -306,51 +350,30 @@ export function cheaperPrisms(fullSafe: ExploredGraph, base: { g: ExploredGraph;
   return out.sort((x, y) => x.operations - y.operations || x.prism.localeCompare(y.prism));
 }
 
-interface RankedRoute {
-  route: RiskyRoute;
-  /** Index of the first action at the start. */
-  first: number;
-}
-
-function riskyRoutes(core: Core, g: ExploredGraph, plan: RiskyPlan): RankedRoute[] {
-  core.enter('riskyCost');
-  return core.time('routeValues', () => rankRoutes(core, g, plan));
-}
-
-function rankRoutes(core: Core, g: ExploredGraph, plan: RiskyPlan): RankedRoute[] {
-  const { reporter } = core;
-  let sweeps = 0;
-  return riskyRouteValues(g, plan, reporter === undefined ? undefined : () => reporter.pass(++sweeps)).map((r) => {
-    const a = g.analyses[g.start]?.[r.first];
-    if (a === undefined) throw new Error(`no action ${r.first} at the start`);
+/** The printed risky route of `plan` on graph `g`; null when no route reaches the goal. */
+function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult | null {
+  if ((plan.success[g.start] ?? 0) <= 0) return null;
+  const sel = select(core, g, plan.policy, { kind: 'risky', plan });
+  return core.time('riskyResult', () => {
+    const a = g.analyses[g.start]?.[sel.policy[g.start] ?? -1];
+    if (a === undefined) throw new Error('the risky route has no action at the start');
     const next = nextStep(core.actx, core.state, a);
-    const route: RiskyRoute = {
+    const ctx = { state: core.state, step: next };
+    return {
+      ...emptyResult('risky'),
       next,
-      successChance: r.successChance,
-      lossChance: r.lossChance,
-      materials: toExpectedMaterials(r.operations, r.prisms, r.materials),
-      steps: expandRoute(g, plan.policy, { first: r.first, lost: (s) => plan.lost[s] === true, next: { state: core.state, step: next } }),
+      steps: expandRoute(g, sel.policy, { lost: (s) => plan.lost[s] === true, next: ctx }),
+      policySteps: policySteps(g, sel.policy, ctx),
+      ...printedRoute(core, sel),
     };
-    return { route, first: r.first };
   });
 }
 
-function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult | null {
-  const ranked = riskyRoutes(core, g, plan);
-  const best = ranked[0];
-  if (best === undefined) return null;
-  const { route } = best;
-  const all = policySteps(g, plan.policy, { state: core.state, step: route.next }, best.first);
-  return {
-    ...emptyResult('risky'),
-    next: route.next,
-    steps: route.steps,
-    policySteps: all,
-    materials: route.materials,
-    successChance: route.successChance,
-    prismShortfalls: prismShortfalls(core.inventory, route.materials),
-    routes: ranked.map((r) => r.route),
-  };
+/** The at-hand risky route of a safe-if-you-farm result, as its own list; null when none reaches the goal. */
+function riskyAlternative(core: Core, g: ExploredGraph, plan: RiskyPlan): RiskyAlternative | null {
+  if ((plan.success[g.start] ?? 0) <= 0) return null;
+  const sel = select(core, g, plan.policy, { kind: 'risky', plan });
+  return { strategy: sel.truncated, successChance: sel.successChance, materials: toExpectedMaterials(sel.operations, sel.prisms, sel.materials) };
 }
 
 function solveCore(
@@ -384,7 +407,7 @@ function solveCore(
   const { reporter } = options;
   const explorer = new GraphExplorer(actx, start, options.cap, reporter === undefined ? undefined : (count) => reporter.states(count));
   const enter = (stage: SolveStage): void => reporter?.stage(stage, explorer.examinedCount);
-  const core: Core = { time, actx, state, inventory, enter, reporter };
+  const core: Core = { time, actx, state, inventory, enter, reporter, strategyBudget: options.strategyBudget };
   const risky = (g: ExploredGraph, chance: boolean) => planRisky(g, reporter === undefined ? undefined : { reporter, ...(chance ? { chanceAt: g.start } : {}) });
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
@@ -456,7 +479,7 @@ function solveCore(
         verdict: 'safeNeedsPrisms',
         prismsToFarm: best.set,
         farmOptions: ranked.map((o) => o.set),
-        routes: riskyRoutes(core, atHand, riskyAtHand).map((r) => r.route),
+        alternative: riskyAlternative(core, atHand, riskyAtHand),
       };
     }
   }
@@ -472,19 +495,20 @@ function solveCore(
     const fullRisky = time('planRisky', () => risky(full, false));
     if ((fullRisky.success[full.start] ?? 0) <= 0) return emptyResult('impossible', [{ kind: 'unreachable' }]);
     enter('prisms');
+    // The sets are ranked by their π*'s own chance, then expected operations;
+    // only the best one's printed route is chosen.
     const options = time('farming', () =>
       smallestSets(missing, (set) => {
         const g = set.length === missing.length ? full : restrictGraph(full, usable([...available, ...set]));
         const plan = set.length === missing.length ? fullRisky : risky(g, false);
-        if ((plan.success[g.start] ?? 0) <= 0) return null;
-        return riskyResult(core, g, plan);
+        const chance = plan.success[g.start] ?? 0;
+        return chance > 0 ? { g, plan, chance, operations: plan.ssp.operations[g.start] ?? Infinity } : null;
       }),
     );
-    const ranked = [...options].sort(
-      (x, y) => y.value.successChance - x.value.successChance || (x.value.materials?.operations ?? 0) - (y.value.materials?.operations ?? 0),
-    );
+    const ranked = [...options].sort((x, y) => y.value.chance - x.value.chance || x.value.operations - y.value.operations);
     const best = ranked[0];
-    if (best !== undefined) return { ...best.value, prismsToFarm: best.set, farmOptions: ranked.map((o) => o.set) };
+    const result = best === undefined ? null : riskyResult(core, best.value.g, best.value.plan);
+    if (best !== undefined && result !== null) return { ...result, prismsToFarm: best.set, farmOptions: ranked.map((o) => o.set) };
   }
   return emptyResult('impossible', [{ kind: 'unreachable' }]);
 }
@@ -516,7 +540,7 @@ function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'esti
   return { estimates, estimateAssumptions: estimates ? ESTIMATE_ASSUMPTIONS : [] };
 }
 
-/** The two next actions are the same, or both absent. */
+/** The two next actions are the same, or both absent (the page's followed step). */
 export function sameNextAction(a: Action | null, b: Action | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -524,8 +548,8 @@ export function sameNextAction(a: Action | null, b: Action | null): boolean {
 /** The part of a main result the dependence check compares against. */
 export interface DependenceMain {
   verdict: VerdictKind;
-  /** The main result's next action, or null. */
-  next: Action | null;
+  /** The main result's list shape (`SolveResult.shape`). */
+  shape: readonly string[];
 }
 
 /**
@@ -542,9 +566,9 @@ export function needsDependenceCheck(result: Pick<SolveResult, 'verdict' | 'reas
 
 /**
  * The possibility assumptions the main result depends on: re-solve with each
- * one's alternative value; when the verdict or the next step changes, or the
- * re-solve hits the state cap, the result depends on it. Any other error of
- * a re-solve propagates.
+ * one's alternative value; when the verdict or the printed list's shape
+ * changes, or the re-solve hits the state cap, the result depends on it. Any
+ * other error of a re-solve propagates.
  */
 export function checkDependence(
   state: ItemState,
@@ -578,7 +602,7 @@ export function checkDependence(
       dependsOn.push(id);
       continue;
     }
-    if (other.verdict !== main.verdict || !sameNextAction(other.next?.action ?? null, main.next)) dependsOn.push(id);
+    if (other.verdict !== main.verdict || !sameShape(other.shape, main.shape)) dependsOn.push(id);
   }
   return dependsOn;
 }
@@ -593,7 +617,7 @@ export function solve(state: ItemState, target: Target, assumptions: Assumptions
   const index = options.index ?? gameIndex;
   const result = solveCore(index, state, target, assumptions, inventory, mainOptions(options));
   const check = options.checkDependence ?? true;
-  const main: DependenceMain = { verdict: result.verdict, next: result.next?.action ?? null };
+  const main: DependenceMain = { verdict: result.verdict, shape: result.shape };
   const { checkDependence: _check, ...rest } = options;
   const dependsOn = check ? checkDependence(state, target, assumptions, inventory, main, { ...rest, index }) : [];
   return { ...result, dependsOn, dependenceChecked: check || !needsDependenceCheck(result), ...estimatesOf(result) };

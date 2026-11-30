@@ -438,7 +438,7 @@ describe('the plan panel', () => {
     expect(html).not.toContain(STRINGS.verdict.dependencePending);
   });
 
-  it('marks kept rows among the rows a step can change, and collapses the risky routes', () => {
+  it('marks kept rows among the rows a step can change', () => {
     const risky: PlannerState = {
       ...state,
       item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'),
@@ -448,7 +448,7 @@ describe('the plan panel', () => {
     expect(r.verdict).toBe('risky');
     const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: risky, status: { kind: 'ready', result: r, ...flags }, onOutcome: noop, ...idle }));
     expect(html).toMatch(/<ul class="touches"><li class="kept"><span class="kept-mark"/);
-    expect(html).toContain('<details class="risky-routes"><summary>');
+    expect(html).not.toContain('risky-routes');
   });
 });
 

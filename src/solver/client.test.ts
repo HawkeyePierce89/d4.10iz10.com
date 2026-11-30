@@ -6,6 +6,7 @@ import { handleSolveRequest, toError, type ProgressMessage, type SolveRequest, t
 import type { SolveProgress } from './progress.ts';
 import { CASES } from './regressionCases.ts';
 import { checkDependence, solve } from './solve.ts';
+import { runSplit } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
 
 const c = CASES.axeNoAdept;
@@ -104,7 +105,7 @@ function makeClient(makePort?: () => WorkerPort | null, log: (entry: RequestLog)
 }
 
 /** The main result a dependence request compares against. */
-const mainOf = (r: SolveResult) => ({ verdict: r.verdict, next: r.next?.action ?? null });
+const mainOf = (r: SolveResult) => ({ verdict: r.verdict, shape: r.shape });
 
 describe('solver client', () => {
   it('gives the same result through a worker as solving directly', async () => {
@@ -409,7 +410,7 @@ describe('dependence requests', () => {
     });
     const k = CASES.ring;
     const controller = new AbortController();
-    const running = client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, { verdict: 'safe', next: null }, {}, controller.signal);
+    const running = client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, { verdict: 'safe', shape: [] }, {}, controller.signal);
     await dispatched();
     expect(ports[0]?.posted.map((r) => r.kind)).toEqual(['dependence']);
     controller.abort();
@@ -424,7 +425,7 @@ describe('dependence requests', () => {
   it('reports a dependence, instead of failing, when an alternative hits the cap', async () => {
     const client = makeClient(() => fakePort());
     const k = CASES.ring;
-    expect(await client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, { verdict: 'safe', next: null }, { cap: 10 })).toEqual([
+    expect(await client.dependence(k.state, k.target, DEFAULT_ASSUMPTIONS, {}, { verdict: 'safe', shape: [] }, { cap: 10 })).toEqual([
       'families',
       'chaoticDestination',
     ]);
@@ -561,7 +562,8 @@ describe('request log', () => {
       ['solve', null, 'error', 'worker'],
       ['solve', null, 'aborted', 'worker'],
     ]);
-    expect(entries[1]?.dependsOn).toEqual([]);
+    // The axe's list changes without the families rule.
+    expect(entries[1]?.dependsOn).toEqual(['families']);
     for (const e of entries.slice(0, 3)) {
       expect(e.pageMs).toBeGreaterThanOrEqual(0);
       expect(e.computeMs).toBeGreaterThanOrEqual(0);
@@ -657,7 +659,7 @@ describe('worker protocol', () => {
     if (!solved.ok || solved.kind !== 'solve') throw new Error('expected a solve response');
     expect(solved.elapsedMs).toBe(7);
     const checked = handleSolveRequest({ ...base, kind: 'dependence', main: mainOf(solved.result) }, {}, clock);
-    expect(checked).toEqual({ id: 3, ok: true, kind: 'dependence', dependsOn: [], elapsedMs: 7 });
+    expect(checked).toEqual({ id: 3, ok: true, kind: 'dependence', dependsOn: ['families'], elapsedMs: 7 });
     expect(structuredClone(checked)).toEqual(checked);
   });
 
@@ -702,13 +704,13 @@ describe('worker protocol', () => {
   it('passes only the cap to a dependence check', () => {
     const seen: unknown[] = [];
     const base = { id: 4, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
-    handleSolveRequest({ ...base, kind: 'dependence', options: { cap: 50, checkDependence: false }, main: { verdict: 'safe', next: null } }, {
+    handleSolveRequest({ ...base, kind: 'dependence', options: { cap: 50, checkDependence: false }, main: { verdict: 'safe', shape: [] } }, {
       checkDependence: (...args) => {
         seen.push(args[4], args[5]);
         return [];
       },
     });
-    expect(seen).toEqual([{ verdict: 'safe', next: null }, { cap: 50 }]);
+    expect(seen).toEqual([{ verdict: 'safe', shape: [] }, { cap: 50 }]);
   });
 
   it('posts progress messages with the request id, the first at once, then at most one per 100 ms', () => {
@@ -756,6 +758,40 @@ describe('worker protocol', () => {
     expect(handleSolveRequest(dependenceRequest, {}, clock, (m) => checked.push(m))).toEqual(handleSolveRequest(dependenceRequest, {}, clock));
     expect(checked).toEqual([{ id: 6, progress: expect.objectContaining({ alternative: expect.objectContaining({ index: 1 }) }) }]);
   });
+
+  it(
+    'keeps the printed list and its omission counts through the worker round trip',
+    () => {
+      // Case 8's list is longer than the page prints, so its counts are positive.
+      const k = CASES.rareRing;
+      const direct = solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, noDependence);
+      const list = direct.strategy;
+      if (list === null) throw new Error('no list');
+      expect(list.omittedItems).toBeGreaterThan(0);
+      expect(list.omittedLines).toBeGreaterThan(0);
+      expect(direct.shape.length).toBe(list.items.length + list.omittedItems);
+      const request: SolveRequest = { id: 12, kind: 'solve', state: k.state, target: k.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: k.inventory, options: noDependence };
+      const response = structuredClone(handleSolveRequest(structuredClone(request)));
+      if (!response.ok || response.kind !== 'solve') throw new Error('expected a solve response');
+      expect(response.result).toEqual(direct);
+      expect([response.result.strategy?.omittedItems, response.result.strategy?.omittedLines]).toEqual([list.omittedItems, list.omittedLines]);
+    },
+    60_000,
+  );
+
+  it(
+    'gives the same list and dependence through the split path as a direct solve',
+    () => {
+      for (const k of [CASES.pants, CASES.axeEnchantedNoAdept, CASES.boots]) {
+        const input = { state: k.state, target: k.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: k.inventory, checkDependence: true, cap: null };
+        const split = runSplit(input);
+        const direct = solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory);
+        expect(split, k.name).toEqual(direct);
+        expect(split.strategy, k.name).not.toBeNull();
+      }
+    },
+    60_000,
+  );
 
   it('carries a result that survives structured cloning unchanged', () => {
     const r = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);

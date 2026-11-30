@@ -6,10 +6,15 @@ import { item, prismId, target } from '../rules/testUtil.ts';
 import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
 import { ExplorationCapError, GraphExplorer } from './explore.ts';
-import { ALL_CASES, ALL_PROBES, CASES, PRISM } from './regressionCases.ts';
+import { ALL_CASES, ALL_PROBES, CASES, PRISM, PROBES } from './regressionCases.ts';
 import { ESTIMATE_ASSUMPTIONS, EXPENSIVE_ROUTE_OPERATIONS, checkDependence, costWarningFor, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
-import type { SolveResult } from './types.ts';
+import { planSafe, policyUse } from './cost.ts';
+import { riskyPolicyUse } from './risky.ts';
+import { nextStep, toExpectedMaterials } from './steps.ts';
+import { compileStrategy, MAX_LIST_ITEMS, MAX_LIST_LINES, selectStrategy, strategyLines, strategyShape, truncateStrategy } from './strategy.ts';
+import { optimalPolicy } from './testPolicy.ts';
+import type { ExpectedMaterials, SolveResult, Strategy } from './types.ts';
 
 const NO_PRISMS: PrismInventory = Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 0]));
 const PROTECTOR = prismId("Protector's Tuning Prism");
@@ -18,7 +23,7 @@ function run(state: ItemState, t: Target, inventory: PrismInventory = {}, overri
   return solve(state, t, { ...DEFAULT_ASSUMPTIONS, ...overrides }, inventory, options);
 }
 
-/** What the route is: verdict, next action, route steps, materials and routes. Warnings are left out. */
+/** What the route is: verdict, next action, route steps, materials, the list and the alternative. Warnings are left out. */
 function routeOf(r: SolveResult): unknown {
   return {
     verdict: r.verdict,
@@ -26,7 +31,9 @@ function routeOf(r: SolveResult): unknown {
     steps: r.steps,
     materials: r.materials,
     successChance: r.successChance,
-    routes: r.routes,
+    strategy: r.strategy,
+    shape: r.shape,
+    alternative: r.alternative,
     prismsToFarm: r.prismsToFarm,
     farmOptions: r.farmOptions,
   };
@@ -103,7 +110,8 @@ describe('verdict: safe', () => {
     expect(prismSum).toBeCloseTo(r.materials?.prisms ?? NaN, 6);
     expect(r.estimates).toBe(true);
     expect(r.estimateAssumptions).toEqual(ESTIMATE_ASSUMPTIONS);
-    expect(r.routes).toEqual([]);
+    expect(r.strategy?.items.length).toBeGreaterThan(0);
+    expect(r.alternative).toBeNull();
     expect(r.prismsToFarm).toEqual([]);
   });
 
@@ -144,15 +152,22 @@ describe('verdict: safe', () => {
 });
 
 describe('verdict: safe if you farm a prism', () => {
-  it('names the prism to farm and lists the risky alternatives separately', () => {
+  it('names the prism to farm and prints the at-hand risky route separately', () => {
     const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET, NO_PRISMS);
     expect(r.verdict).toBe('safeNeedsPrisms');
     expect(r.prismsToFarm).toEqual([PROTECTOR]);
     expect(r.farmOptions).toEqual([[PROTECTOR]]);
     expect(r.next?.analysis.safe).toBe(true);
     expect(r.materials?.byPrism[PROTECTOR]).toBeGreaterThan(0);
-    expect(r.routes.length).toBeGreaterThan(0);
-    for (const route of r.routes) expect(route.next.action.kind === 'cube' ? route.next.action.prism : null).toBeNull();
+    // The main list uses the prism to farm; the alternative only what is at hand (no prism at all).
+    expect(r.strategy?.items.some((it) => it.cases.some((c) => c.action.kind === 'cube' && c.action.prism === PROTECTOR))).toBe(true);
+    const alt = r.alternative;
+    if (alt === null) throw new Error('no at-hand alternative');
+    expect(alt.successChance).toBeGreaterThan(0);
+    expect(alt.successChance).toBeLessThan(1);
+    expect(alt.materials.byPrism).toEqual({});
+    for (const it of alt.strategy.items) for (const c of it.cases) expect(c.action.kind === 'cube' ? c.action.prism : null).toBeNull();
+    expect(alt.strategy.items.some((it) => it.risk !== null)).toBe(true);
   });
 
   // Remove Affix with P2 is the only safe way to strip J, and with P3 the only
@@ -301,35 +316,29 @@ describe('ranking of the prism sets to farm', () => {
 });
 
 describe('verdict: risky', () => {
-  it('ranks the routes by chance of loss and expands each with the rows it can hit', () => {
+  it('prints the route as a list with its risks, and expands it with the rows it can hit', () => {
     const r = run(TWO_KEPT, TWO_KEPT_TARGET);
     expect(r.verdict).toBe('risky');
-    expect(r.routes.length).toBeGreaterThan(1);
-    expect(r.next).toEqual(r.routes[0]?.next);
-    expect(r.policySteps[0]).toEqual(r.routes[0]?.steps[0]);
-    expect(r.policySteps.some((step) => step.failChance > 0)).toBe(true);
-    expect(r.successChance).toBeCloseTo(r.routes[0]?.successChance ?? NaN, 12);
+    expect(r.alternative).toBeNull();
     expect(r.successChance).toBeGreaterThan(0);
     expect(r.successChance).toBeLessThan(1);
-    for (let i = 0; i < r.routes.length; i++) {
-      const route = r.routes[i];
-      if (route === undefined) continue;
-      expect(route.successChance + route.lossChance).toBeCloseTo(1, 12);
-      if (i > 0) expect(route.lossChance).toBeGreaterThanOrEqual((r.routes[i - 1]?.lossChance ?? 0) - 1e-9);
-      expect(route.steps.length).toBeGreaterThan(0);
-      const first = route.steps[0];
-      if (route.next.action.kind === 'cube' && first?.action.kind === 'cube') expect(first.action.recipe).toBe(route.next.action.recipe);
-      // The next step's hits are the rules layer's, with row indexes.
-      expect(first?.keptHits.map((h) => [h.row.index, h.chance])).toEqual(route.next.analysis.keptHits.map((h) => [h.row, h.chance]));
-    }
-    // Some route can hit a kept row, and reports which and how likely.
-    const hit = r.routes.flatMap((route) => route.steps.flatMap((s) => s.keptHits));
+    const list = r.strategy;
+    if (list === null) throw new Error('no list');
+    // The items' loss chances add up to the route's.
+    expect(list.items.reduce((sum, it) => sum + (it.risk?.lossChance ?? 0), 0)).toBeCloseTo(1 - r.successChance, 6);
+    expect(r.policySteps[0]).toEqual(r.steps[0]);
+    expect(r.policySteps.some((step) => step.failChance > 0)).toBe(true);
+    const first = r.steps[0];
+    if (r.next?.action.kind === 'cube' && first?.action.kind === 'cube') expect(first.action.recipe).toBe(r.next.action.recipe);
+    // The next step's hits are the rules layer's, with row indexes.
+    expect(first?.keptHits.map((h) => [h.row.index, h.chance])).toEqual(r.next?.analysis.keptHits.map((h) => [h.row, h.chance]));
+    // Some step can hit a kept row, and reports which and how likely.
+    const hit = r.policySteps.flatMap((s) => s.keptHits);
     expect(hit.length).toBeGreaterThan(0);
     for (const h of hit) {
       expect(h.row.kept).toBe(true);
       expect(h.chance).toBeGreaterThan(0);
     }
-    expect(r.routes.some((route) => route.steps.some((s) => s.failChance > 0))).toBe(true);
   });
 
   it('names the prism a risky route needs when nothing works without it', () => {
@@ -348,6 +357,123 @@ describe('verdict: risky', () => {
     expect(r.verdict).toBe('risky');
     expect(r.prismsToFarm).toEqual(['P1']);
     expect(r.next).toEqual(atHand.next);
+  });
+});
+
+describe('the printed route', () => {
+  const named = [...ALL_CASES, ...ALL_PROBES];
+  // One solve per case and probe, without the dependence check.
+  const results = new Map<string, SolveResult>();
+  const result = (c: (typeof named)[number]): SolveResult => {
+    let r = results.get(c.name);
+    if (r === undefined) {
+      r = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+      results.set(c.name, r);
+    }
+    return r;
+  };
+
+  it(
+    'is a list for every verdict that has a route, and none for done or impossible',
+    () => {
+      for (const c of named) {
+        const r = result(c);
+        const routed = r.verdict === 'safe' || r.verdict === 'safeNeedsPrisms' || r.verdict === 'risky';
+        if (!routed) {
+          expect(r.strategy, c.name).toBeNull();
+          expect(r.shape, c.name).toEqual([]);
+          continue;
+        }
+        const list = r.strategy;
+        if (list === null) throw new Error(`${c.name}: no list`);
+        expect(list.items.length, c.name).toBeGreaterThan(0);
+        expect(list.items.length, c.name).toBeLessThanOrEqual(MAX_LIST_ITEMS);
+        expect(strategyLines(list), c.name).toBeLessThanOrEqual(MAX_LIST_LINES);
+        // The shape is the full list's: as long as the printed one plus what was left out.
+        expect(r.shape.length, c.name).toBe(list.items.length + list.omittedItems);
+        // Every printed item but the last is whole (only a cut first item loses cases).
+        expect(r.shape.slice(0, list.items.length - 1), c.name).toEqual(strategyShape(list).slice(0, -1));
+        if (r.verdict !== 'safeNeedsPrisms') expect(r.alternative, c.name).toBeNull();
+      }
+      for (const [s, t] of [
+        [item('Axe', ['Strength', 'Weapon Damage']), target('Strength', 'Weapon Damage')],
+        [CASES.amulet.state, CASES.amulet.target],
+      ] as const) {
+        const r = run(s, t, {}, {}, { checkDependence: false });
+        expect(['done', 'impossible']).toContain(r.verdict);
+        expect([r.strategy, r.shape, r.alternative]).toEqual([null, [], null]);
+      }
+    },
+    120_000,
+  );
+
+  it(
+    'has the figures of its own policy, from the selection on π*',
+    () => {
+      for (const c of [CASES.boots, CASES.axeEnchantedNoAdept, CASES.pants, CASES.junkBoots, PROBES.pantsNoPrisms]) {
+        const r = result(c);
+        const p = optimalPolicy(c);
+        if (p === null) throw new Error(`${c.name}: no route`);
+        const plan = p.risky === null ? { kind: 'safe' as const, plan: planSafe(p.g) } : { kind: 'risky' as const, plan: p.risky };
+        const sel = selectStrategy({ g: p.g, policy: p.policy, plan, concreteStart: p.state });
+        expect(r.strategy, c.name).toEqual(sel.truncated);
+        expect(r.shape, c.name).toEqual(strategyShape(sel.strategy));
+        expect(r.materials, c.name).toEqual(toExpectedMaterials(sel.operations, sel.prisms, sel.materials));
+        expect(r.successChance, c.name).toBe(sel.successChance);
+        expect(r.prismShortfalls, c.name).toEqual(prismShortfalls(c.inventory, r.materials as ExpectedMaterials));
+        // The policy's own evaluation, from scratch.
+        const own =
+          plan.kind === 'risky'
+            ? riskyPolicyUse(plan.plan, sel.policy, p.g.start)
+            : { ...policyUse(p.g, sel.policy, p.g.start).at(p.g.start), successChance: 1 };
+        expect(r.materials?.operations, c.name).toBeCloseTo(own.operations, 9);
+        expect(r.successChance, c.name).toBeCloseTo(own.successChance, 12);
+        // The list's items add up to the route's figures.
+        const list = r.strategy as Strategy;
+        if (list.omittedItems === 0) {
+          expect(list.items.reduce((n, it) => n + it.expectedOperations, 0), c.name).toBeCloseTo(own.operations, 6);
+          expect(list.items.reduce((n, it) => n + (it.risk?.lossChance ?? 0), 0), c.name).toBeCloseTo(1 - own.successChance, 6);
+        }
+        // The next step is the printed policy's first action.
+        const first = p.g.analyses[p.g.start]?.[sel.policy[p.g.start] ?? -1];
+        if (first === undefined) throw new Error(`${c.name}: no first action`);
+        expect(r.next?.action, c.name).toEqual(nextStep(p.g.context, c.state, first).action);
+      }
+    },
+    120_000,
+  );
+
+  it('prints π* itself with a budget of 1', () => {
+    for (const c of [CASES.boots, CASES.junkBoots, CASES.pants]) {
+      const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false, strategyBudget: 1 });
+      const p = optimalPolicy(c);
+      if (p === null) throw new Error(`${c.name}: no route`);
+      expect(r.strategy, c.name).toEqual(truncateStrategy(compileStrategy(p.g, p.policy, p.g.start, p.state)));
+    }
+  });
+
+  it('gives the at-hand alternative of a safe-if-you-farm result its own figures', () => {
+    const c = CASES.axeEnchantedNoAdept;
+    const r = result(c);
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    const alt = r.alternative;
+    if (alt === null) throw new Error('no alternative');
+    // The same as the risky result of the inventory without the missing prisms to farm.
+    const atHand = run(c.state, c.target, { ...c.inventory, ...Object.fromEntries(r.prismsToFarm.map((p) => [p, 0])) }, {}, { checkDependence: false });
+    if (atHand.verdict === 'risky') {
+      expect(alt.strategy).toEqual(atHand.strategy);
+      expect(alt.successChance).toBe(atHand.successChance);
+      expect(alt.materials).toEqual(atHand.materials);
+    }
+    expect(alt.successChance).toBeGreaterThan(0);
+    expect(alt.successChance).toBeLessThan(1);
+  });
+
+  it('survives structured cloning, with its omission counts', () => {
+    for (const c of named) {
+      const r = result(c);
+      expect(structuredClone(r), c.name).toEqual(r);
+    }
   });
 });
 
@@ -392,11 +518,11 @@ describe('dependence on assumptions', () => {
     ['risky Axe', TWO_KEPT, TWO_KEPT_TARGET, {}],
   ];
   for (const [name, state, t, inventory] of cases) {
-    it(`lists exactly the assumptions whose alternative changes the verdict or next step (${name})`, () => {
+    it(`lists exactly the assumptions whose alternative changes the verdict or the list's shape (${name})`, () => {
       const r = run(state, t, inventory);
       const expected = POSSIBILITY_ASSUMPTIONS.filter((id) => {
         const alt = run(state, t, inventory, { [id]: alternativeValue(id, DEFAULT_ASSUMPTIONS[id]) }, { checkDependence: false });
-        return alt.verdict !== r.verdict || JSON.stringify(alt.next?.action) !== JSON.stringify(r.next?.action);
+        return alt.verdict !== r.verdict || JSON.stringify(alt.shape) !== JSON.stringify(r.shape);
       });
       expect(r.dependsOn).toEqual(expected);
     });
@@ -441,8 +567,22 @@ describe('dependence on assumptions', () => {
     ]) {
       const assumptions = { ...DEFAULT_ASSUMPTIONS, ...overrides };
       const off = solve(state, t, assumptions, inventory, { checkDependence: false });
-      const main = { verdict: off.verdict, next: off.next?.action ?? null };
+      const main = { verdict: off.verdict, shape: off.shape };
       expect(checkDependence(state, t, assumptions, inventory, main)).toEqual(solve(state, t, assumptions, inventory).dependsOn);
+    }
+  });
+
+  it('flips on a changed shape alone', () => {
+    const c = CASES.boots;
+    const main = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
+    expect(main.shape.length).toBeGreaterThan(0);
+    // With its own shape the boots depend on `families` only: the other alternative keeps the verdict and the list.
+    expect(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape: main.shape })).toEqual(['families']);
+    // Same verdict, one item more, one item less, or the items swapped: every alternative now differs.
+    const shapes = [[...main.shape, main.shape[0] as string], main.shape.slice(1), [...main.shape].reverse()];
+    for (const shape of shapes) {
+      if (JSON.stringify(shape) === JSON.stringify(main.shape)) continue;
+      expect(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape })).toEqual([...POSSIBILITY_ASSUMPTIONS]);
     }
   });
 
@@ -450,14 +590,13 @@ describe('dependence on assumptions', () => {
     const [, state, t, inventory] = cases[0] ?? [];
     if (state === undefined || t === undefined || inventory === undefined) throw new Error('no case');
     // A main result no alternative can give depends on every possibility assumption.
-    expect(checkDependence(state, t, DEFAULT_ASSUMPTIONS, inventory, { verdict: 'risky', next: null })).toEqual([...POSSIBILITY_ASSUMPTIONS]);
+    expect(checkDependence(state, t, DEFAULT_ASSUMPTIONS, inventory, { verdict: 'risky', shape: [] })).toEqual([...POSSIBILITY_ASSUMPTIONS]);
   });
 
   it('keeps the cap and marks the rule as a dependence when the alternative hits it', () => {
     const c = CASES.axe;
     const main = run(c.state, c.target, c.inventory, {}, { checkDependence: false });
-    const next = main.next?.action ?? null;
-    expect(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, next }, { cap: 29 })).toContain('families');
+    expect(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape: main.shape }, { cap: 29 })).toContain('families');
   });
 });
 

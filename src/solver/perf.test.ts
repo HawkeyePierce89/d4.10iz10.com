@@ -191,7 +191,7 @@ describe('time of the deferred dependence check', () => {
     const rows: string[] = [];
     for (const c of [...ALL_CASES, ...ALL_PROBES]) {
       const result = mainResult(c);
-      const main = { verdict: result.verdict, next: result.next?.action ?? null };
+      const main = { verdict: result.verdict, shape: result.shape };
       const t0 = performance.now();
       const dependsOn = checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, main);
       const ms = performance.now() - t0;

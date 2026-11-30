@@ -260,17 +260,17 @@ The constants and the rest of the selection:
 - Modify: `src/solver/solve.test.ts`, `src/solver/risky.test.ts`, `src/solver/regression.test.ts`, `src/solver/progress.test.ts`, `src/solver/client.test.ts`, `src/solver/solve.errors.test.ts`
 - Modify: `src/ui/strings.ru.ts` (the stage text), `src/ui/viewModel.ts` (the stage label only)
 
-- [ ] `solveCore` selects the printed route for safe, safe-if-you-farm and risky results. `strategy` (truncated, with its counts), `materials`, `successChance`, `prismShortfalls` and the cost warning all describe it. Safe-if-you-farm also gets `alternative: { strategy, successChance, materials } | null` for the at-hand risky route.
-- [ ] Remove the risky alternatives (`routes`, `rankRoutes`, `riskyRouteValues` and the stage only they used). Keep `next`, `steps` and `policySteps`, derived from the printed route's policy, until Task 6 removes them together with the page.
-- [ ] Dependence check: compare the verdict and the list shape (`strategyShape`, taken from the full compiled list). `DependenceMain` becomes `{ verdict, shape }`; update the protocol and the client.
-- [ ] Tests:
+- [x] `solveCore` selects the printed route for safe, safe-if-you-farm and risky results. `strategy` (truncated, with its counts), `materials`, `successChance`, `prismShortfalls` and the cost warning all describe it. Safe-if-you-farm also gets `alternative: { strategy, successChance, materials } | null` for the at-hand risky route.
+- [x] Remove the risky alternatives (`routes`, `rankRoutes`, `riskyRouteValues` and the stage only they used). Keep `next`, `steps` and `policySteps`, derived from the printed route's policy, until Task 6 removes them together with the page.
+- [x] Dependence check: compare the verdict and the list shape (`strategyShape`, taken from the full compiled list). `DependenceMain` becomes `{ verdict, shape }`; update the protocol and the client.
+- [x] Tests:
   - `solve` returns a list for every verdict that has a route, and none for done or impossible;
   - the figures equal the printed policy's own evaluation;
   - dependence flips on a changed shape;
   - the worker round trip keeps the list and its omission counts (structured clone, split path);
   - progress reaches the `strategy` stage;
   - the cancel and error paths are unchanged.
-- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 5.
+- [x] Run `npm run typecheck` and `npm test`; both must pass before Task 5.
 
 ### Task 5: Following the list works; the bound is measured
 
@@ -454,3 +454,13 @@ Test changes that follow from the rule:
 - First results at the default budget (time on this machine): boots 6 → 4 plain items (rule order, same 8.738 operations), case 6 17 lines with 8 exceptions → 9 lines with 1 (rule order, 15.80 operations), case 4 62 → 52 lines (π* with ties broken, chance unchanged, 31.18 operations), empty amulet 50 → 45 lines (ties), pants probe 7 → 5 items (ties). Cases 5 and 8 and the ring probe keep π*: no rule order keeps their chance. The selection took at most about 360 ms on the cases and probes (the ring probe, case 8 about 340 ms), and 3.3 s on the general corpus sample with seed 20261134 (a risky route of 359 lines), which Task 7's performance rule must account for.
 - The selection tests are in `strategySelect.test.ts`, a file of their own so they run beside `strategy.test.ts`. They cover every case and probe with a route (each also with a budget of 1, and each with and without a sink), the budgets 1 to 8 on case 4, a sample of 12 + 13 seeded corpus inputs (general seed 20261134 left out: the test helper takes about 17 s to find its π*), and the synthetic case: start J1, J2, target T, recipes strip, Focused + P, Add + Q and Chaotic + Q, where π* (3.16 operations) needs an exception and a rule order (3.34, +5.7 %) does not; at margins 0 and 5 % π* is printed.
 
+
+### Task 4: the solver result is the printed route
+
+- `SolveResult` gains `strategy` (the printed list, truncated, with its omission counts), `shape` (`strategyShape` of the full list, so the page can send it with the dependence request) and `alternative` (safe if you farm: the at-hand risky route's list, chance and materials). `routes` and `RiskyRoute` are gone; the page's collapsed risky-routes block (`RiskyRoutes.tsx`, `routeView`, its strings and styles) went with them, because nothing fed it any more. `next`, `steps`, `policySteps` and `policy` now come from the printed route's policy.
+- The shape of an item is its actions (with prisms and Occultist rows), `appliesTo` and aims, as JSON strings; figures and conditions are left out. The `riskyCost` stage stays (the cost search uses it), with the text "Считаю расход рискованного маршрута"; the second `riskyCost` stretch (the route values) is gone, and the `strategy` stage follows.
+- A risky route that needs a missing prism: the prism sets are ranked by their π*'s own chance and operations (`plan.success`, `plan.ssp.operations`), and only the best set's route is selected.
+- The cost warning carries the printed route's operations; `cheaperWith` still compares the fastest safe route with each prism against π*'s operations.
+- `SolveOptions.strategyBudget` (tests only, never crosses the worker) passes the budget to `selectStrategy`; 1 prints π*. The plan-following tests (`follow.test.ts`, `planFlow.test.ts`) and the two π*-specific next-step tests (the pants with three rows kept) solve with it: π* is optimal from every state it reaches, so a followed step equals a fresh solve, while a route the selection prefers is chosen for its own start only. With the default budget that item prints one item (enchant "to Bash" straight into Resistance to All Elements, 25.56 operations against π*'s 25.41).
+- The dependence check now compares the list's shape, so it flags more: with the families rule off, the list changes (an item more, or other Occultist row choices) on most cases. The main results' `dependsOn` (cases, then probes): boots `[families]`, axe with Adept's `[]`, axe without `[families]`, enchanted axe `[]`, amulet `[]`, pants `[families, chaoticDestination]`, ring `[families]`, case 6 `[families]`, case 7 `[families]`, case 8 `[families, chaoticDestination]`, the ring probe, the pants probe and the empty amulet each `[families, chaoticDestination]`.
+- The printed routes of the cases and probes (main solve, time on this machine without the dependence check): boots 4 items (84 ms), axes 1–2 items, the enchanted axe 1 item with an at-hand alternative of 2 items at 0.6667, case 4 20 items and 52 lines (0.8708, 31.18 operations, 0.29 s), case 5 11 items and 49 lines (0.8242, 20.59, 3.1 s), case 6 8 items and 9 lines (15.80, 0.27 s), case 8 26 items and 196 lines, printed as 5 items and 59 lines with 21 items and 137 lines left out (0.8242, 21.62, 3.3 s), the ring probe 13 items and 78 lines (0.0699, 14.70, 2.8 s), the pants probe 5 items (0.0249, 3.77), the empty amulet 16 items and 45 lines (0.8242, 25.19, 7.1 s). The dependence check re-solves with the selection too; it took up to about 14 s more on the empty amulet. Task 7 measures and accounts for this.
