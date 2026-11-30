@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { createSolverClient, defaultWorkerPort, formatRequestLog, type RequestLog, type WorkerPort } from './client.ts';
 import { ExplorationCapError } from './explore.ts';
-import { handleSolveRequest, toError, type SolveRequest, type WorkerMessage } from './protocol.ts';
+import { handleSolveRequest, toError, type ProgressMessage, type SolveRequest, type WorkerMessage } from './protocol.ts';
+import type { SolveProgress } from './progress.ts';
 import { CASES } from './regressionCases.ts';
 import { checkDependence, solve } from './solve.ts';
 import type { SolveResult } from './types.ts';
@@ -14,8 +15,9 @@ const c = CASES.axeNoAdept;
  * real one. `load` fails before it loads, `crash` fails on the first request
  * after it loaded; `stray` first answers for a request id it was never
  * given. `crash()` reports a failure at any time, even after `terminate`.
+ * `progress` posts the requests' progress messages, like the worker does.
  */
-function fakePort(options: { fail?: 'load' | 'crash'; stray?: boolean } = {}): WorkerPort & { posted: SolveRequest[]; terminated: boolean; crash(): void } {
+function fakePort(options: { fail?: 'load' | 'crash'; stray?: boolean; progress?: boolean } = {}): WorkerPort & { posted: SolveRequest[]; terminated: boolean; crash(): void } {
   let onMessage: ((m: WorkerMessage) => void) | null = null;
   let onError: ((e: Error) => void) | null = null;
   let batch: SolveRequest[] = [];
@@ -36,7 +38,8 @@ function fakePort(options: { fail?: 'load' | 'crash'; stray?: boolean } = {}): W
         }
         for (const r of requests) {
           if (options.stray === true) onMessage?.(structuredClone(handleSolveRequest({ ...r, id: r.id + 1000, state: CASES.amulet.state, target: CASES.amulet.target, options: noDependence })));
-          onMessage?.(structuredClone(handleSolveRequest(r)));
+          const post = (m: WorkerMessage): void => onMessage?.(structuredClone(m));
+          post(options.progress === true ? handleSolveRequest(r, {}, undefined, post) : handleSolveRequest(r));
         }
       }, 0);
     },
@@ -54,6 +57,39 @@ function fakePort(options: { fail?: 'load' | 'crash'; stray?: boolean } = {}): W
   };
   return port;
 }
+
+/**
+ * A worker driven by hand: it records what is posted, and the test sends
+ * its messages (structured-cloned) and failures.
+ */
+function manualPort(): WorkerPort & { posted: SolveRequest[]; terminated: boolean; send(message: WorkerMessage): void; fail(error: Error): void } {
+  let onMessage: ((m: WorkerMessage) => void) | null = null;
+  let onError: ((e: Error) => void) | null = null;
+  const port = {
+    posted: [] as SolveRequest[],
+    terminated: false,
+    post(request: SolveRequest) {
+      port.posted.push(structuredClone(request));
+    },
+    listen(m: (m: WorkerMessage) => void, e: (e: Error) => void) {
+      onMessage = m;
+      onError = e;
+    },
+    terminate() {
+      port.terminated = true;
+    },
+    send(message: WorkerMessage) {
+      onMessage?.(structuredClone(message));
+    },
+    fail(error: Error) {
+      onError?.(error);
+    },
+  };
+  return port;
+}
+
+/** A progress snapshot told apart by its state count. */
+const snapshot = (states: number): SolveProgress => ({ stage: 'safeSearch', states, pass: null, chanceAtLeast: null, alternative: null });
 
 const noDependence = { checkDependence: false };
 
@@ -395,6 +431,118 @@ describe('dependence requests', () => {
   });
 });
 
+describe('progress', () => {
+  it('passes the running request\'s progress reports to its callback, and gives the same result', async () => {
+    const client = makeClient(() => fakePort({ progress: true }));
+    const solved: SolveProgress[] = [];
+    const r = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence, undefined, (p) => solved.push(p));
+    expect(r).toEqual(solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence));
+    // The first report is posted at once, so it names the first stage.
+    expect(solved[0]?.stage).toBe('safeSearch');
+    const checked: SolveProgress[] = [];
+    const dependsOn = await client.dependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, mainOf(r), {}, undefined, (p) => checked.push(p));
+    expect(dependsOn).toEqual(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, mainOf(r)));
+    expect(checked[0]?.alternative).toMatchObject({ index: 1 });
+  });
+
+  it('drops progress for a queued, unknown or settled request', async () => {
+    const port = manualPort();
+    const client = makeClient(() => port);
+    const seenA: SolveProgress[] = [];
+    const seenB: SolveProgress[] = [];
+    const a = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence, undefined, (p) => seenA.push(p));
+    const b = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence, undefined, (p) => seenB.push(p));
+    await dispatched();
+    const [requestA] = port.posted;
+    if (requestA === undefined) throw new Error('nothing posted');
+    // Ids are given in order, so the queued request's id is the next one.
+    const idB = requestA.id + 1;
+    port.send({ id: idB, progress: snapshot(1) });
+    port.send({ id: 999, progress: snapshot(2) });
+    port.send({ id: requestA.id, progress: snapshot(3) });
+    expect([seenA, seenB]).toEqual([[snapshot(3)], []]);
+    port.send(handleSolveRequest(requestA));
+    expect((await a).verdict).toBe('safe');
+    // A settled: its late report is dropped; B now runs and gets its own.
+    expect(port.posted.map((r) => r.id)).toEqual([requestA.id, idB]);
+    port.send({ id: requestA.id, progress: snapshot(4) });
+    port.send({ id: idB, progress: snapshot(5) });
+    expect([seenA, seenB]).toEqual([[snapshot(3)], [snapshot(5)]]);
+    const requestB = port.posted[1];
+    if (requestB === undefined) throw new Error('B not posted');
+    port.send(handleSolveRequest(requestB));
+    await b;
+    port.send({ id: idB, progress: snapshot(6) });
+    expect(seenB).toEqual([snapshot(5)]);
+  });
+
+  it('drops progress from a worker replaced by a cancel, so it never reaches the next request', async () => {
+    const ports: ReturnType<typeof manualPort>[] = [];
+    const client = makeClient(() => {
+      const p = manualPort();
+      ports.push(p);
+      return p;
+    });
+    const seenA: SolveProgress[] = [];
+    const seenB: SolveProgress[] = [];
+    const controller = new AbortController();
+    const a = client.solve(CASES.ring.state, CASES.ring.target, DEFAULT_ASSUMPTIONS, {}, noDependence, controller.signal, (p) => seenA.push(p));
+    const b = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence, undefined, (p) => seenB.push(p));
+    await dispatched();
+    const [old] = ports;
+    const requestA = old?.posted[0];
+    if (old === undefined || requestA === undefined) throw new Error('nothing posted');
+    controller.abort();
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    expect(old.terminated).toBe(true);
+    const fresh = ports[1];
+    const requestB = fresh?.posted[0];
+    if (fresh === undefined || requestB === undefined) throw new Error('B not posted to a fresh worker');
+    // The replaced worker still reports, for the cancelled request and for the next one's id.
+    old.send({ id: requestA.id, progress: snapshot(1) });
+    old.send({ id: requestB.id, progress: snapshot(2) });
+    expect([seenA, seenB]).toEqual([[], []]);
+    fresh.send({ id: requestB.id, progress: snapshot(3) });
+    expect(seenB).toEqual([snapshot(3)]);
+    fresh.send(handleSolveRequest(requestB));
+    expect((await b).verdict).toBe('safe');
+  });
+
+  it('takes a progress message as a sign the worker loaded', async () => {
+    const ports: ReturnType<typeof manualPort>[] = [];
+    const client = makeClient(() => {
+      const p = manualPort();
+      ports.push(p);
+      return p;
+    });
+    const a = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await dispatched();
+    const [port] = ports;
+    const request = port?.posted[0];
+    if (port === undefined || request === undefined) throw new Error('nothing posted');
+    // No `ready` came, only progress: a later failure is a crash, not a load failure.
+    port.send({ id: request.id, progress: snapshot(1) });
+    port.fail(new Error('out of memory'));
+    await expect(a).rejects.toThrow('out of memory');
+    // The next request goes to a fresh worker, not to the thread.
+    const next = client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence);
+    await dispatched();
+    expect(ports).toHaveLength(2);
+    const nextRequest = ports[1]?.posted[0];
+    if (nextRequest === undefined) throw new Error('not posted to a fresh worker');
+    ports[1]?.send(handleSolveRequest(nextRequest));
+    expect((await next).verdict).toBe('safe');
+  });
+
+  it('reports nothing on the calling thread', async () => {
+    const client = makeClient();
+    const seen: SolveProgress[] = [];
+    const r = await client.solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, noDependence, undefined, (p) => seen.push(p));
+    expect(r.verdict).toBe('safe');
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('request log', () => {
   it('receives one entry per settled request, with its kind, verdict and timings', async () => {
     const entries: RequestLog[] = [];
@@ -482,6 +630,25 @@ describe('worker protocol', () => {
     expect(odd).toEqual({ id: 7, ok: false, error: { name: 'Error', message: 'odd' }, elapsedMs: expect.any(Number) });
   });
 
+  it('posts the progress a failing request reported before its error response, tagged with its id', () => {
+    const request: SolveRequest = { id: 11, kind: 'solve', state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: {}, options: {} };
+    const reported: SolveProgress = { stage: 'allRoutes', states: 1024, pass: null, chanceAtLeast: null, alternative: null };
+    const messages: ProgressMessage[] = [];
+    const response = handleSolveRequest(
+      request,
+      {
+        solve: (...args) => {
+          args[4]?.progress?.(reported);
+          throw new ExplorationCapError(5);
+        },
+      },
+      () => 0,
+      (m) => messages.push(m),
+    );
+    expect(messages).toEqual([{ id: 11, progress: reported }]);
+    expect(response).toEqual({ id: 11, ok: false, error: { name: 'ExplorationCapError', message: expect.any(String), cap: 5 }, elapsedMs: 0 });
+  });
+
   it('tags each response with its kind and the compute time', () => {
     const base = { id: 3, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory, options: noDependence };
     let now = 100;
@@ -542,6 +709,52 @@ describe('worker protocol', () => {
       },
     });
     expect(seen).toEqual([{ verdict: 'safe', next: null }, { cap: 50 }]);
+  });
+
+  it('posts progress messages with the request id, the first at once, then at most one per 100 ms', () => {
+    const request: SolveRequest = { id: 7, kind: 'solve', state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory, options: noDependence };
+    let now = 0;
+    const times = [0, 30, 99, 100, 150, 205, 205, 400];
+    const messages: ProgressMessage[] = [];
+    const response = handleSolveRequest(
+      request,
+      {
+        solve: (state, target, assumptions, inventory, options) => {
+          for (const [k, t] of times.entries()) {
+            now = t;
+            options?.progress?.(snapshot(k));
+          }
+          return solve(state, target, assumptions, inventory, noDependence);
+        },
+      },
+      () => now,
+      (m) => messages.push(m),
+    );
+    expect(response.ok).toBe(true);
+    expect(messages).toEqual([
+      { id: 7, progress: snapshot(0) },
+      { id: 7, progress: snapshot(3) },
+      { id: 7, progress: snapshot(5) },
+      { id: 7, progress: snapshot(7) },
+    ]);
+    expect(structuredClone(messages)).toEqual(messages);
+  });
+
+  it('returns the same response with a progress sink as without, for both kinds', () => {
+    const base = { id: 6, state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
+    const solveRequest: SolveRequest = { ...base, kind: 'solve', options: noDependence };
+    const clock = () => 0;
+    const messages: ProgressMessage[] = [];
+    const plain = handleSolveRequest(solveRequest, {}, clock);
+    const reporting = handleSolveRequest(solveRequest, {}, clock, (m) => messages.push(m));
+    expect(reporting).toEqual(plain);
+    // The clock stands still, so only the first report is posted, at once.
+    expect(messages).toEqual([{ id: 6, progress: expect.objectContaining({ stage: 'safeSearch' }) }]);
+    if (!plain.ok || plain.kind !== 'solve') throw new Error('expected a solve response');
+    const dependenceRequest: SolveRequest = { ...base, kind: 'dependence', options: {}, main: mainOf(plain.result) };
+    const checked: ProgressMessage[] = [];
+    expect(handleSolveRequest(dependenceRequest, {}, clock, (m) => checked.push(m))).toEqual(handleSolveRequest(dependenceRequest, {}, clock));
+    expect(checked).toEqual([{ id: 6, progress: expect.objectContaining({ alternative: expect.objectContaining({ index: 1 }) }) }]);
   });
 
   it('carries a result that survives structured cloning unchanged', () => {

@@ -72,6 +72,7 @@ const TEXT_PAIRS: readonly [string, string][] = [
   ['--color-kept-text', '--color-kept-bg'],
   ['--color-button-text', '--color-button-bg'],
   ['--color-button-text', '--color-button-hover-bg'],
+  ['--color-text', '--color-option-active-bg'],
   ...['--color-safe', '--color-farm', '--color-risky', '--color-impossible'].flatMap((v): [string, string][] => [
     [v, '--color-bg'],
     [v, '--color-surface'],

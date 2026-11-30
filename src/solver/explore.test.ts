@@ -5,7 +5,7 @@ import type { GameIndex } from '../data/gameData.ts';
 import type { ItemState, Target } from '../rules/types.ts';
 import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis } from './abstract.ts';
 import { planSafe } from './cost.ts';
-import { ExplorationCapError, explore, explorePolicy, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
+import { ExplorationCapError, explore, explorePolicy, GraphExplorer, restrictGraph, STATES_REPORT_EVERY, type ExploredGraph } from './explore.ts';
 import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL } from './mdp.ts';
 import { CASES } from './regressionCases.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
@@ -330,5 +330,28 @@ describe('the key-aware filter and policy exploration', () => {
     expect(none.actions[0]).toEqual([]);
     expect(() => explorePolicy(actx, start, (key) => choose.get(key), { cap: 1 })).toThrow(ExplorationCapError);
     expect(explorePolicy(actx, start, () => 'c:no such recipe').actions[0]).toEqual([]);
+  });
+});
+
+describe('examined-state reports', () => {
+  it('reports every 1024 examined states, each examined once, without changing the graph', () => {
+    const c = CASES.ring;
+    const actx = buildContext(ctxWith(), c.state, c.target, ALL_PRISMS);
+    const start = toAbstract(actx, c.state);
+    const safe = (a: AbstractActionAnalysis) => a.safe;
+    const counts: number[] = [];
+    const explorer = new GraphExplorer(actx, start, undefined, (n) => counts.push(n));
+    const g = explorer.graph(safe);
+    // Every non-goal state of the first graph is examined, once.
+    expect(explorer.examinedCount).toBe(g.goal.filter((x) => !x).length);
+    expect(counts.length).toBeGreaterThan(0);
+    expect(counts).toEqual(counts.map((_, i) => (i + 1) * STATES_REPORT_EVERY));
+    expect(counts.length).toBe(Math.floor(explorer.examinedCount / STATES_REPORT_EVERY));
+    // A second graph over the same states examines nothing again.
+    explorer.graph(safe);
+    expect(explorer.examinedCount).toBe(g.goal.filter((x) => !x).length);
+    const plain = new GraphExplorer(actx, start).graph(safe);
+    expect(g.keys).toEqual(plain.keys);
+    expect(g.actions).toEqual(plain.actions);
   });
 });

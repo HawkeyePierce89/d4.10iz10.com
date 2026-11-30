@@ -40,7 +40,7 @@ import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
 import { randomAssumptions, randomInventory, randomKeptStart, randomStart, type Start } from '../test/randomItems.ts';
-import { handleSolveRequest } from './protocol.ts';
+import { defaultClock, handleSolveRequest, type ProgressMessage } from './protocol.ts';
 import { ALL_CASES, ALL_PROBES } from './regressionCases.ts';
 import { needsDependenceCheck, solve } from './solve.ts';
 import type { SolveResult } from './types.ts';
@@ -157,16 +157,24 @@ export function run(input: Input): SolveResult {
 /**
  * The page's path: the main result without the dependence check, then the
  * check as a separate request through the worker protocol, both
- * structured-cloned as they would cross the worker boundary.
+ * structured-cloned as they would cross the worker boundary. The solve
+ * request has id 1 and the dependence request id 2; with `onProgress`, both
+ * report their progress through the worker's throttled path, and each
+ * progress message reaches it structured-cloned.
  */
-export function runSplit(input: Input): SolveResult {
-  const base = { id: 1, state: input.state, target: input.target, assumptions: input.assumptions, inventory: input.inventory };
+export function runSplit(input: Input, onProgress?: (message: ProgressMessage) => void): SolveResult {
+  const base = { state: input.state, target: input.target, assumptions: input.assumptions, inventory: input.inventory };
   const options = input.cap === null ? {} : { cap: input.cap };
-  const main = structuredClone(handleSolveRequest(structuredClone({ ...base, kind: 'solve', options: { ...options, checkDependence: false } })));
+  const handle = (request: Parameters<typeof handleSolveRequest>[0]) =>
+    structuredClone(
+      onProgress === undefined
+        ? handleSolveRequest(structuredClone(request))
+        : handleSolveRequest(structuredClone(request), {}, defaultClock, (message) => onProgress(structuredClone(message))),
+    );
+  const main = handle({ ...base, id: 1, kind: 'solve', options: { ...options, checkDependence: false } });
   if (!main.ok || main.kind !== 'solve') throw new Error(`the solve request failed: ${JSON.stringify(main)}`);
   expect(main.result.dependenceChecked).toBe(!needsDependenceCheck(main.result));
-  const request = { ...base, kind: 'dependence', options, main: { verdict: main.result.verdict, next: main.result.next?.action ?? null } } as const;
-  const dependence = structuredClone(handleSolveRequest(structuredClone(request)));
+  const dependence = handle({ ...base, id: 2, kind: 'dependence', options, main: { verdict: main.result.verdict, next: main.result.next?.action ?? null } });
   if (!dependence.ok || dependence.kind !== 'dependence') throw new Error(`the dependence request failed: ${JSON.stringify(dependence)}`);
   return { ...main.result, dependsOn: dependence.dependsOn, dependenceChecked: true };
 }

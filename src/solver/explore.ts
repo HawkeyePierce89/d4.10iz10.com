@@ -25,6 +25,9 @@ import { CUBE_MATERIAL, FAIL, OCCULTIST_MATERIAL, type Mdp, type MdpAction, type
 
 export const DEFAULT_STATE_CAP = 100_000;
 
+/** `GraphExplorer` reports its count of examined states every this many examined states. */
+export const STATES_REPORT_EVERY = 1024;
+
 export class ExplorationCapError extends Error {
   readonly cap: number;
   constructor(cap: number) {
@@ -125,10 +128,20 @@ export class GraphExplorer {
   private readonly bits: number;
   private readonly goal: boolean[] = [];
   private readonly expansions: (Expansion | undefined)[] = [];
+  private readonly onStates: ((count: number) => void) | undefined;
+  private examined = 0;
 
-  constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP) {
+  /**
+   * `onStates` is called with `examinedCount` every `STATES_REPORT_EVERY`
+   * examined states. Examined, not interned: a state is interned when an
+   * expanded state's action can lead to it, so the first graph interns most
+   * of its states long before it has examined them, and a count of interned
+   * states would stand still while the exploration goes on.
+   */
+  constructor(actx: AbstractContext, start: AbstractState, cap: number = DEFAULT_STATE_CAP, onStates?: (count: number) => void) {
     this.context = actx;
     this.cap = cap;
+    this.onStates = onStates;
     this.bits = stateCodeBits(actx);
     this.intern(start);
   }
@@ -136,6 +149,11 @@ export class GraphExplorer {
   /** Number of distinct states seen so far, over every graph. */
   get stateCount(): number {
     return this.states.length;
+  }
+
+  /** Number of distinct states examined (their legal actions enumerated) so far, over every graph; it never decreases. */
+  get examinedCount(): number {
+    return this.examined;
   }
 
   private intern(s: AbstractState): number {
@@ -166,6 +184,8 @@ export class GraphExplorer {
       nothingKept: !hasKeptRow(this.context, s),
     };
     this.expansions[id] = e;
+    this.examined++;
+    if (this.onStates !== undefined && this.examined % STATES_REPORT_EVERY === 0) this.onStates(this.examined);
     return e;
   }
 

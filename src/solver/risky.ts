@@ -13,9 +13,10 @@
 // optimal policy. They are sorted by estimated chance of loss, then by cost
 // (operations, then prisms).
 
-import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
+import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type PolicyCost, type SspResult } from './cost.ts';
 import type { ExploredGraph } from './explore.ts';
 import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
+import type { ProgressReporter } from './progress.ts';
 import { almostSureWinning, mdpEdges, reachesGoalByAnyAction } from './winning.ts';
 
 const TOLERANCE = 1e-13;
@@ -38,8 +39,10 @@ function foldedQ(s: number, a: MdpAction, v: Float64Array): number | null {
  * States that reach it with certainty are found exactly by the almost-sure
  * fixpoint, states that cannot reach it exactly by graph search; the rest by
  * Gauss-Seidel value iteration from below, closest to the goal first.
+ * `onSweep` is called after every sweep with its number (from 1) and the
+ * values so far, which only grow and never exceed the result.
  */
-export function maxSuccessProbability(mdp: Mdp): Float64Array {
+export function maxSuccessProbability(mdp: Mdp, onSweep?: (sweep: number, values: Float64Array) => void): Float64Array {
   const n = mdp.goal.length;
   const edges = mdpEdges(mdp);
   const sure = almostSureWinning(mdp, () => true, edges).win;
@@ -69,6 +72,7 @@ export function maxSuccessProbability(mdp: Mdp): Float64Array {
       delta = Math.max(delta, Math.abs(best - (v[s] ?? 0)));
       v[s] = best;
     }
+    if (onSweep !== undefined) onSweep(sweep + 1, v);
     if (delta <= TOLERANCE) return v;
   }
   throw new ConvergenceError('success probability');
@@ -101,9 +105,28 @@ export interface RiskyPlan {
   policy: readonly number[];
 }
 
-export function planRisky(mdp: Mdp): RiskyPlan {
+/** How a risky search reports progress. */
+export interface RiskyProgress {
+  reporter: ProgressReporter;
+  /**
+   * The state whose running success value is reported as a lower bound on
+   * the chance the page will show; only the main solve's at-hand search sets
+   * it. Every other search reports the pass alone.
+   */
+  chanceAt?: number;
+}
+
+/** The `riskyChance` and `riskyCost` stages of a risky search, with the pass of each iteration. */
+export function planRisky(mdp: Mdp, report?: RiskyProgress): RiskyPlan {
   const n = mdp.goal.length;
-  const success = maxSuccessProbability(mdp);
+  const reporter = report?.reporter;
+  const chanceAt = report?.chanceAt;
+  reporter?.stage('riskyChance');
+  const success = maxSuccessProbability(
+    mdp,
+    reporter === undefined ? undefined : (sweep, v) => reporter.pass(sweep, chanceAt === undefined ? undefined : v[chanceAt]),
+  );
+  reporter?.stage('riskyCost');
   const lost = mdp.goal.map((g, s) => g !== true && (success[s] ?? 0) <= 0);
   const sink = n;
   const ends = (t: number): boolean => t === FAIL || lost[t] === true;
@@ -131,7 +154,8 @@ export function planRisky(mdp: Mdp): RiskyPlan {
   actions.push([]);
   optimal.push([]);
   const costMdp: RiskyMdp = { goal: [...mdp.goal.map((g, s) => g || lost[s] === true), true], actions };
-  const ssp = lexicographicSsp(costMdp, optimal);
+  let sweeps = 0;
+  const ssp = lexicographicSsp(costMdp, optimal, reporter === undefined ? undefined : () => reporter.pass(++sweeps));
 
   // Every live state has a probability-optimal action with finite cost (see
   // the header), so a live state without one is a solver fault, not a case
@@ -183,13 +207,14 @@ interface PolicyTotals {
   byKey: ReadonlyMap<string, Float64Array>;
 }
 
-function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[]): PolicyTotals {
-  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, [
+function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], onSweep?: () => void): PolicyTotals {
+  const costs: PolicyCost[] = [
     { name: 'loss', cost: (a) => (a as RiskyMdpAction).loss },
     { name: 'operations', cost: (a) => a.operations },
     { name: 'prisms', cost: (a) => a.prisms },
     ...keys.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
-  ]) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
+  ];
+  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, undefined, onSweep) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
   return { loss, operations, prisms, byKey: new Map(keys.map((k, i) => [k, byKey[i] as Float64Array] as const)) };
 }
 
@@ -198,8 +223,10 @@ function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly s
  * estimated chance of loss and expected material use, best first. A first
  * action that can only repeat the start is left out. Whenever the item comes
  * back to the start, the first action is repeated, as the route's steps show.
+ * `onSweep` is called after every sweep of the policy evaluations: the
+ * policy's own, and one per first action that can come back to the start.
  */
-export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan): RouteValue[] {
+export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan, onSweep?: () => void): RouteValue[] {
   const start = g.start;
   const { costMdp, policy } = plan;
   if (costMdp.goal[start] === true) return [];
@@ -211,7 +238,7 @@ export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan): RouteValue[
   for (const a of costMdp.actions[start] ?? []) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
   const keys = [...keySet].sort();
 
-  const base = policyTotals(costMdp, policy, keys);
+  const base = policyTotals(costMdp, policy, keys, onSweep);
   const back = returnsTo(costMdp, policy, start);
 
   const routes: RouteValue[] = [];
@@ -226,7 +253,7 @@ export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan): RouteValue[
       const p = [...policy];
       p[start] = first;
       try {
-        totals = policyTotals(costMdp, p, keys);
+        totals = policyTotals(costMdp, p, keys, onSweep);
       } catch (error) {
         // Repeating this first action never ends the route: it is no route.
         if (error instanceof ConvergenceError) return;

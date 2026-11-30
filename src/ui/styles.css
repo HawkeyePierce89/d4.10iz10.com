@@ -32,6 +32,7 @@
   --color-button-bg: #e6e9ee;
   --color-button-text: #1b1e24;
   --color-button-hover-bg: #d6dbe3;
+  --color-option-active-bg: #dbe5f8;
   --color-kept-bg: #fff1c7;
   --color-kept-text: #573a00;
   --color-warning-bg: #fff4e0;
@@ -59,6 +60,7 @@
     --color-button-bg: #2c323c;
     --color-button-text: #e8eaee;
     --color-button-hover-bg: #3a414d;
+    --color-option-active-bg: #2b3d61;
     --color-kept-bg: #3b2f0f;
     --color-kept-text: #ffd98a;
     --color-warning-bg: #2e2412;
@@ -139,6 +141,7 @@ button:hover {
   background: var(--color-button-hover-bg);
 }
 
+input[type='text'],
 input[type='search'],
 input[type='number'],
 select {
@@ -294,15 +297,58 @@ summary:focus-visible {
   line-height: 1.6;
 }
 
-.affix-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+/* The add field: a text input over a listbox of the matching affixes. */
+.affix-combobox {
+  position: relative;
 }
 
-.affix-picker input,
-.affix-picker select {
-  flex: 1 1 10rem;
+.affix-combobox input {
+  width: 100%;
+}
+
+.affix-combobox [role='listbox'] {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  margin: 0;
+  margin-top: var(--space-1);
+  padding: var(--space-1) 0;
+  list-style: none;
+  max-height: 16rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.affix-combobox [role='listbox'][hidden] {
+  display: none;
+}
+
+.affix-combobox [role='option'] {
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.affix-combobox [role='option']:hover,
+.affix-combobox [role='option'][aria-selected='true'] {
+  background: var(--color-option-active-bg);
+}
+
+.affix-combobox mark {
+  font-weight: bold;
+  color: inherit;
+  background: transparent;
+}
+
+.combobox-empty {
+  margin: var(--space-1) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
 }
 
 .affix-list > .hint,
@@ -406,9 +452,26 @@ summary:focus-visible {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.plan-confirming,
-.dependence-pending {
+.plan-confirming .progress-status,
+.dependence-pending .progress-status {
   font-style: italic;
+}
+
+/* A running request: the live status line, then its counters, elapsed time
+   and Cancel button on one wrapping line. */
+.progress-detail,
+.plan-cancelled,
+.dependence-cancelled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.progress-detail {
+  margin-top: var(--space-1);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .plan-changed {

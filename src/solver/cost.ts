@@ -209,7 +209,7 @@ export function backwardOrder(preds: readonly (readonly number[])[], seeds: read
  * value, so the values and the sweep count are those of plain Gauss-Seidel
  * sweeps over every action.
  */
-function valueIteration(c: Compiled, goal: readonly boolean[], what: readonly string[]): Float64Array[] {
+function valueIteration(c: Compiled, goal: readonly boolean[], what: readonly string[], onSweep?: () => void): Float64Array[] {
   const n = goal.length;
   const order = sweepOrder(c, goal);
   const rows = what.length;
@@ -277,6 +277,7 @@ function valueIteration(c: Compiled, goal: readonly boolean[], what: readonly st
       }
       if (converged) active.splice(a, 1);
     }
+    if (onSweep !== undefined) onSweep();
   }
   if (active.length > 0) throw new ConvergenceError(active.map((r) => what[r]).join(', '));
   return values;
@@ -303,19 +304,20 @@ export interface SspResult {
 
 /**
  * Lexicographic search over the allowed actions: operations first, then
- * prisms. Among actions still tied, the lowest `preference` wins.
+ * prisms. Among actions still tied, the lowest `preference` wins. `onSweep`
+ * is called after every value-iteration sweep of either search.
  */
-export function lexicographicSsp(mdp: Mdp, allowed: readonly (readonly number[])[]): SspResult {
+export function lexicographicSsp(mdp: Mdp, allowed: readonly (readonly number[])[], onSweep?: () => void): SspResult {
   const n = mdp.goal.length;
   const stage1 = compile(mdp, allowed, [(a) => a.operations]);
-  const [operations] = valueIteration(stage1, mdp.goal, ['operations']) as [Float64Array];
+  const [operations] = valueIteration(stage1, mdp.goal, ['operations'], onSweep) as [Float64Array];
 
   const allowed2: number[][] = [];
   for (let s = 0; s < n; s++) {
     allowed2.push(Number.isFinite(operations[s] ?? Infinity) && mdp.goal[s] !== true ? optimalActions(stage1, s, operations).map((k) => stage1.actId[k] ?? -1) : []);
   }
   const stage2 = compile(mdp, allowed2, [(a) => a.prisms]);
-  const [prisms] = valueIteration(stage2, mdp.goal, ['prisms']) as [Float64Array];
+  const [prisms] = valueIteration(stage2, mdp.goal, ['prisms'], onSweep) as [Float64Array];
 
   const policy: number[] = new Array<number>(n).fill(-1);
   for (let s = 0; s < n; s++) {
@@ -347,9 +349,16 @@ export interface PolicyCost {
  * Expected cost to the goal from every state under a stationary policy
  * (`-1` where it has no action), for each named cost; Infinity where the
  * policy does not reach the goal with certainty. The policy is compiled once
- * and every cost is iterated in the same sweeps.
+ * and every cost is iterated in the same sweeps; `onSweep` is called after
+ * each.
  */
-export function policyValuesOf(mdp: Mdp, policy: readonly number[], costs: readonly PolicyCost[], only?: ReadonlySet<number>): Float64Array[] {
+export function policyValuesOf(
+  mdp: Mdp,
+  policy: readonly number[],
+  costs: readonly PolicyCost[],
+  only?: ReadonlySet<number>,
+  onSweep?: () => void,
+): Float64Array[] {
   const single = policy.map((a, s) => (a >= 0 && mdp.goal[s] !== true && (only === undefined || only.has(s)) ? [a] : []));
   return valueIteration(
     compile(
@@ -359,6 +368,7 @@ export function policyValuesOf(mdp: Mdp, policy: readonly number[], costs: reado
     ),
     mdp.goal,
     costs.map((c) => c.name),
+    onSweep,
   );
 }
 

@@ -18,6 +18,12 @@
 // running and is replaced; only a worker that never loaded sends plans to
 // the thread.
 //
+// While a request runs in the worker, its progress reports reach the
+// `onProgress` callback given with it (kept on the page, never posted). Only
+// the current worker's reports for the request it is running are passed on;
+// reports for any other id (queued, unknown, settled or cancelled), or from
+// a replaced worker, are dropped. On the calling thread nothing is reported.
+//
 // Every settled request is logged (to `console.info` by default): its kind,
 // the verdict, the time the page waited and the compute time.
 
@@ -34,6 +40,7 @@ import {
   type SolveRequestOptions,
   type WorkerMessage,
 } from './protocol.ts';
+import type { ProgressSink } from './progress.ts';
 import type { SolveResult, VerdictKind } from './types.ts';
 
 /** The page's end of a worker, reduced to what the client needs. */
@@ -45,8 +52,17 @@ export interface WorkerPort {
 }
 
 export interface SolverClient {
-  solve(state: ItemState, target: Target, assumptions: Assumptions, inventory: PrismInventory, options?: SolveRequestOptions, signal?: AbortSignal): Promise<SolveResult>;
-  /** The possibility assumptions `main` (the main result for these inputs) depends on. */
+  /** `onProgress` receives the request's progress reports while the worker runs it. */
+  solve(
+    state: ItemState,
+    target: Target,
+    assumptions: Assumptions,
+    inventory: PrismInventory,
+    options?: SolveRequestOptions,
+    signal?: AbortSignal,
+    onProgress?: ProgressSink,
+  ): Promise<SolveResult>;
+  /** The possibility assumptions `main` (the main result for these inputs) depends on; `onProgress` as for `solve`. */
   dependence(
     state: ItemState,
     target: Target,
@@ -55,6 +71,7 @@ export interface SolverClient {
     main: DependenceMain,
     options?: Pick<SolveRequestOptions, 'cap'>,
     signal?: AbortSignal,
+    onProgress?: ProgressSink,
   ): Promise<AssumptionId[]>;
   dispose(): void;
 }
@@ -125,6 +142,8 @@ interface Pending {
   reject: (error: Error) => void;
   /** The caller's signal; a request cancelled before it runs on the thread never runs. */
   signal: AbortSignal | undefined;
+  /** Receives the request's progress reports from the worker; page-side only. */
+  onProgress: ProgressSink | undefined;
 }
 
 type Outcome = { value: RequestValue; computeMs: number } | { error: Error; computeMs: number | null };
@@ -249,6 +268,10 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
         if (port !== current) return;
         loaded = true;
         if ('ready' in message) return;
+        if ('progress' in message) {
+          if (running?.request.id === message.id) running.onProgress?.(message.progress);
+          return;
+        }
         if (!message.ok) settleRunning(message.id, { error: toError(message.error), computeMs: message.elapsedMs });
         else if (message.kind === 'solve') settleRunning(message.id, { value: { kind: 'solve', result: message.result }, computeMs: message.elapsedMs });
         else settleRunning(message.id, { value: { kind: 'dependence', dependsOn: message.dependsOn }, computeMs: message.elapsedMs });
@@ -290,10 +313,10 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
     dispatch();
   };
 
-  const submit = (request: SolveRequest, signal: AbortSignal | undefined): Promise<RequestValue> => {
+  const submit = (request: SolveRequest, signal: AbortSignal | undefined, onProgress: ProgressSink | undefined): Promise<RequestValue> => {
     if (signal?.aborted === true) return Promise.reject(abortError());
     return new Promise<RequestValue>((resolve, reject) => {
-      const p: Pending = { request, started: clock(), resolve, reject, signal };
+      const p: Pending = { request, started: clock(), resolve, reject, signal, onProgress };
       if (onThreadOnly) {
         onThread(p);
         return;
@@ -308,13 +331,13 @@ export function createSolverClient(makePort: () => WorkerPort | null = defaultWo
   };
 
   return {
-    async solve(state, target, assumptions, inventory, options = {}, signal) {
-      const value = await submit({ id: nextId++, kind: 'solve', state, target, assumptions, inventory, options }, signal);
+    async solve(state, target, assumptions, inventory, options = {}, signal, onProgress) {
+      const value = await submit({ id: nextId++, kind: 'solve', state, target, assumptions, inventory, options }, signal, onProgress);
       if (value.kind !== 'solve') throw new Error('the solver answered a solve request with a dependence result');
       return value.result;
     },
-    async dependence(state, target, assumptions, inventory, main, options = {}, signal) {
-      const value = await submit({ id: nextId++, kind: 'dependence', state, target, assumptions, inventory, options, main }, signal);
+    async dependence(state, target, assumptions, inventory, main, options = {}, signal, onProgress) {
+      const value = await submit({ id: nextId++, kind: 'dependence', state, target, assumptions, inventory, options, main }, signal, onProgress);
       if (value.kind !== 'dependence') throw new Error('the solver answered a dependence request with a solve result');
       return value.dependsOn;
     },

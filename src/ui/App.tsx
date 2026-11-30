@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useReducer } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { createSolverClient, type SolverClient } from '../solver/client.ts';
+import type { SolveProgress } from '../solver/progress.ts';
 import { ItemBasics, ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Advanced } from './components/Settings.tsx';
@@ -8,8 +9,8 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer } from './planFlow.ts';
-import { errorMessage, type ReportOutcomeAction } from './viewModel.ts';
+import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer, runningRequest } from './planFlow.ts';
+import { errorMessage, PROGRESS_DETAIL_DELAY_MS, type ReportOutcomeAction } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -17,6 +18,32 @@ export interface AppProps {
   storage?: SessionStorage | null;
   /** The solver; a Web Worker client shared by the page by default. */
   solver?: SolverClient;
+}
+
+/** How often the elapsed time of a running request is updated, in milliseconds. */
+const ELAPSED_TICK_MS = 250;
+
+/**
+ * Milliseconds since `key` (the running request) became current, updated
+ * every `ELAPSED_TICK_MS` and once more at `PROGRESS_DETAIL_DELAY_MS`, so the
+ * progress detail and Cancel appear on time rather than at the next tick;
+ * 0 at the start of each request and while none runs.
+ */
+function useElapsed(key: object | null): number {
+  const [elapsed, setElapsed] = useState<{ key: object | null; ms: number }>({ key: null, ms: 0 });
+  useEffect(() => {
+    if (key === null) return;
+    const start = performance.now();
+    const tick = (atLeast: number): void => setElapsed({ key, ms: Math.max(atLeast, performance.now() - start) });
+    // A timer may fire a fraction of a millisecond early by performance.now().
+    const detail = setTimeout(() => tick(PROGRESS_DETAIL_DELAY_MS), PROGRESS_DETAIL_DELAY_MS);
+    const timer = setInterval(() => tick(0), ELAPSED_TICK_MS);
+    return () => {
+      clearTimeout(detail);
+      clearInterval(timer);
+    };
+  }, [key]);
+  return key !== null && elapsed.key === key ? elapsed.ms : 0;
 }
 
 let sharedSolver: SolverClient | null = null;
@@ -41,8 +68,8 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   }, [storage, index, state]);
 
   // The planning flow (planFlow.ts) names the requests to run; these effects
-  // run them and feed the answers back. A newer ticket cancels both requests,
-  // so stale plans never hold up the current one.
+  // run them and feed the answers back, with their progress. A newer ticket
+  // cancels both requests, so stale plans never hold up the current one.
   const { item, target, assumptions, inventory } = state;
   const inputs = useMemo(() => ({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
   const [flow, send] = useReducer(planFlowReducer, inputs, initialFlow);
@@ -58,7 +85,10 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     if (solveRequest === null) return;
     const controller = new AbortController();
     const { ticket, inputs: i, options } = solveRequest;
-    client.solve(i.item, i.target, i.assumptions, i.inventory, options, controller.signal).then(
+    const onProgress = (progress: SolveProgress): void => {
+      if (!controller.signal.aborted) send({ type: 'progress', ticket, request: 'solve', progress });
+    };
+    client.solve(i.item, i.target, i.assumptions, i.inventory, options, controller.signal, onProgress).then(
       (result) => {
         if (!controller.signal.aborted) send({ type: 'solved', ticket, result });
       },
@@ -73,7 +103,10 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     if (dependenceRequest === null) return;
     const controller = new AbortController();
     const { ticket, inputs: i, main } = dependenceRequest;
-    client.dependence(i.item, i.target, i.assumptions, i.inventory, main, {}, controller.signal).then(
+    const onProgress = (progress: SolveProgress): void => {
+      if (!controller.signal.aborted) send({ type: 'progress', ticket, request: 'dependence', progress });
+    };
+    client.dependence(i.item, i.target, i.assumptions, i.inventory, main, {}, controller.signal, onProgress).then(
       (dependsOn) => {
         if (!controller.signal.aborted) send({ type: 'dependenceChecked', ticket, dependsOn });
       },
@@ -91,6 +124,8 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     dispatch(action);
     send(event);
   };
+
+  const elapsedMs = useElapsed(runningRequest(flow));
 
   const status = flowStatus(flow, inputs);
 
@@ -110,7 +145,16 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
         <ItemEditor index={index} item={state.item} target={state.target} dispatch={dispatch} />
         <TargetEditor index={index} item={state.item} target={state.target} dispatch={dispatch} />
       </div>
-      <PlanPanel index={index} state={state} status={status} onOutcome={onOutcome} />
+      <PlanPanel
+        index={index}
+        state={state}
+        status={status}
+        onOutcome={onOutcome}
+        elapsedMs={elapsedMs}
+        onCancel={() => send({ type: 'cancel' })}
+        onRetry={() => send({ type: 'retry' })}
+        onRetryDependence={() => send({ type: 'retryDependence' })}
+      />
       <Advanced index={index} assumptions={state.assumptions} inventory={state.inventory} dispatch={dispatch} />
     </main>
   );

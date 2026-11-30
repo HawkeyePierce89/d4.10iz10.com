@@ -1,5 +1,7 @@
 // The performance test: the main result of every regression case and probe
-// (the dependence check off), timed in Node and held to the plan's targets,
+// (the dependence check off), timed in Node on the page's path (reporting
+// progress to a no-op sink behind the worker's throttle) and held to the
+// plan's targets,
 // and `followPlan`, which runs on the page's main thread, along seeded walks
 // of every case and probe with a followable verdict. The deferred
 // dependence check is timed for every case and probe and logged only.
@@ -13,13 +15,20 @@
 // target, with the reason; they are logged with the others and not
 // asserted. Exactness is never traded for speed: a miss is recorded (in the
 // plan's Notes and this list), not approximated away.
+//
+// The two slowest main results are solved once more with an unthrottled
+// progress sink, and the largest wall-clock gap without a report (from the
+// start of the solve to its end) is held to `REPORT_GAP_TARGET_MS`, so the
+// page never shows frozen progress for long.
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { isGoalMet } from '../rules/target.ts';
 import { makeRng } from '../test/prng.ts';
 import { followPlan, type FollowedPlan } from './follow.ts';
-import { ALL_CASES, ALL_PROBES, type RegressionCase } from './regressionCases.ts';
+import { ALL_CASES, ALL_PROBES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
+import { throttleSink } from './progress.ts';
+import { defaultClock } from './protocol.ts';
 import { checkDependence, profileSolve, SOLVE_PHASES, type PhaseTimes } from './solve.ts';
 import { drawOutcome } from './testFollow.ts';
 import type { SolveResult } from './types.ts';
@@ -37,6 +46,10 @@ const FOLLOW_TARGET_MS = 50;
 /** Seeded walks per case for the `followPlan` timing, and steps per walk at most. */
 const FOLLOW_SEEDS = [1, 2, 3, 4, 5];
 const FOLLOW_MAX_STEPS = 30;
+/** The entries whose progress-report gaps are measured: the two slowest main results. */
+const GAP_ENTRIES: readonly RegressionCase[] = [CASES.ring, PROBES.emptyAmulet];
+/** Largest wall-clock gap allowed between two raw progress reports of a main result, in milliseconds. */
+const REPORT_GAP_TARGET_MS = 1_000;
 
 /**
  * Entries known to miss their target. Under the kept-row model case 5's ring
@@ -66,7 +79,9 @@ function measure(c: RegressionCase): Figure {
   let best: Figure | null = null;
   for (let run = 0; run < RUNS; run++) {
     const t0 = performance.now();
-    const { result, phases } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
+    // As in the worker: the reports go through the throttle (one sink per request).
+    const progress = throttleSink(() => {}, defaultClock);
+    const { result, phases } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress });
     const ms = performance.now() - t0;
     mainResults.set(c.name, result);
     if (best === null || ms < best.ms) best = { verdict: result.verdict, ms, phases };
@@ -138,6 +153,31 @@ describe('solve performance', () => {
     console.log(
       [`solve time per case, best of ${RUNS} (dependence check off${ASSERT ? '' : '; PERF=off, not asserted'}):`, header, ...rows, ...knownOver].join('\n'),
     );
+    if (ASSERT) expect(over).toEqual([]);
+  }, 600_000);
+});
+
+/** The largest wall-clock gap of a main result without a progress report, the solve's start and end included. */
+function largestReportGap(c: RegressionCase): { gapMs: number; reports: number } {
+  const times: number[] = [];
+  const t0 = performance.now();
+  profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: () => times.push(performance.now()) });
+  const marks = [t0, ...times, performance.now()];
+  let gapMs = 0;
+  for (let i = 1; i < marks.length; i++) gapMs = Math.max(gapMs, (marks[i] as number) - (marks[i - 1] as number));
+  return { gapMs, reports: times.length };
+}
+
+describe('progress report gaps', () => {
+  it(`stay under ${REPORT_GAP_TARGET_MS} ms on the slowest main results (unthrottled sink)`, () => {
+    const rows: string[] = [];
+    const over: string[] = [];
+    for (const c of GAP_ENTRIES) {
+      const { gapMs, reports } = largestReportGap(c);
+      rows.push(`${c.name.padEnd(44)} ${String(reports).padStart(6)} reports, largest gap ${gapMs.toFixed(0).padStart(5)} ms`);
+      if (gapMs >= REPORT_GAP_TARGET_MS) over.push(`${c.name}: ${gapMs.toFixed(0)} ms`);
+    }
+    console.log([`largest gap between raw progress reports${ASSERT ? '' : ' (PERF=off, not asserted)'}:`, ...rows].join('\n'));
     if (ASSERT) expect(over).toEqual([]);
   }, 600_000);
 });

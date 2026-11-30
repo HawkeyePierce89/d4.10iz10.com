@@ -1,5 +1,6 @@
-import type { BadgeView, ResultView } from '../viewModel.ts';
+import { progressView, type BadgeView, type ProgressView, type ResultView } from '../viewModel.ts';
 import { STRINGS } from '../strings.ru.ts';
+import { ProgressStatus } from './ProgressStatus.tsx';
 
 /** A verdict badge: a glyph and a text label, so states differ without colour. */
 export function Badge({ badge }: { badge: BadgeView }) {
@@ -23,8 +24,16 @@ function List({ items, className }: { items: readonly string[]; className?: stri
   );
 }
 
+export interface VerdictPanelProps {
+  view: ResultView;
+  /** The running dependence check's progress; without it, its short text alone is shown while it runs. */
+  dependence?: ProgressView | null;
+  onCancel: () => void;
+  onRetryDependence: () => void;
+}
+
 /** The verdict: one line (glyph, label, meaning), then what the player must know about it. */
-export function VerdictPanel({ view }: { view: ResultView }) {
+export function VerdictPanel({ view, dependence = null, onCancel, onRetryDependence }: VerdictPanelProps) {
   const { line } = view;
   return (
     <section className="verdict" aria-labelledby="verdict-heading">
@@ -86,9 +95,16 @@ export function VerdictPanel({ view }: { view: ResultView }) {
       )}
 
       {view.dependencePending !== null && (
-        <p className="hint dependence-pending" role="status" aria-busy="true">
-          {view.dependencePending}
-        </p>
+        <ProgressStatus view={dependence ?? progressView(null, 0, 'dependence')} className="hint dependence-pending" onCancel={onCancel} />
+      )}
+
+      {view.dependenceCancelled !== null && (
+        <div className="hint dependence-cancelled">
+          <p role="status">{view.dependenceCancelled}</p>
+          <button type="button" className="dependence-retry" onClick={onRetryDependence}>
+            {STRINGS.verdict.retryDependence}
+          </button>
+        </div>
       )}
 
       {view.dependsOn.length > 0 && (

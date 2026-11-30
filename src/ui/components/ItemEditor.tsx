@@ -5,7 +5,7 @@ import { MAX_ROWS, type ItemState, type Rarity, type Target } from '../../rules/
 import type { PlannerAction } from '../reducer.ts';
 import { itemTypeLabel, RARITY_LABELS, stateProblemText, STRINGS } from '../strings.ru.ts';
 import { affixListsView } from '../viewModel.ts';
-import { AffixPicker } from './AffixPicker.tsx';
+import { AffixCombobox } from './AffixCombobox.tsx';
 import { AffixRow } from './AffixRow.tsx';
 
 export interface ItemBasicsProps {
@@ -86,7 +86,7 @@ export function ItemEditor({ index, item, target, dispatch }: ItemEditorProps) {
       {list.full ? (
         <p className="hint">{STRINGS.item.full}</p>
       ) : (
-        <AffixPicker label={STRINGS.item.addRow} options={list.addOptions} onAdd={(affix) => dispatch({ type: 'addRow', affix })} />
+        <AffixCombobox label={STRINGS.item.addRow} options={list.addOptions} onAdd={(affix) => dispatch({ type: 'addRow', affix })} />
       )}
 
       {problems.length > 0 && (

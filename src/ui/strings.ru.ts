@@ -4,6 +4,7 @@
 
 import type { StateProblem } from '../rules/state.ts';
 import type { AssumptionId, Rarity } from '../rules/types.ts';
+import type { SolveStage } from '../solver/progress.ts';
 import type { SolveReason, VerdictKind } from '../solver/types.ts';
 
 /** Russian item-type labels keyed by item-type id from the data file. */
@@ -80,9 +81,9 @@ export const STRINGS = {
     keptTitle: 'Это свойство есть и на предмете, и в цели: безопасный маршрут его не меняет.',
   },
 
-  picker: {
-    search: 'Поиск свойства',
-    searchPlaceholder: 'Начните вводить название…',
+  /** The field that adds an affix to either list. */
+  combobox: {
+    placeholder: 'Начните вводить название…',
     noMatches: 'Ничего не найдено.',
   },
 
@@ -98,6 +99,8 @@ export const STRINGS = {
     heading: 'Вердикт',
     noTarget: 'Добавьте свойства цели, и планировщик предложит следующий шаг.',
     solving: 'Планирую…',
+    cancelled: 'Расчёт отменён.',
+    retry: 'Рассчитать снова',
     error: 'Не удалось построить план:',
     capError: (cap: number) => `Слишком много состояний (больше ${cap}). Упростите цель или предмет.`,
     done: 'Цель уже достигнута: на предмете есть все нужные свойства.',
@@ -113,6 +116,8 @@ export const STRINGS = {
     dependsHeading: 'Вердикт или следующий шаг зависят от непроверенного правила:',
     dependencePending: 'Проверяю зависимость от непроверенных правил…',
     confirming: 'Шаг взят из прежнего плана. План подтверждается…',
+    dependenceCancelled: 'Проверка зависимости от непроверенных правил отменена: план на них не проверен.',
+    retryDependence: 'Проверить снова',
     changed: 'Пересчитанный план отличается от показанного: изменился следующий шаг или вердикт. Сверьтесь с шагом ниже.',
     estimatesNote: 'Шансы и расход — оценки. Они опираются на допущения:',
     shortfallHeading: 'Призм может не хватить (это не мешает маршруту):',
@@ -123,6 +128,26 @@ export const STRINGS = {
     costWarningCheaperLine: (prism: string, operations: string) => `${prism}: ожидаемое число операций ${operations}.`,
     costWarningNoCheaper: 'Ни одна недостающая призма сама по себе не делает маршрут дешевле.',
     costWarningCheaperUnknown: 'Не удалось проверить, сделает ли маршрут дешевле недостающая призма: со всеми призмами вариантов слишком много.',
+  },
+
+  /** What the page shows while a solve or a dependence check runs. */
+  progress: {
+    /** The solver's stages (`SolveStage`), as the player reads them. */
+    stages: {
+      safeSearch: 'Ищу безопасный маршрут',
+      allRoutes: 'Просматриваю все маршруты, включая рискованные',
+      riskyChance: 'Оцениваю шанс рискованного маршрута',
+      riskyCost: 'Сравниваю рискованные маршруты',
+      prisms: 'Сравниваю варианты с недостающими призмами',
+    } satisfies Record<SolveStage, string>,
+    /** `count` is already formatted, digits grouped. */
+    states: (count: string) => `Просмотрено состояний: ${count}`,
+    pass: (pass: number) => `Проход ${pass}`,
+    /** `percent` is already formatted. */
+    chanceAtLeast: (percent: string) => `Шанс без потерь: пока не меньше ${percent} %`,
+    alternative: (index: number, count: number) => `Проверяю вариант ${index} из ${count}`,
+    elapsed: (seconds: number) => `Прошло ${seconds} с`,
+    cancel: 'Отмена',
   },
 
   next: {
