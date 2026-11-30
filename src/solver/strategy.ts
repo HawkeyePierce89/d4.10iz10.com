@@ -1288,7 +1288,7 @@ export function selectStrategy(input: SelectionInput, options: SelectionOptions 
   const length = plan.kind === 'risky' ? plan.plan.costMdp.goal.length : n;
   const star = planPolicy(plan);
   const optimal = Array.from({ length }, (_, s) => star[s] ?? -1);
-  reporter?.stage('strategy');
+  reporter?.stage('recipe');
 
   // --- Per-state helpers, built lazily.
   const viewCache = new Map<number, View>();

@@ -68,7 +68,8 @@ export type RecipeStepSpec =
   | { kind: 'lock'; tokens: readonly number[] }
   | { kind: 'enchant'; row: readonly number[] | 'locked'; into: number };
 
-export type RecipeRejectionKind = 'illegal' | 'ambiguous' | 'nonTerminating' | 'nonGoalEnd';
+/** `outsideClass`: an action the caller's class leaves out (`propagateStep`'s `admit`). */
+export type RecipeRejectionKind = 'illegal' | 'ambiguous' | 'nonTerminating' | 'nonGoalEnd' | 'outsideClass';
 
 /** Why a recipe is not admissible, and at which step (`steps.length` for an end that is not the goal). */
 export interface RecipeRejection {
@@ -749,9 +750,17 @@ function solveOccupation(n: number, trans: readonly (readonly { to: number; prob
 /**
  * Carries the entry distribution of step `step` through it: the mass whose
  * stop condition holds passes straight to the exit, the rest runs the step's
- * absorbing chain, solved exactly. Rejects an inadmissible step.
+ * absorbing chain, solved exactly. Rejects an inadmissible step, and, with
+ * `admit`, a step that takes an action `admit` refuses at a reachable cursor
+ * (`outsideClass`); the walk stops at the first such cursor.
  */
-export function propagateStep(an: RecipeAnalyses, spec: RecipeStepSpec, step: number, entry: Belief): StepCheck {
+export function propagateStep(
+  an: RecipeAnalyses,
+  spec: RecipeStepSpec,
+  step: number,
+  entry: Belief,
+  admit?: (spec: RecipeStepSpec, s: AbstractState, a: AbstractActionAnalysis) => boolean,
+): StepCheck {
   const exit = new Map<number, number>();
   let goal = 0;
   let reach = 0;
@@ -791,6 +800,7 @@ export function propagateStep(an: RecipeAnalyses, spec: RecipeStepSpec, step: nu
     const phase = phases[i] as number;
     const a = cursorAction(an, spec, code, phase);
     if (typeof a === 'string') return { admissible: false, rejection: { kind: a, step } };
+    if (admit !== undefined && !admit(spec, an.state(code), a)) return { admissible: false, rejection: { kind: 'outsideClass', step } };
     for (const h of a.keptHits) hits.add(h.row.token);
     const inner: { to: number; probability: number }[] = [];
     const out = { exit: new Map<number, number>(), goal: 0, fail: 0 };

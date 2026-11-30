@@ -2,10 +2,15 @@
 // an unthrottled sink. Reporting never changes a result.
 
 import { describe, expect, it } from 'vitest';
+import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
-import { STATES_REPORT_EVERY } from './explore.ts';
+import { buildContext, toAbstract } from './abstract.ts';
+import { GraphExplorer, STATES_REPORT_EVERY } from './explore.ts';
 import { chanceFloorPercent, createProgressReporter, throttleSink, type SolveProgress, type SolveStage } from './progress.ts';
+import { RecipeAnalyses } from './recipe.ts';
+import { RECIPE_REPORT_EVERY, riskyRecipeBound, searchRecipe } from './recipeSearch.ts';
 import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
+import { planRisky } from './risky.ts';
 import { checkDependence, profileSolve, solve } from './solve.ts';
 import { FAST_RISKY, RANDOM_SETS, randomInput, randomName } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
@@ -179,10 +184,10 @@ describe('progress of a solve', () => {
         expect(offReports.every((r) => r.alternative === null)).toBe(true);
         expectStatesMonotone(offReports);
         expectStatesMonotone(onReports);
-        if (off.verdict === 'safe') expect(stages(offReports)).toEqual(['safeSearch', 'strategy']);
-        if (off.verdict === 'safeNeedsPrisms') expect(stages(offReports)).toEqual(expect.arrayContaining(['safeSearch', 'prisms', 'strategy']));
+        if (off.verdict === 'safe') expect(stages(offReports)).toEqual(['safeSearch', 'recipe']);
+        if (off.verdict === 'safeNeedsPrisms') expect(stages(offReports)).toEqual(expect.arrayContaining(['safeSearch', 'prisms', 'recipe']));
         // Every result with a route ends by choosing its printed list.
-        if (off.strategy !== null) expect(offReports[offReports.length - 1]?.stage).toBe('strategy');
+        if (off.strategy !== null) expect(offReports[offReports.length - 1]?.stage).toBe('recipe');
         // Only the main solve reports a chance, and only on its at-hand risky search.
         for (const r of offReports) if (r.chanceAtLeast !== null) expect(r.stage).toBe('riskyChance');
         expectChanceBound(offReports, off);
@@ -203,7 +208,7 @@ describe('progress of a solve', () => {
       const { reports, sink } = recorder();
       const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: sink });
       expect(result.verdict).toBe('risky');
-      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'strategy']);
+      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'recipe']);
       expect(expectChanceBound(reports, result)).toBeGreaterThan(0);
     },
     TIMEOUT_MS,
@@ -246,7 +251,7 @@ describe('progress of a solve', () => {
       const { reports, sink } = recorder();
       const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: sink });
       expect(result.verdict).toBe('risky');
-      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'strategy']);
+      expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'recipe']);
       // The stretches, split at every stage entry (a report with no pass and a changed stage, or a re-entry).
       const stretches: SolveProgress[][] = [];
       reports.forEach((r, i) => {
@@ -257,7 +262,7 @@ describe('progress of a solve', () => {
       });
       // safeSearch (explorer), riskyChance (success sweeps), riskyCost (cost sweeps), strategy (candidate evaluations).
       const names = stretches.map((s) => s[0]?.stage);
-      expect(names).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'strategy']);
+      expect(names).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'recipe']);
       const [safeSearch, , riskyChance, riskyCost, strategy] = stretches as [SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[]];
       // In-loop reports beyond the stage entry: one per 1024 examined states, one per sweep.
       expect(safeSearch.length - 1).toBeGreaterThanOrEqual(Math.floor((safeSearch[safeSearch.length - 1]?.states ?? 0) / STATES_REPORT_EVERY));
@@ -308,5 +313,26 @@ describe('progress of a solve', () => {
     const indexes = reports.map((r) => r.alternative?.index ?? 0);
     for (let i = 1; i < indexes.length; i++) expect(indexes[i]).toBeGreaterThanOrEqual(indexes[i - 1] as number);
     expect([...new Set(indexes)]).toEqual(Array.from({ length: ALTERNATIVES }, (_, i) => i + 1));
+  });
+});
+
+describe('progress of the recipe search', () => {
+  it('reports the recipe stage, then one pass per RECIPE_REPORT_EVERY expanded beliefs, and finds the same recipe without a sink', () => {
+    const c = CASES.pants;
+    const all = gameIndex.prisms.map((p) => p.id);
+    const actx = buildContext({ index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS }, c.state, c.target, all);
+    const start = toAbstract(actx, c.state);
+    const g = new GraphExplorer(actx, start).graph();
+    const bound = riskyRecipeBound(new RecipeAnalyses(actx), g, planRisky(g));
+    const plain = searchRecipe(new RecipeAnalyses(actx), start, bound);
+    const { reports, sink } = recorder();
+    const watched = searchRecipe(new RecipeAnalyses(actx), start, bound, { reporter: createProgressReporter(sink) });
+    expect(watched).toEqual(plain);
+    if (plain === null) throw new Error('no recipe');
+    expect(stages(reports)).toEqual(['recipe']);
+    expect(reports[0]?.pass).toBeNull();
+    const passes = Math.floor(plain.nodes / RECIPE_REPORT_EVERY);
+    expect(passes).toBeGreaterThan(0);
+    expect(reports.slice(1).map((r) => r.pass)).toEqual(Array.from({ length: passes }, (_, i) => i + 1));
   });
 });

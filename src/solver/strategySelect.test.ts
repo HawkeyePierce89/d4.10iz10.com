@@ -31,13 +31,13 @@ import { policyReachable, policyReachesGoalSurely } from './winning.ts';
 
 const close = (x: number, y: number, tolerance = 1e-6): boolean => Math.abs(x - y) <= tolerance * Math.max(1, Math.abs(x), Math.abs(y));
 
-/** The selection, with a progress sink, checked to be the same as without one; the reports are one pass per evaluation in the `strategy` stage. */
+/** The selection, with a progress sink, checked to be the same as without one; the reports are one pass per evaluation in the `recipe` stage. */
 function select(input: SelectionInput, options: Omit<SelectionOptions, 'reporter'> = {}): StrategySelection {
   const plain = selectStrategy(input, options);
   const reports: SolveProgress[] = [];
   const watched = selectStrategy(input, { ...options, reporter: createProgressReporter((r) => reports.push(r)) });
   expect(watched).toEqual(plain);
-  expect(reports.every((r) => r.stage === 'strategy')).toBe(true);
+  expect(reports.every((r) => r.stage === 'recipe')).toBe(true);
   expect(reports[0]?.pass).toBeNull();
   expect(reports.slice(1).map((r) => r.pass)).toEqual(Array.from({ length: plain.evaluations }, (_, i) => i + 1));
   return plain;

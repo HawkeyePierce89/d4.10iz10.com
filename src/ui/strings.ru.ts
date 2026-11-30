@@ -137,7 +137,7 @@ export const STRINGS = {
       riskyChance: 'Оцениваю шанс рискованного маршрута',
       riskyCost: 'Считаю расход рискованного маршрута',
       prisms: 'Сравниваю варианты с недостающими призмами',
-      strategy: 'Составляю список шагов',
+      recipe: 'Составляю список шагов',
     } satisfies Record<SolveStage, string>,
     /** `count` is already formatted, digits grouped. */
     states: (count: string) => `Просмотрено состояний: ${count}`,

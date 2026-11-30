@@ -258,7 +258,7 @@ describe('planning progress', () => {
   });
 
   it('shows the state count only in the exploring stages', () => {
-    for (const stage of ['riskyChance', 'riskyCost', 'strategy'] as const) {
+    for (const stage of ['riskyChance', 'riskyCost', 'recipe'] as const) {
       expect(must(progressView(snapshot({ stage, states: 900 }), 500, 'solve').detail).counters, stage).toEqual([]);
     }
   });
@@ -272,8 +272,8 @@ describe('planning progress', () => {
   });
 
   it('names the choice of the printed route, with the candidate evaluated as its pass', () => {
-    const d = must(progressView(snapshot({ stage: 'strategy', states: 900, pass: 5 }), 500, 'solve').detail);
-    expect(d.stage).toBe(STRINGS.progress.stages.strategy);
+    const d = must(progressView(snapshot({ stage: 'recipe', states: 900, pass: 5 }), 500, 'solve').detail);
+    expect(d.stage).toBe(STRINGS.progress.stages.recipe);
     expect(d.counters).toEqual([STRINGS.progress.pass(5)]);
   });
 

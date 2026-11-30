@@ -181,13 +181,13 @@ function largestReportGap(c: RegressionCase): { gapMs: number; reports: number; 
 }
 
 describe('progress report gaps', () => {
-  it(`stay under ${REPORT_GAP_TARGET_MS} ms on the slowest main results, the strategy stage included (unthrottled sink)`, () => {
+  it(`stay under ${REPORT_GAP_TARGET_MS} ms on the slowest main results, the recipe stage included (unthrottled sink)`, () => {
     const rows: string[] = [];
     const over: string[] = [];
     for (const c of GAP_ENTRIES) {
       const { gapMs, reports, stages } = largestReportGap(c);
       // The choice of the printed route reports too, so its stretch is part of the measured gaps.
-      expect(stages.has('strategy'), c.name).toBe(true);
+      expect(stages.has('recipe'), c.name).toBe(true);
       rows.push(`${c.name.padEnd(44)} ${String(reports).padStart(6)} reports, largest gap ${gapMs.toFixed(0).padStart(5)} ms`);
       if (gapMs >= REPORT_GAP_TARGET_MS) over.push(`${c.name}: ${gapMs.toFixed(0)} ms`);
     }

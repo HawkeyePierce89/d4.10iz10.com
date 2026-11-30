@@ -96,13 +96,13 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 - Create: `src/solver/recipeSearch.ts`, `src/solver/recipeSearch.test.ts`, `src/solver/testRecipeReference.ts`
 - Modify: `src/solver/progress.ts`, `src/solver/progress.test.ts`
 
-- [ ] Generate candidate steps from a belief using only operation semantics, recipe prism filters and tokens:
+- [x] Generate candidate steps from a belief using only operation semantics, recipe prism filters and tokens:
   - remove: one per usable remove recipe, with `T` = the unwanted unlocked tokens it matches;
   - change: per reroll recipe, with `W` options and optional reroll repairs;
   - add: per add recipe, with `W` options and the repairs `reroll q` / `removeAndAdd q`;
   - lock: per target token present;
   - enchant: per row × missing target token.
-- [ ] **Feasibility gate (the first thing proven in this task, right after candidate generation; nothing else is built on the search before it passes).** Implement the search core: depth-first branch-and-bound over beliefs, with steps ≤ 20 and these pieces:
+- [x] **Feasibility gate (the first thing proven in this task, right after candidate generation; nothing else is built on the search before it passes).** Implement the search core: depth-first branch-and-bound over beliefs, with steps ≤ 20 and these pieces:
   - a memo keyed on the normalised belief;
   - for safe beliefs (every state in the safe win set), an admissible lower bound on cost: operations so far + Σ b(s)·safe-optimal operations(s) from `planSafe`;
   - for risky beliefs, an admissible upper bound on chance: Σ b(s)·V\*(s) from `planRisky`;
@@ -117,15 +117,15 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
   - the lock comes directly after the step that produced its affix.
 
   The search stays exact over the narrowed class. Record the narrowing and what it costs on the cases (chance and operations against the full class where the full class finishes) in the Notes. Approximation, a time limit or a heuristic cut are not allowed. If the narrowed class still misses the limit, stop and report before Task 3.
-- [ ] Add a test-only `bounds: false` mode (memo kept, bounds off) to cross-check the pruning.
-- [ ] Progress: replace the `strategy` stage with a `recipe` stage. Report once per fixed number of expanded beliefs (a cheap counter, as a pass). Results must be identical with and without a sink.
-- [ ] Write the exhaustive enumerator in `testRecipeReference.ts` (every admissible recipe up to a small depth, in the class as finally fixed by the gate).
-- [ ] Tests:
+- [x] Add a test-only `bounds: false` mode (memo kept, bounds off) to cross-check the pruning.
+- [x] Progress: replace the `strategy` stage with a `recipe` stage. Report once per fixed number of expanded beliefs (a cheap counter, as a pass). Results must be identical with and without a sink.
+- [x] Write the exhaustive enumerator in `testRecipeReference.ts` (every admissible recipe up to a small depth, in the class as finally fixed by the gate).
+- [x] Tests:
   - on small synthetic inputs and small corpus items, the search equals the exhaustive enumerator: same objective, same recipe after the tie-break;
   - on the regression cases and probes, `bounds: false` gives the same objective;
   - the search is deterministic;
   - the progress stage is reported and progress tests are updated.
-- [ ] Run the touched test files, then the full suite.
+- [x] Run the touched test files, then the full suite.
 
 ### Task 3: Solve pipeline prints the recipe; the decision list goes
 
@@ -267,6 +267,67 @@ To be filled during implementation:
 - the fixture recording commit;
 - the browser check (Task 8);
 - the result of each acceptance criterion (Task 8).
+
+### Feasibility gate (Task 2)
+
+Measured on the development machine, the recipe phase alone (`searchRecipe`, after the graphs and `planRisky`), every prism the case has at hand, step limit 20.
+
+The full class does not finish:
+
+- No narrowing: one step on case 8 took 3.4 s. Its rerolls and removeAndAdd repairs draw among the four unwanted rows, so one step's in-step chain from one state has 1,500 to 2,000 cursors. A step limit of 6 did not finish in 300 s.
+- With only rule 1 below, on case 8:
+
+  | Step limit | Time | Beliefs | Best |
+  |---|---|---|---|
+  | 5 | 0.6 s | 2,913 | 22.2 %, 17.85 operations |
+  | 6 | 3.3 s | 20,946 | 22.2 %, 17.08 operations |
+  | 7 | 14.3 s | 94,350 | 22.2 %, 17.08 operations |
+  | 8 | 44.9 s | 312,782 | 34.3 %, 11.86 operations |
+
+  It grows about 4× per step: there are about 61 admissible candidates per belief, and the V\* bound (82.4 %) cannot prune the chains of steps that lose nothing.
+- Rules 1 and 2 without rule 3: a limit of 10 took 150 s (1.05 M beliefs).
+
+The narrowed class (`recipeSearch.ts` header, `recipeClassAdmits`, `RecipeHistory`, `candidateSteps`):
+
+1. Where the rarity allows a usable Remove Affix recipe, a Cube reroll and the removal of a removeAndAdd repair are taken only when their source rows hold at most one unwanted row. Elsewhere (Legendary items) every reroll is in the class.
+2. Canonical order:
+   - remove steps come first (the opening), in the data's order of removal recipes, each at most once;
+   - an enchant may come anywhere, the opening included;
+   - an add, change or lock ends the opening;
+   - each aim (want, need; an enchant's is its target alone) is produced by at most one step;
+   - a lock comes directly after the add or change step whose want holds every token it locks.
+3. A repair uses its step's own prism: the reroll(s) with the craft's prism (or none), or the removal with it.
+
+Variants tried:
+
+- A removeAndAdd repair with any removal prism: the same objectives on the four gate cases, but 15 to 20× slower (18.7 to 24.5 s). Dropped.
+- Letting an enchant into the opening without ending it: case 8 drops from 22.84 to 17.85 operations at the same chance and time. Kept.
+
+The gate (limit 2 s, cap never reached; `RECIPE_NODE_CAP` = 1,000,000 beliefs):
+
+| Entry | Recipe phase | Beliefs | Steps | Chance | Operations | V\* |
+|---|---|---|---|---|---|---|
+| case 8, rare ring, four affixes | 1.34 s | 28,121 | 5 | 22.2 % | 17.85 | 82.4 % |
+| case 5, rare ring | 1.32 s | 27,607 | 7 | 34.3 % | 11.91 | 82.4 % |
+| case 4, legendary pants | 0.22 s | 645 | 5 | 14.5 % | 12.07 | 87.1 % |
+| probe: empty amulet | 1.32 s | 26,108 | 5 | 19.4 % | 13.92 | 82.4 % |
+
+Cost of the narrowing, where the wider class finishes (case 8, rule 1 only):
+
+- step limit 5: the same recipe value (22.2 %, 17.85 operations);
+- limits 6 and 7: 17.08 operations against 17.85;
+- limit 8: 34.3 % and 11.86 operations against 22.2 % and 17.85 at any limit.
+
+So the narrowing costs case 8 at least 12 points of chance. The wider class could not be measured past 8 steps, nor on the other gate cases at their recipe lengths. The gap to V\* is large on every risky gate case.
+
+Other entries:
+
+- safe: boots 6 steps, 8.92 operations (π\* 8.74); junk boots 7 steps, 14.92 (π\* with its forced strip 15.73); axe 1 step;
+- axe with no Adept's: π\* is safe, but the class has no safe recipe: one fixed repair cannot remove an arbitrary miss safely. The risky search finds a 1-step recipe at 66.7 % and 1.5 operations (V\* 100 %);
+- probe: ring with no prisms: 6 steps, 0.93 % (V\* 6.99 %);
+- probe: pants with no prisms: 5 steps, 2.49 %, equal to V\*.
+
+`bounds: false` gives the same recipe on every regression case and probe, the slowest in about 6 s (case 5). Costs within `COST_TIE` = 1e-7 relative count as equal. That is above the about 1e-9 noise of the iterative `evaluateRecipe`, which the exhaustive reference ranks with.
 
 ## Post-Completion
 
