@@ -507,3 +507,60 @@ export function safeOperationsFrom(mdp: Mdp, start: number): number | null {
   const [operations] = valueIteration(compile(mdp, only, [(a) => a.operations]), mdp.goal, ['operations']) as [Float64Array];
   return operations[start] ?? null;
 }
+
+/**
+ * The occupation measure of a stationary policy from `start`: per state, the
+ * expected number of visits before the route ends (at the goal, at FAIL, or
+ * at a state where the policy has no action). A goal or end state gets the
+ * chance the route ends there. Gauss-Seidel sweeps in breadth-first order
+ * from the start, self-loops folded in, to the tolerance of the cost
+ * iteration. The policy must end with certainty; an action that only repeats
+ * its state, or an iteration that does not settle, throws.
+ */
+export function policyOccupation(mdp: Mdp, policy: readonly number[], start: number): Float64Array {
+  const n = mdp.goal.length;
+  const actionAt = (s: number): MdpAction | undefined => (mdp.goal[s] === true ? undefined : mdp.actions[s]?.[policy[s] ?? -1]);
+  const order: number[] = [start];
+  const seen = new Uint8Array(n);
+  seen[start] = 1;
+  for (let i = 0; i < order.length; i++) {
+    const a = actionAt(order[i] as number);
+    if (a === undefined) continue;
+    for (const o of a.outcomes) {
+      if (o.to === FAIL || o.probability <= 0 || seen[o.to] === 1) continue;
+      seen[o.to] = 1;
+      order.push(o.to);
+    }
+  }
+  const self = new Float64Array(n);
+  const inFrom: number[][] = Array.from({ length: n }, () => []);
+  const inP: number[][] = Array.from({ length: n }, () => []);
+  for (const s of order) {
+    const a = actionAt(s);
+    if (a === undefined) continue;
+    for (const o of a.outcomes) {
+      if (o.to === FAIL || o.probability <= 0) continue;
+      if (o.to === s) self[s] = (self[s] as number) + o.probability;
+      else {
+        (inFrom[o.to] as number[]).push(s);
+        (inP[o.to] as number[]).push(o.probability);
+      }
+    }
+    if ((self[s] as number) >= SELF_LOOP_ONLY) throw new Error(`the policy only repeats state ${s}`);
+  }
+  const x = new Float64Array(n);
+  for (let sweep = 0; sweep < MAX_SWEEPS; sweep++) {
+    let converged = true;
+    for (const t of order) {
+      let v = t === start ? 1 : 0;
+      const from = inFrom[t] as number[];
+      const p = inP[t] as number[];
+      for (let j = 0; j < from.length; j++) v += (x[from[j] as number] as number) * (p[j] as number);
+      v /= 1 - (self[t] as number);
+      if (Math.abs(v - (x[t] as number)) > TOLERANCE * Math.max(1, Math.abs(v))) converged = false;
+      x[t] = v;
+    }
+    if (converged) return x;
+  }
+  throw new ConvergenceError('occupation');
+}

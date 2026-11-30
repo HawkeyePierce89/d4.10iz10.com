@@ -196,3 +196,114 @@ export interface SolveResult {
   /** The assumptions the estimates rest on. */
   estimateAssumptions: readonly AssumptionId[];
 }
+
+// --- The printed route: a numbered list --------------------------------------
+
+/** Which rows a count condition counts: the unlocked rows, or every row of the item (the locked one too). */
+export type ListRows = 'unlocked' | 'item';
+
+/**
+ * What a count condition's affix set stands for, so the page can say it in a
+ * few words:
+ * - `unwanted`: every unwanted affix the condition's prism matches (every
+ *   unwanted affix when the prism is null);
+ * - `wanted`: wanted affixes (target affixes), listed;
+ * - `specific`: the listed affixes themselves (an exception's condition).
+ */
+export type ListGroup = 'unwanted' | 'wanted' | 'specific';
+
+/**
+ * A condition the player can check at a glance on the item. Every affix set
+ * is a union of whole classes of interchangeable affixes, so a condition has
+ * the same value on a concrete item and on its abstract state. `all` of
+ * nothing holds, `any` of nothing does not.
+ */
+export type ListCondition =
+  | {
+      kind: 'count';
+      /** Every affix the condition counts, sorted. */
+      affixes: readonly string[];
+      rows: ListRows;
+      /** The count of rows holding one of `affixes` is at least `min`... */
+      min: number;
+      /** ...and at most `max` (inclusive); null for no upper bound. */
+      max: number | null;
+      group: ListGroup;
+      /** The prism of an `unwanted` set (the affixes it matches) or of a `wanted` set (its pool); null otherwise. */
+      prism: string | null;
+      /** The affixes of `affixes` the starting item holds, in its row order: the names to print for them. */
+      named: readonly string[];
+    }
+  /** The locked (Occultist) row holds one of `affixes`. */
+  | { kind: 'locked'; affixes: readonly string[]; named: readonly string[] }
+  /** The Occultist slot is free. */
+  | { kind: 'slotFree' }
+  /** The item has fewer than four affixes. */
+  | { kind: 'notFull' }
+  | { kind: 'all'; of: readonly ListCondition[] }
+  | { kind: 'any'; of: readonly ListCondition[] }
+  | { kind: 'not'; of: ListCondition };
+
+/**
+ * The row an Occultist action works on: the locked row, or the first of
+ * `choices` (each a class of interchangeable affixes) found on an unlocked
+ * row, which needs a free slot.
+ */
+export type ListRow = { kind: 'locked' } | { kind: 'unlocked'; choices: readonly (readonly string[])[] };
+
+export type ListAction =
+  | { kind: 'cube'; recipe: string; operation: OperationId; prism: string | null }
+  /** Keep the row's affix (lock it), or enchant the row until one of `into` (a class) is offered and take it. */
+  | { kind: 'occultist'; row: ListRow; into: 'keep' | readonly string[] };
+
+export interface ListCase {
+  /** The case applies when this holds; null: always (the item's last case). */
+  when: ListCondition | null;
+  action: ListAction;
+  /** The acceptable results of a random action ("any of"); empty when the action draws nothing wanted. */
+  aim: readonly string[];
+  /** The case exists only because no rule states the route there: its condition names a specific leftover set. */
+  exception: boolean;
+}
+
+export interface ListRisk {
+  /** Kept affixes the item can hit. */
+  affixes: readonly string[];
+  /** Estimated chance, from the start, that the route loses a kept affix (or the goal) on this item. */
+  lossChance: number;
+}
+
+export interface ListItem {
+  /** The item is done (skipped) while this holds. */
+  done: ListCondition;
+  /** The first case whose condition holds is what to do. */
+  cases: readonly ListCase[];
+  /** The affixes the item acts on: the starting item's own names, or a class's members for affixes a later roll brings in. */
+  appliesTo: readonly string[];
+  /** How many times the item is done on every route to the target; null when that varies. */
+  count: number | null;
+  /** Estimated expected operations spent on the item over the whole route, from the start (the items' sum is the route's). */
+  expectedOperations: number;
+  /** Estimated chance the route reaches the item at all. */
+  reachChance: number;
+  /** Null for an item that cannot lose anything. */
+  risk: ListRisk | null;
+  /** The item has an exception case. */
+  exception: boolean;
+}
+
+/**
+ * The route as a decision list: at any item state, do the first item that is
+ * not done, and within it the first case whose condition holds. The list is
+ * finished at the goal: every affix of `goal` on the item.
+ */
+export interface Strategy {
+  goal: readonly string[];
+  items: readonly ListItem[];
+  /** No item has an exception case. */
+  plain: boolean;
+  /** Top-level items left out by the size caps (`truncateStrategy`). */
+  omittedItems: number;
+  /** Printed lines left out by the size caps. */
+  omittedLines: number;
+}

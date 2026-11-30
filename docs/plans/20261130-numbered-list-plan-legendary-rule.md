@@ -212,17 +212,17 @@ The constants and the rest of the selection:
 - Create: `src/solver/strategy.ts`, `src/solver/strategy.test.ts`
 - Modify: `src/solver/cost.ts` (the occupation measure, if it belongs with `policyUse`)
 
-- [ ] Define `Strategy` (with `omittedItems` and `omittedLines`), `ListItem`, `ListCase`, `ListCondition` and `ListAction` as plain data (Design, Part 2).
-- [ ] `evalCondition` on abstract and on concrete states. `listAction(strategy, state)` picks the first item that is not done, then the first case that holds. It returns null at the goal, and "no item applies" as a distinct result.
-- [ ] `compileStrategy(graph, policy, start, concreteStart)`:
+- [x] Define `Strategy` (with `omittedItems` and `omittedLines`), `ListItem`, `ListCase`, `ListCondition` and `ListAction` as plain data (Design, Part 2).
+- [x] `evalCondition` on abstract and on concrete states. `listAction(strategy, state)` picks the first item that is not done, then the first case that holds. It returns null at the goal, and "no item applies" as a distinct result.
+- [x] `compileStrategy(graph, policy, start, concreteStart)`:
   - deterministic traversal;
   - rule grouping and repair folding;
   - the `done` conditions, including "at least k of W" for successive any-of items;
   - naming: the current affixes for unwanted rows on the starting item, classes for later unwanted affixes;
   - the equivalence check, with greedy refinement into exception cases; it throws on a remaining mismatch.
-- [ ] `truncateStrategy(strategy)`, applying `MAX_LIST_ITEMS` = 40 and `MAX_LIST_LINES` = 80 (Design, Size), which sets `omittedItems` / `omittedLines`. It never cuts silently: the counts always equal what was removed.
-- [ ] The occupation measure of a policy over its reachable states, and from it each item's `reachChance`, `expectedOperations`, `count` and `risk`. The item risks sum to 1 − the success chance, and the item operations sum to the policy's expected operations, both within tolerance.
-- [ ] Tests:
+- [x] `truncateStrategy(strategy)`, applying `MAX_LIST_ITEMS` = 40 and `MAX_LIST_LINES` = 80 (Design, Size), which sets `omittedItems` / `omittedLines`. It never cuts silently: the counts always equal what was removed.
+- [x] The occupation measure of a policy over its reachable states, and from it each item's `reachChance`, `expectedOperations`, `count` and `risk`. The item risks sum to 1 − the success chance, and the item operations sum to the policy's expected operations, both within tolerance.
+- [x] Tests:
   - the interpreter on hand-built items and conditions;
   - the compiler on π\* of every regression case and probe: the list induces π\* at every reachable state;
   - the figure identities above;
@@ -230,7 +230,7 @@ The constants and the rest of the selection:
   - determinism: the same input gives the same list;
   - the list survives `structuredClone`;
   - the caps on a deliberately large input: a hand-built policy whose compiled list has more than 80 lines, through many exception cases under few top-level items (so the line cap, not the item cap, binds). The truncated list has at most 80 lines, keeps whole leading items, and reports `omittedItems` / `omittedLines` equal to the difference from the full list. A second input exceeds 40 top-level items.
-- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 3.
+- [x] Run `npm run typecheck` and `npm test`; both must pass before Task 3.
 
 ### Task 3: Choosing a statable route within the player's priorities
 
@@ -432,3 +432,13 @@ Test changes that follow from the rule:
 - `progress.test.ts`: the fast risky samples were read from the retired fixture. They are now regenerated from (set, slot, seed) through `randomInput`. The list was re-chosen under the new generator: 33 risky samples whose main result took under 400 ms.
 - `perf.test.ts`: case 8 is in `KNOWN_OVER_TARGET` (the risky path, like case 5) and among the progress-gap entries.
 - Random corpus with rarity drawn independently of the row count (`randomStart` 30 % Legendary, `randomKeptStart` 50 %). A scan of the corpus walk found general: 131 safe, 23 safe if you farm, 23 risky, 23 impossible; kept: 51 safe, 10 safe if you farm, 15 risky, 24 impossible.
+
+### Task 2: list model decisions
+
+- Conditions are plain data (`ListCondition` in `types.ts`): counts of an affix set on the unlocked rows or on the item (with `min`/`max`), the locked row, the free slot, the free row, and `all`/`any`/`not`. `all` of nothing holds, `any` of nothing does not. Every affix set is a union of whole token classes, so a condition has the same value on a concrete item and on `abstractItem` of its abstract state. A count carries `group` (`unwanted` with its prism, `wanted`, or `specific`) and `named` (the starting item's own affixes in the set) for the page.
+- `Strategy.goal` holds the target affixes, so `listAction` can return null at the goal without the context.
+- Natural conditions follow the design, with two additions from the same operation semantics. First, a rule that works on a row a prism matches (Remove, Focused, Chaotic) may carry a guard: no wanted affix on an unlocked row the prism matches. A safe action's rule is tried guarded first. Without the guard, the strip (Remove Affix without a prism) stayed "not done" after the first wanted affix arrived, and every later state needed an exception (case 6: 28 lines → 20). Second, an Add or reroll item carries its progress, "fewer than k of W on the item", in place of "a wanted affix of W is missing". A post-pass drops progress wherever that changes nothing.
+- Exceptions separate a state greedily. The literals are prism-wide unwanted presence, per-class presence, the slot and the free row. Each step excludes the most wrongly answered states and, on ties, keeps the most rightly answered ones; if nothing shorter works, the state's exact rows. The prism-wide literals and the tie-break cut π\*'s lists sharply: the ring probe went from 382 lines to 78.
+- Lines: a top-level item is one line, plus one per exception case. A folded repair, or any other non-exception case, prints on the item's own line. A cut first item keeps its first exception cases up to the cap, plus its non-exception cases.
+- `ListItem.expectedOperations` is the item's expected operations over the whole route, from the start (unconditional), so the items sum to the route's figure. The per-reach tries the page shows are this divided by `reachChance`. `risk.lossChance` counts outcomes to FAIL and to states where the policy ends without the goal (the risky plan's lost states).
+- π\* as compiled (before Task 3's selection): every safe case is plain except case 6 (9 items, 20 lines). The risky ones carry exceptions: case 4 has 19 items and 62 lines, case 5 has 11 and 49, case 8 has 26 and 196, the ring probe 13 and 78, the empty amulet 17 and 50. The pants probe is plain, with 7 items. Compiling takes at most about 170 ms (the ring probe).
