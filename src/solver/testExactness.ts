@@ -10,12 +10,10 @@
 // kept-row model changed results on purpose; the kept-row fixture, from
 // commit 244c4a8, when the corrected Legendary rule did; the list model's
 // fixture, recorded on top of commit 3596726, when the printed route became
-// a straight recipe.) Until the recipe solver is final and its fixture is
-// recorded, there is no fixture: the suites check that the corpus inputs
-// regenerate from their definitions, that solves are deterministic and that
-// no entry reaches the no-recipe state or the recipe search's cap. If the
-// corpus has to change, record it from the recording solver (see the
-// fixture's `note`) in a separate git worktree:
+// a straight recipe.) The recipe model's fixture (`solver: recipe`) was
+// recorded on top of commit f0e5cec, the final recipe solver. If the corpus
+// has to change, record it from the recording solver (see the fixture's
+// `note`) in a separate git worktree:
 //
 //   RECORD_EXACTNESS_FIXTURE=1 npx vitest run src/solver/exactness.test.ts
 //
@@ -69,7 +67,7 @@ export const RECORD = env.RECORD_EXACTNESS_FIXTURE === '1';
 /** The solver the fixture holds; compare mode checks it. */
 export const FIXTURE_SOLVER = 'recipe';
 export const FIXTURE_NOTE =
-  'Recipe model solver results (the printed straight recipe), recorded once by src/solver/exactness.test.ts (RECORD_EXACTNESS_FIXTURE=1) from the final recipe solver. Never re-record from a later solver; to change the corpus, record from that solver in a separate git worktree.';
+  'Recipe model solver results (the printed straight recipe), recorded once by src/solver/exactness.test.ts (RECORD_EXACTNESS_FIXTURE=1) from the final recipe solver (on top of commit f0e5cec). Never re-record from a later solver; to change the corpus, record from that solver in a separate git worktree.';
 
 /** State cap of the random solves; a solve beyond it is skipped at recording time. */
 export const RANDOM_CAP = 20_000;
@@ -182,8 +180,11 @@ export function toJson(value: unknown): Json {
 
 /**
  * The recorded projection of a printed recipe: per step, its kind, craft
- * (recipe, operation and prism), the affixes it applies to, its want, repair
- * and count, and its risk mark with the loss chance; then the omission count.
+ * (recipe, operation and prism; null for the Occultist), the affixes it
+ * applies to, its want, repair and count, and its risk mark with the loss
+ * chance; then the omission count. The estimates that only describe a step
+ * (`expectedTries`, `expectedOperations`, `reachChance`) are left out, as are
+ * warnings and per-prism use (the walk tests check each reach chance).
  */
 export function projectRecipe(r: Recipe | null): Json {
   if (r === null) return null;

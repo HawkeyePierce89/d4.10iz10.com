@@ -1,16 +1,11 @@
 // Exactness corpus (see `testExactness.ts` for the corpus and the rule that
 // the fixture is never re-recorded from a later optimisation): the
-// comparison helper, the corpus definition, the record mode and the random
-// samples. The regression cases and probes are checked in
-// `exactness.named.test.ts` (`solve`) and `exactness.split.test.ts` (the
-// split worker path).
+// comparison helper, the corpus definition, the record mode, the fixture's
+// match with its definition, and the random samples. The regression cases
+// and probes are compared in `exactness.named.test.ts` (`solve`) and
+// `exactness.split.test.ts` (the split worker path).
 //
-// Until the final recipe solver records the fixture, the random samples are
-// checked without one: every sample regenerates from its seed, no sample
-// reaches the no-recipe state or the recipe search's cap (which throws), and
-// every `DETERMINISM_EVERY`-th sample solves to the same projection twice.
-//
-// Record mode (once, from the final recipe solver):
+// Record mode (once, from the recording solver named in the fixture's note):
 //
 //   RECORD_EXACTNESS_FIXTURE=1 npx vitest run src/solver/exactness.test.ts
 
@@ -28,16 +23,15 @@ import {
   RANDOM_TIMEOUT_MS,
   randomInput,
   randomName,
+  readFixture,
   RECORD,
   run,
   runSplit,
   toJson,
   writeFixture,
   type Entry,
+  type Input,
 } from './testExactness.ts';
-
-/** Every this many random samples, the sample is solved a second time and must project the same. */
-const DETERMINISM_EVERY = 10;
 
 describe('differences', () => {
   it('accepts numbers within the relative tolerance and nothing else', () => {
@@ -116,24 +110,50 @@ if (RECORD) {
     );
   });
 } else {
-  describe('exactness: random samples (no fixture until the final recipe solver records it)', () => {
-    for (const set of RANDOM_SETS) {
-      // The tests of a file run in order, so each slot's sample starts at the seed after the previous one's.
-      let seed = set.seedBase;
-      for (let slot = 0; slot < set.samples; slot++) {
-        it(
-          `${set.id} ${String(slot).padStart(3, '0')}`,
-          () => {
-            const sample = nextSample(set, seed, slot);
-            seed = sample.seed + 1;
-            expect(toJson(randomInput(set, sample.seed, slot))).toEqual(toJson(sample.input));
-            expect(sample.result.noRecipe).toBe(false);
-            if (sample.result.verdict !== 'impossible') expect(sample.result.recipe).not.toBeNull();
-            if (slot % DETERMINISM_EVERY === 0) expect(differences(project(sample.result, false), project(run(sample.input), false))).toEqual([]);
-          },
-          RANDOM_TIMEOUT_MS,
-        );
+  const fixture = readFixture();
+  const named = namedInputs();
+  const randomEntries = fixture.entries.filter((e) => e.set !== null);
+
+  describe('exactness corpus', () => {
+    it('matches its definition', () => {
+      expect(fixture.solver).toBe(FIXTURE_SOLVER);
+      expect(fixture.note).toBe(FIXTURE_NOTE);
+      expect(fixture.entries.filter((e) => e.set === null).map((e) => e.name)).toEqual(named.map((n) => n.name));
+      expect(randomEntries.map((e) => e.set)).toEqual(RANDOM_SETS.flatMap((set) => Array.from({ length: set.samples }, () => set.id)));
+      for (const set of RANDOM_SETS) {
+        const types = new Set<string>();
+        let previous = set.seedBase - 1;
+        randomEntries
+          .filter((e) => e.set === set.id)
+          .forEach((e, slot) => {
+            const seed = e.seed ?? Number.NaN;
+            // Seeds rise from the set's base; a gap is a skipped seed.
+            expect(seed).toBeGreaterThan(previous);
+            previous = seed;
+            const input = randomInput(set, seed, slot);
+            types.add(input.state.itemType);
+            expect(e.name).toBe(randomName(set, slot, seed));
+            expect(e.input).toEqual(toJson(input));
+            expect(e.result).toHaveProperty('verdict');
+            expect((e.result as { verdict: string }).verdict).not.toBe('done');
+            // No recorded entry is the no-recipe state.
+            expect(e.result).toHaveProperty('noRecipe', false);
+          });
+        expect(types.size).toBe(gameIndex.itemTypes.length);
       }
+    });
+  });
+
+  describe('exactness: random samples', () => {
+    for (const entry of randomEntries) {
+      it(
+        entry.name,
+        () => {
+          const input = entry.input as unknown as Input;
+          expect(differences(entry.result, project(run(input), false))).toEqual([]);
+        },
+        RANDOM_TIMEOUT_MS,
+      );
     }
   });
 }

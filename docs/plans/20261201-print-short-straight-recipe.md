@@ -222,12 +222,12 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 - Modify: `src/solver/testExactness.ts`, `src/solver/exactness.test.ts`, `src/solver/exactness.named.test.ts`, `src/solver/exactness.split.test.ts`
 - Create: `src/solver/fixtures/exactness.json`
 
-- [ ] Rewrite `project` for recipes:
+- [x] Rewrite `project` for recipes:
   - per printed step: kind, action, prism, applies-to, want, repair, count, risk mark with loss chance;
   - then `omittedSteps`, verdict, reasons, success chance, `materials.operations` and `materials.prisms`, farming, the alternative's chance, `reference`, `noRecipe`, `dependsOn`;
   - numbers compare within 1e-9 relative; everything else compares exactly.
-- [ ] Commit the final solver. Record with `RECORD_EXACTNESS_FIXTURE=1`, with `solver: recipe` and a `note` that names the recording commit. Then restore the comparison through `solve` and the split worker path.
-- [ ] Run the full suite.
+- [x] Commit the final solver. Record with `RECORD_EXACTNESS_FIXTURE=1`, with `solver: recipe` and a `note` that names the recording commit. Then restore the comparison through `solve` and the split worker path.
+- [x] Run the full suite.
 
 ### Task 8: Verify acceptance criteria
 
@@ -439,6 +439,13 @@ Other entries:
   - The three known misses (`KNOWN_OVER_TARGET`) miss without the search already. The cause is the risky path's `planRisky` (2.1 to 5.1 s); the recipe search adds about 1.3 s to each.
   - Largest gap between raw progress reports, with the `recipe` stage reported: case 5 151 ms, case 8 124 ms, the empty amulet 510 ms.
   - The deferred dependence check (logged only) takes 15.5 s on case 5, 15.0 s on case 8 and 20.5 s on the empty amulet. Each re-solves the risky path and the recipe search per possibility assumption.
+
+### Exactness fixture (Task 7)
+
+- `project` records, per printed step: kind, craft (recipe, operation, prism; null for the Occultist), `appliesTo`, want, repair, count and the risk mark with its loss chance; then `omittedSteps`, verdict, reasons, success chance, `materials.operations` and `materials.prisms`, `prismsToFarm` and `farmOptions`, the alternative's chance, `reference`, `noRecipe` and, for the named entries, `dependsOn`.
+- Recorded once with `RECORD_EXACTNESS_FIXTURE=1` on top of commit `f0e5cec` (the final recipe solver; only the exactness test helpers changed on top of it), `solver: recipe`. The recording took 370 s.
+- 313 entries: the 13 regression cases and probes (with the dependence check) and 300 seeded samples (200 `general`, 100 `kept`). Verdicts: 164 safe, 37 safe if you farm, 63 risky, 49 impossible. No entry is the no-recipe state; the longest recipe has 9 steps.
+- Compare mode is back: `exactness.test.ts` (definition and random samples), `exactness.named.test.ts` (`solve` with the dependence check), `exactness.split.test.ts` (the split worker path with a recording progress sink). The full suite passes (43 files, 1171 tests, 453 s).
 
 ## Post-Completion
 
