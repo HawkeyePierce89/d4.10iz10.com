@@ -3,13 +3,18 @@
 // only lay this out, so every rule about what the player sees is tested
 // here without a DOM.
 //
-// - Every chance and every expected count carries the estimate label.
+// - Every chance and every expected count carries the estimate label, except
+//   inside the printed list, whose lines carry none (the estimates note covers them).
 // - Every verdict has a glyph and a text label, so the states differ
 //   without colour; dependence on an unverified rule is a badge of its own.
 // - A prism shortfall is a non-blocking warning: it never changes the badge.
 // - The route is the numbered recipe (`recipeView.ts`), one line per step,
 //   with the materials line and the re-plan line under it; nothing on the page asks for the
 //   outcome of a step.
+// - The verdict block names the unrestricted route in one line when it is
+//   clearly better than the recipe (`reference`). In the no-recipe state the
+//   verdict and chance are the reference's, one plain line says no short
+//   recipe was found, and no list is printed.
 
 import type { GameIndex } from '../data/gameData.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
@@ -120,8 +125,12 @@ export interface ResultView {
    * stale list says nothing yet).
    */
   dependsOnBadge: BadgeView | null;
-  /** Risky only: the chance the recommended route reaches the goal without a loss. */
+  /** Risky only: the chance the recommended route reaches the goal without a loss (the reference's in the no-recipe state). */
   successChance: string | null;
+  /** "There is a more reliable route": the unrestricted route's figure, when it is clearly better than the printed recipe; null otherwise and in the no-recipe state. */
+  reference: string | null;
+  /** The no-recipe state: the plain line that no short recipe was found; null otherwise. */
+  noRecipe: string | null;
   reasons: readonly string[];
   /** Prism names to farm for the recommended route. */
   farm: readonly string[];
@@ -182,7 +191,21 @@ function costWarningView(index: GameIndex, result: SolveResult): CostWarningView
 function alternativeView(index: GameIndex, result: SolveResult): AlternativeView | null {
   const alt = result.alternative;
   if (alt === null || result.verdict !== 'safeNeedsPrisms') return null;
-  return { heading: STRINGS.list.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsLine: materialsLine(alt.materials) };
+  return { heading: STRINGS.recipe.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsLine: materialsLine(alt.materials) };
+}
+
+/** The reference line: a safe route, or a risky one with its chance. */
+export function referenceText(result: SolveResult): string | null {
+  const ref = result.reference;
+  if (ref === null || result.noRecipe) return null;
+  return ref.verdict === 'safe' ? STRINGS.recipe.referenceSafe : STRINGS.recipe.referenceRisky(formatChance(ref.successChance));
+}
+
+/** The chance line of a risky verdict: the printed recipe's, or the reference's in the no-recipe state. */
+function successChanceText(result: SolveResult): string | null {
+  if (result.verdict !== 'risky') return null;
+  const chance = result.noRecipe && result.reference !== null ? result.reference.successChance : result.successChance;
+  return `${STRINGS.verdict.successChance}: ${formatChance(chance)}`;
 }
 
 export function resultView(index: GameIndex, result: SolveResult, flow: ResultFlow = {}): ResultView {
@@ -195,7 +218,9 @@ export function resultView(index: GameIndex, result: SolveResult, flow: ResultFl
     verdict: result.verdict,
     line: verdictLine(result.verdict),
     dependsOnBadge: checked && result.dependsOn.length > 0 ? badge('dependsOn') : null,
-    successChance: result.verdict === 'risky' ? `${STRINGS.verdict.successChance}: ${formatChance(result.successChance)}` : null,
+    successChance: successChanceText(result),
+    reference: referenceText(result),
+    noRecipe: result.noRecipe ? STRINGS.recipe.noRecipe : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),
     farmAlternatives: result.farmOptions.slice(1).map((set) => set.map((p) => prismName(index, p)).join(' + ')),
@@ -212,7 +237,7 @@ export function resultView(index: GameIndex, result: SolveResult, flow: ResultFl
     list: result.recipe === null ? null : recipeView(index, result.recipe),
     materialsLine: result.materials === null ? null : materialsLine(result.materials),
     materials: result.materials === null ? null : materialLines(index, result.materials),
-    replan: result.recipe === null ? null : STRINGS.list.replan,
+    replan: result.recipe === null ? null : STRINGS.recipe.replan,
     alternative: alternativeView(index, result),
   };
 }

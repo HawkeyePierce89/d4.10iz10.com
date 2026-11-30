@@ -16,12 +16,17 @@ export function formatEstimate(n: number): string {
   return `≈ ${NUMBER.format(n)} ${STRINGS.estimate}`;
 }
 
-/** An estimated chance: "≈ 33,3 % (оценка)". Tiny and near-certain chances are not rounded to 0 or 100. */
-export function formatChance(p: number): string {
+/** A chance as a bare percentage: "≈ 33,3 %". Tiny and near-certain chances are not rounded to 0 or 100. */
+export function formatPercent(p: number): string {
   const pct = p * 100;
-  if (pct > 0 && pct < 0.1) return `< 0,1 % ${STRINGS.estimate}`;
-  if (pct > 99.9 && pct < 100) return `> 99,9 % ${STRINGS.estimate}`;
-  return `≈ ${NUMBER.format(pct)} % ${STRINGS.estimate}`;
+  if (pct > 0 && pct < 0.1) return '< 0,1 %';
+  if (pct > 99.9 && pct < 100) return '> 99,9 %';
+  return `≈ ${NUMBER.format(pct)} %`;
+}
+
+/** An estimated chance: "≈ 33,3 % (оценка)". */
+export function formatChance(p: number): string {
+  return `${formatPercent(p)} ${STRINGS.estimate}`;
 }
 
 export function prismName(index: GameIndex, id: string): string {

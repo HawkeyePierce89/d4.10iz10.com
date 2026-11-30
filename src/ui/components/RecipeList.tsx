@@ -1,7 +1,7 @@
 import type { RecipeView } from '../recipeView.ts';
 import { STRINGS } from '../strings.ru.ts';
 
-/** The printed route: a flat numbered list, one line per step, and the truncation line when the cap left steps out. Hook-free. */
+/** The printed route: a flat numbered list, one line per step (its risk mark inside it, never a nested list), and the truncation line when the cap left steps out. Hook-free. */
 export function RecipeList({ view }: { view: RecipeView }) {
   return (
     <>
@@ -12,7 +12,7 @@ export function RecipeList({ view }: { view: RecipeView }) {
             {step.risk !== null && (
               <p className="warning list-risk">
                 <span aria-hidden="true">⚠ </span>
-                <span className="visually-hidden">{STRINGS.list.riskLabel}: </span>
+                <span className="visually-hidden">{STRINGS.recipe.riskLabel}: </span>
                 {step.risk}
               </p>
             )}

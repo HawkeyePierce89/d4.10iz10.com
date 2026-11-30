@@ -5,7 +5,7 @@ import { gameIndex } from '../data/gameData.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import { ASSUMPTION_IDS, ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import type { AssumptionId, Assumptions } from '../rules/types.ts';
-import { CASES as REGRESSION } from '../solver/regressionCases.ts';
+import { ALL_CASES, ALL_PROBES, CASES as REGRESSION } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
 import type { SolveProgress } from '../solver/progress.ts';
 import type { SolveResult } from '../solver/types.ts';
@@ -19,6 +19,7 @@ import { Advanced } from './components/Settings.tsx';
 import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, type PlannerAction, type PlannerState } from './reducer.ts';
 import { saveSession } from './session.ts';
+import { FORBIDDEN_IN_LIST } from './testRecipe.ts';
 import { MemoryStorage } from './testStorage.ts';
 import { BADGE_TEXT, ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.ru.ts';
 import { formatChance, materialsLine, resultView } from './viewModel.ts';
@@ -398,7 +399,7 @@ describe('the plan panel', () => {
     const line = materialsLine(results.safe.materials);
     expect(page).toContain(`<p class="materials-line">${escaped(line)}</p>`);
     expect(page.indexOf('<ol class="recipe-list">')).toBeLessThan(page.indexOf('class="materials-line"'));
-    expect(page).toContain(escaped(STRINGS.list.replan));
+    expect(page).toContain(escaped(STRINGS.recipe.replan));
     // No alternative for a safe result, and no truncation for a short list.
     expect(page).not.toContain('class="alternative"');
     expect(page).not.toContain('list-truncated');
@@ -417,7 +418,7 @@ describe('the plan panel', () => {
     expect(page.match(/<details class="alternative">/g)).toHaveLength(1);
     expect(page).not.toMatch(/<details[^>]*\sopen/);
     const block = page.slice(page.indexOf('<details class="alternative">'));
-    expect(block.startsWith(`<details class="alternative"><summary>${escaped(STRINGS.list.alternative(formatChance(alt.successChance)))}</summary><ol class="recipe-list">`)).toBe(true);
+    expect(block.startsWith(`<details class="alternative"><summary>${escaped(STRINGS.recipe.alternative(formatChance(alt.successChance)))}</summary><ol class="recipe-list">`)).toBe(true);
     expect(block).toContain(formatChance(alt.successChance));
     expect(block).toContain(`<p class="materials-line">${escaped(materialsLine(alt.materials))}</p>`);
     // The safe list before it, the at-hand list inside it.
@@ -449,7 +450,7 @@ describe('the plan panel', () => {
       expect(page, kind).toContain(BADGE_TEXT[kind].label);
       expect(page, kind).not.toContain('recipe-list');
       expect(page, kind).not.toContain('id="plan-heading"');
-      expect(page, kind).not.toContain(escaped(STRINGS.list.replan));
+      expect(page, kind).not.toContain(escaped(STRINGS.recipe.replan));
       expect(page, kind).not.toContain('class="materials-line"');
     }
   });
@@ -472,6 +473,107 @@ describe('the plan panel', () => {
     expect(cut).toContain(`<p class="warning list-truncated" role="note">${escaped(STRINGS.recipe.truncated(3))}</p>`);
     expect(cut.indexOf('<ol class="recipe-list">')).toBeLessThan(cut.indexOf('list-truncated'));
     expect(html.safe).not.toContain('list-truncated');
+  });
+
+  it('names a clearly better unrestricted route in one line of the verdict block', () => {
+    const ref = results.risky.reference;
+    if (ref === null) throw new Error('case 4 has no reference');
+    const line = `<p class="reference">${escaped(STRINGS.recipe.referenceRisky(formatChance(ref.successChance)))}</p>`;
+    expect(html.risky).toContain(line);
+    // In the verdict block, before the plan.
+    expect(html.risky.indexOf(line)).toBeLessThan(html.risky.indexOf('</section>'));
+    expect(html.risky.indexOf(line)).toBeLessThan(html.risky.indexOf('id="plan-heading"'));
+    const safeRef = render({ ...results.safe, verdict: 'safeNeedsPrisms', reference: { verdict: 'safe', successChance: 1 } });
+    expect(safeRef).toContain(`<p class="reference">${escaped(STRINGS.recipe.referenceSafe)}</p>`);
+    expect(html.safe).not.toContain('class="reference"');
+  });
+
+  it('shows the reference verdict and chance and one plain line, and no list, when no short recipe exists', () => {
+    const noRecipe: SolveResult = {
+      ...results.risky,
+      noRecipe: true,
+      recipe: null,
+      materials: null,
+      successChance: 0,
+      shape: ['noRecipe'],
+      reference: { verdict: 'risky', successChance: 0.42 },
+      alternative: null,
+    };
+    const page = render(noRecipe);
+    expect(page).toContain(BADGE_TEXT.risky.label);
+    expect(page).toContain(`<p class="no-recipe">${escaped(STRINGS.recipe.noRecipe)}</p>`);
+    expect(page).toContain(escaped(`${STRINGS.verdict.successChance}: ${formatChance(0.42)}`));
+    expect(page).not.toContain('<ol');
+    expect(page).not.toContain('id="plan-heading"');
+    expect(page).not.toContain('class="reference"');
+    expect(page).not.toContain('class="materials-line"');
+    const safe = render({ ...noRecipe, verdict: 'safe', reference: { verdict: 'safe', successChance: 1 } });
+    expect(safe).toContain(BADGE_TEXT.safe.label);
+    expect(safe).toContain(escaped(STRINGS.recipe.noRecipe));
+    expect(safe).not.toContain('<ol');
+  });
+});
+
+describe('the printed recipe of every regression case and probe', () => {
+  const entries = [...ALL_CASES, ...ALL_PROBES].map((c) => {
+    const result = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
+    const page = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result, ...READY }, ...idle }));
+    return { name: c.name, result, page };
+  });
+  /** The text of each printed `<ol>`, tags stripped and entities decoded. */
+  const listTexts = (page: string): string[] =>
+    [...page.matchAll(/<ol\b[\s\S]*?<\/ol>/g)].map((m) =>
+      m[0]
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&#x27;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&'),
+    );
+
+  it('prints every route whole, in at most 20 steps', () => {
+    for (const { name, result } of entries) {
+      if (result.recipe === null) continue;
+      expect(result.recipe.omittedSteps, name).toBe(0);
+      expect(result.recipe.steps.length, name).toBeLessThanOrEqual(20);
+      expect(result.noRecipe, name).toBe(false);
+    }
+    expect(entries.filter((e) => e.result.recipe !== null).length).toBeGreaterThan(0);
+  });
+
+  it('has no nested list anywhere in the plan', () => {
+    for (const { name, result, page } of entries) {
+      const at = page.indexOf('<section class="route-plan"');
+      if (result.recipe === null) {
+        expect(at, name).toBe(-1);
+        continue;
+      }
+      const plan = page.slice(at);
+      expect(plan, name).not.toContain('<ul');
+      // Each list closes before the next one opens.
+      const tags = [...plan.matchAll(/<(\/?)(ol|ul)\b/g)].map((m) => m[1] === '/');
+      expect(tags.length % 2, name).toBe(0);
+      tags.forEach((closing, i) => expect(closing, `${name}: list tag ${i}`).toBe(i % 2 === 1));
+      expect(listTexts(page).length, name).toBe(result.alternative === null ? 1 : 2);
+    }
+  });
+
+  it('uses none of the forbidden wordings in any printed list', () => {
+    for (const { name, page } of entries) {
+      for (const text of listTexts(page)) {
+        for (const pattern of FORBIDDEN_IN_LIST) expect(text, `${name}: ${String(pattern)}`).not.toMatch(pattern);
+      }
+    }
+  });
+
+  it('marks risk only on steps whose own craft can hit a kept affix, with one mark per risky step', () => {
+    for (const { name, result, page } of entries) {
+      const steps = result.recipe?.steps ?? [];
+      const own = page.slice(0, page.indexOf('<details class="alternative">') >= 0 ? page.indexOf('<details class="alternative">') : undefined);
+      expect(own.match(/class="warning list-risk"/g)?.length ?? 0, name).toBe(steps.filter((s) => s.risk !== null).length);
+      if (result.verdict === 'safe') expect(steps.every((s) => s.risk === null), name).toBe(true);
+    }
   });
 });
 
@@ -546,7 +648,7 @@ describe('planning progress, Cancel and retry', () => {
     const status = { kind: 'ready' as const, result, ...flags, dependencePending: true, dependenceProgress: progress };
     const html = render(status, 1500);
     expect(html).toContain(BADGE_TEXT.safe.label);
-    expect(html).toContain(STRINGS.list.heading);
+    expect(html).toContain(STRINGS.recipe.heading);
     const live = liveRegions(html).find((t) => t.includes(STRINGS.verdict.dependencePending)) ?? '';
     expect(live).toContain(STRINGS.progress.alternative(2, 2));
     expect(live).toContain(STRINGS.progress.stages.riskyChance);

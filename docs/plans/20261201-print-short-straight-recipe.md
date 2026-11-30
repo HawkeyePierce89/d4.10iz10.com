@@ -176,26 +176,26 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 - Modify: `src/ui/viewModel.ts`, `src/ui/components/PlanPanel.tsx`, `src/ui/components/VerdictPanel.tsx`, `src/ui/strings.ru.ts`, `src/ui/styles.css`, `src/ui/styles.test.ts`, `src/ui/components.test.ts`, `src/ui/viewModel.test.ts`, `src/ui/planFlow.test.ts`
 - Delete: `src/ui/strategyView.ts`, `src/ui/strategyView.test.ts`, `src/ui/components/StrategyList.tsx`
 
-- [ ] Write `recipeView.ts` (pure, imports `format.ts`), one short line per step:
+- [x] Write `recipeView.ts` (pure, imports `format.ts`), one short line per step:
   - remove: "Remove Affix + Protector's Tuning Prism: Maximum Life, Life on Kill — 2 раза", or without a prism;
   - change: "Chaotic Reroll + … : Fire Resistance — повторять, пока не выпадет …";
   - add: "Add Affix + …: нужно одно из …; если выпало другое — Focused Reroll + …, повторять, пока не выпадет нужное — в среднем N";
   - lock: "Occultist: закрепить …";
   - enchant: "Occultist: зачаровывать …, пока не предложат …".
-- [ ] Naming rules: an affix from the starting item is named concretely; a rolled leftover is "выпавшее свойство" / "лишнее свойство"; an obtained wanted affix of an "any of" step is "полученное свойство".
-- [ ] Mark risk on the step itself: the kept affixes it can hit and its loss chance.
-- [ ] `RecipeList` is a flat, hook-free `<ol>` with no nested lists.
-- [ ] Add the truncation line for more than 20 steps, the materials line, the re-plan line, and the `reference` line ("есть маршрут надёжнее: …" / its chance) in the verdict block.
-- [ ] The no-recipe state: a `resultView` state in `viewModel.ts` that shows the reference verdict and chance, one plain line from a new string in `strings.ru.ts` (for this item no short recipe was found), and no list.
-- [ ] Remove the sub-list styles and strings; the colour tokens and contrast pairs stay valid.
-- [ ] Tests:
+- [x] Naming rules: an affix from the starting item is named concretely; a rolled leftover is "выпавшее свойство" / "лишнее свойство"; an obtained wanted affix of an "any of" step is "полученное свойство".
+- [x] Mark risk on the step itself: the kept affixes it can hit and its loss chance.
+- [x] `RecipeList` is a flat, hook-free `<ol>` with no nested lists.
+- [x] Add the truncation line for more than 20 steps, the materials line, the re-plan line, and the `reference` line ("есть маршрут надёжнее: …" / its chance) in the verdict block.
+- [x] The no-recipe state: a `resultView` state in `viewModel.ts` that shows the reference verdict and chance, one plain line from a new string in `strings.ru.ts` (for this item no short recipe was found), and no list.
+- [x] Remove the sub-list styles and strings; the colour tokens and contrast pairs stay valid.
+- [x] Tests:
   - `recipeView` texts for every step kind;
   - a markup test over every regression case and probe: no nested `ol`/`ul` in the plan, and none of the forbidden wordings ("на незакреплённых строках", "(оценка)", "может не понадобиться", "пока не выполнится", brackets, and "и"/"или" joining conditions);
   - for the ring with every prism at hand: at most 12 steps, the steps pinned in order (operation, prism, affix), starting by removing or changing the four unwanted affixes and ending at the target;
   - `reference` line rendering;
   - the no-recipe state: the view model from a synthetic no-recipe result gives the reference verdict and chance and the plain line; the markup has that line and no `<ol>`;
   - the view-model, plan-flow and component tests updated.
-- [ ] Run the UI tests, then the full suite.
+- [x] Run the UI tests, then the full suite.
 
 ### Task 6: Measurements and performance
 
@@ -377,6 +377,26 @@ Other entries:
   | probe: pants, no prisms | 5 | 0.0249 | 0.0266 | 3.3 |
   | probe: empty amulet | 5 | 0.1939 | 0.1907 | 13.8 |
   | case 1 boots, case 6 boots, case 2 axes (three) | 6, 7, 1 | 1 | 1 | 8.9, 15.0, 1.0 |
+
+### The page (Task 5)
+
+- Step wording (`recipeView.ts`):
+  - a repeated Cube step ends with its average tries, "— в среднем N";
+  - a fixed count above one is "— N раза";
+  - a change with a repair states its aim once, "нужно …", then the repair: its own craft is done once, so "повторять" would be wrong there;
+  - an aim of several affixes at once reads "на предмете нужно 2 из …" / "повторять, пока на предмете не будет 2 из …", since the item already holds some of them;
+  - an enchant (one row) names the starting affix only when it can be no other; otherwise "лишнее свойство" (pants: earlier rolls decide which unwanted row is left);
+  - a lock of an "any of" aim is "закрепить полученное свойство".
+- The risk mark's chance and the list's lines carry no "(оценка)": `formatPercent` prints the bare "≈ 12,5 %", and the verdict block's estimates note covers them. Every other percentage on the page keeps the label.
+- The reference line ("Есть маршрут надёжнее: …") and the no-recipe line sit in the verdict block. In the no-recipe state the chance line shows the reference's chance.
+- The old decision-list strings (`STRINGS.list`: conditions, cases, guarded items) and the `.list-cases` styles are gone; the survivors moved into `STRINGS.recipe`.
+- The ring (case 8), every prism at hand, as printed:
+  1. Оккультист: зачаровывать «Maximum Life», пока не предложат «Critical Strike Damage Multiplier» — в среднем 8,1
+  2. Remove Affix + Protector's Tuning Prism: «Life on Kill», «Fire Resistance» — 2 раза
+  3. Focused Reroll + Aggressive Tuning Prism: «Strength», выпавшее свойство — повторять, пока на предмете не будет 2 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier» — в среднем 4,5
+  4. Add Affix + Aggressive Tuning Prism: на предмете нужно 3 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier»; если выпало другое — Focused Reroll + Aggressive Tuning Prism, повторять, пока не выпадет нужное — в среднем 2,6 (risk mark: «Critical Strike Chance», «Vulnerable Damage Multiplier», ≈ 77,8 %)
+  5. Add Affix + Pragmatic Tuning Prism: нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное — в среднем 3
+- Step counts as printed: case 1 boots 6, case 2 axes 1 (the farm results' at-hand alternative 1), case 4 pants 5, case 5 ring 7, case 6 boots 7, case 8 ring 5; probes: ring with no prisms 5, pants with no prisms 5, empty amulet 5. None is truncated.
 
 ## Post-Completion
 

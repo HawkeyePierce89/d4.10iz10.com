@@ -44,7 +44,7 @@ export function RoutePanel({ view }: { view: ResultView }) {
   const alt = view.alternative;
   return (
     <section className="route-plan" aria-labelledby="plan-heading">
-      <h2 id="plan-heading">{STRINGS.list.heading}</h2>
+      <h2 id="plan-heading">{STRINGS.recipe.heading}</h2>
       <RecipeList view={view.list} />
       {view.materialsLine !== null && <p className="materials-line">{view.materialsLine}</p>}
       {view.materials !== null && <MaterialsDetail lines={view.materials} />}

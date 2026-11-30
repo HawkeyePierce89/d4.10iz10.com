@@ -52,6 +52,8 @@ export function VerdictPanel({ view, dependence = null, onCancel, onRetryDepende
         </p>
       )}
       {view.successChance !== null && <p>{view.successChance}</p>}
+      {view.noRecipe !== null && <p className="no-recipe">{view.noRecipe}</p>}
+      {view.reference !== null && <p className="reference">{view.reference}</p>}
 
       {view.reasons.length > 0 && (
         <>

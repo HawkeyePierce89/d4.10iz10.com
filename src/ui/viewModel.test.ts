@@ -17,6 +17,7 @@ import { PlanPanel } from './components/PlanPanel.tsx';
 import { Settings } from './components/Settings.tsx';
 import { VerdictPanel } from './components/VerdictPanel.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
+import { formatPercent } from './format.ts';
 import { recipeView } from './recipeView.ts';
 import { saveSession } from './session.ts';
 import { ASSUMPTION_TEXT, BADGE_TEXT, ruPlural, STRINGS, type BadgeKind } from './strings.ru.ts';
@@ -130,18 +131,30 @@ describe('number formatting', () => {
     expect(formatEstimate(3.456)).toBe(`≈ 3,5 ${EST}`);
   });
 
-  it('carries the estimate label on every percentage string of every verdict', () => {
+  it('formats a bare percentage for the printed list', () => {
+    expect(formatPercent(1 / 3)).toBe('≈ 33,3 %');
+    expect(formatPercent(0.00001)).toBe('< 0,1 %');
+    expect(formatPercent(0.99999)).toBe('> 99,9 %');
+    expect(formatChance(0.25)).toBe(`${formatPercent(0.25)} ${EST}`);
+  });
+
+  // The printed list never says "(оценка)" (the ticket forbids it there): the
+  // verdict block's estimates note covers its figures. Everything else does.
+  it('carries the estimate label on every percentage string outside the printed list, and none inside it', () => {
+    const outside = (v: ResultView): string[] => strings({ ...v, list: null, alternative: v.alternative === null ? null : { ...v.alternative, list: null } });
+    const inside = (v: ResultView): string[] => strings([v.list, v.alternative?.list ?? null]);
     for (const name of ALL_CASES) {
-      const all = strings(view(name));
-      for (const s of all.filter((s) => s.includes('%') || s.includes('≈'))) expect(s, `${name}: ${s}`).toContain(EST);
+      for (const s of outside(view(name)).filter((s) => s.includes('%') || s.includes('≈'))) expect(s, `${name}: ${s}`).toContain(EST);
+      for (const s of inside(view(name))) expect(s, `${name}: ${s}`).not.toContain(EST);
     }
     // The checks above are not vacuous.
-    // The risky verdict's chance and each risk mark of its list.
-    const risks = must(view('risky').list).steps.filter((i) => i.risk !== null).length;
-    expect(risks).toBeGreaterThan(0);
-    expect(strings(view('risky')).filter((s) => s.includes('%')).length).toBeGreaterThanOrEqual(1 + risks);
+    // The risky verdict's chance, and each risk mark of its list with its bare percentage.
+    const risks = must(view('risky').list).steps.filter((i) => i.risk !== null);
+    expect(risks.length).toBeGreaterThan(0);
+    for (const r of risks) expect(r.risk).toMatch(/≈ [\d,]+ %$|< 0,1 %$|> 99,9 %$/);
+    expect(outside(view('risky')).filter((s) => s.includes('%')).length).toBeGreaterThanOrEqual(1);
     // A safe result's estimates are counts: the materials line and its detail.
-    expect(strings(view('safe')).filter((s) => s.includes('≈')).length).toBeGreaterThan(1);
+    expect(outside(view('safe')).filter((s) => s.includes('≈')).length).toBeGreaterThan(1);
   });
 });
 
@@ -336,7 +349,7 @@ describe('the printed list', () => {
       expect(v.list !== null, name).toBe(routed);
       expect(v.list !== null, name).toBe(r.recipe !== null);
       expect(v.replan !== null, name).toBe(v.list !== null);
-      if (v.replan !== null) expect(v.replan).toBe(STRINGS.list.replan);
+      if (v.replan !== null) expect(v.replan).toBe(STRINGS.recipe.replan);
       expect(v.materialsLine, name).toBe(r.materials === null ? null : materialsLine(r.materials));
       expect(v.materials, name).toEqual(r.materials === null ? null : materialLines(gameIndex, r.materials));
       if (v.list !== null) expect(v.list.steps.length, name).toBeGreaterThan(0);
@@ -373,7 +386,7 @@ describe('the printed list', () => {
     expect(r.verdict).toBe('safeNeedsPrisms');
     const alt = must(r.alternative);
     const v = must(resultView(gameIndex, r).alternative);
-    expect(v.heading).toBe(STRINGS.list.alternative(formatChance(alt.successChance)));
+    expect(v.heading).toBe(STRINGS.recipe.alternative(formatChance(alt.successChance)));
     expect(v.list.steps.length).toBeGreaterThan(0);
     expect(v.list).toEqual(recipeView(gameIndex, alt.recipe));
     expect(v.materialsLine).toBe(materialsLine(alt.materials));
@@ -389,6 +402,50 @@ describe('the printed list', () => {
     expect(v.replan).toBeNull();
     expect(v.materialsLine).toBeNull();
     expect(renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result: r, dependencePending: false, dependenceCancelled: false, dependenceProgress: null }, elapsedMs: 0, onCancel: noop, onRetry: noop, onRetryDependence: noop }))).not.toContain('<ol');
+  });
+
+  it('names a clearly better unrestricted route in one line: safe, or risky with its chance', () => {
+    const base = result('risky');
+    expect(resultView(gameIndex, { ...base, reference: null }).reference).toBeNull();
+    expect(resultView(gameIndex, { ...base, reference: { verdict: 'risky', successChance: 0.8 } }).reference).toBe(STRINGS.recipe.referenceRisky(formatChance(0.8)));
+    expect(STRINGS.recipe.referenceRisky(formatChance(0.8))).toContain('Есть маршрут надёжнее');
+    expect(STRINGS.recipe.referenceRisky(formatChance(0.8))).toContain(formatChance(0.8));
+    expect(resultView(gameIndex, { ...base, reference: { verdict: 'safe', successChance: 1 } }).reference).toBe(STRINGS.recipe.referenceSafe);
+    expect(STRINGS.recipe.referenceSafe).toContain('Есть маршрут надёжнее');
+    // The solver's own results: the line exactly when it names a reference.
+    for (const name of ['safe', 'risky', 'farm', 'done'] as const) {
+      const r = result(name);
+      expect(view(name).reference !== null, name).toBe(r.reference !== null);
+      expect(view(name).noRecipe, name).toBeNull();
+    }
+  });
+
+  it('the no-recipe state: the reference verdict and chance, one plain line, no list', () => {
+    const base = result('risky');
+    const noRecipe: SolveResult = {
+      ...base,
+      verdict: 'risky',
+      noRecipe: true,
+      recipe: null,
+      shape: ['noRecipe'],
+      materials: null,
+      successChance: 0,
+      alternative: null,
+      reference: { verdict: 'risky', successChance: 0.37 },
+    };
+    const v = resultView(gameIndex, noRecipe);
+    expect(v.line.kind).toBe('risky');
+    expect(v.successChance).toBe(`${STRINGS.verdict.successChance}: ${formatChance(0.37)}`);
+    expect(v.noRecipe).toBe(STRINGS.recipe.noRecipe);
+    // The reference is the verdict here, not a line beside a recipe.
+    expect(v.reference).toBeNull();
+    expect(v.list).toBeNull();
+    expect(v.replan).toBeNull();
+    expect(v.materialsLine).toBeNull();
+    const safe = resultView(gameIndex, { ...noRecipe, verdict: 'safe', reference: { verdict: 'safe', successChance: 1 } });
+    expect(safe.line.kind).toBe('safe');
+    expect(safe.successChance).toBeNull();
+    expect(safe.noRecipe).toBe(STRINGS.recipe.noRecipe);
   });
 });
 
@@ -561,12 +618,12 @@ describe('plan panel, errors and footer', () => {
     const flags = { dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
     const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
-    expect(ready).toContain(STRINGS.list.heading);
+    expect(ready).toContain(STRINGS.recipe.heading);
     expect(ready).toContain('class="recipe-list"');
     const done = render({ kind: 'ready', result: result('done'), ...flags });
     expect(done).toContain(BADGE_TEXT.done.label);
     expect(done).not.toContain('class="recipe-list"');
-    expect(done).not.toContain(STRINGS.list.replan);
+    expect(done).not.toContain(STRINGS.recipe.replan);
   });
 
   it('describes solver errors', () => {

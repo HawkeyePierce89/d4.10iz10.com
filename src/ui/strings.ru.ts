@@ -160,101 +160,53 @@ export const STRINGS = {
     prismsTotal: 'Призм всего',
   },
 
-  /** The printed route: a numbered list of steps. */
-  list: {
+  /** The printed route as a straight recipe: one short line per step. */
+  recipe: {
     heading: 'План',
     noPrism: 'без призмы',
     occultist: 'Оккультист',
-    /** Fixed repeats of a step. */
-    times: (n: number) => `${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
-    /** `operations` is already formatted. */
-    tries: (operations: string) => `повторять, пока не получится: в среднем ${operations} операций`,
-    maySkip: 'может не понадобиться',
-    /** `names` are already quoted. */
-    aimOne: (names: string) => `нужно ${names}`,
-    aimAny: (names: string) => `нужно любое из: ${names}`,
-    aimRemaining: (names: string) => `нужно одно из оставшихся: ${names}`,
-    /** The repair folded into an Add item; `action` is already formatted. */
-    otherwise: (action: string, many: boolean) => `если выпало другое — ${action}, пока не выпадет ${many ? 'одно из них' : 'нужное'}`,
-    keep: (row: string) => `сохранить ${row} (строка закрепится)`,
-    keepGot: (names: string) => `сохранить то из ${names}, что получилось (строка закрепится)`,
-    enchant: (row: string, into: string) => `зачаровывать ${row}, пока не предложат ${into}, и выбрать его`,
-    lockedRow: 'закреплённую строку',
-    rowOf: (names: string) => `строку ${names}`,
-    rowOfAny: (names: string) => `строку с одним из: ${names}`,
-    /** Rows of several classes: the order decides which one is taken. */
-    rowOfFirst: (names: string) => `строку с первым найденным из (по этому порядку): ${names}`,
-    intoAny: (names: string) => `одно из: ${names}`,
-    /** The item's other cases, before its main action. */
-    casesNote: 'Сначала проверьте условия ниже по порядку; если подходит одно из них, сделайте его действие вместо основного:',
-    /** The item's other cases, when its line starts with a case of its own (`lead`). */
-    casesNoteAfterLead: 'Если условие в начале пункта не выполнено, проверьте условия ниже по порядку; если подходит одно из них, сделайте его действие вместо основного:',
-    /** Between the cases at the head of an item line and its action. */
-    leadElse: 'иначе:',
-    caseLine: (when: string, action: string) => `если ${when}: ${action}`,
-    caseOtherwise: (action: string) => `иначе: ${action}`,
-    until: (condition: string) => `пока не выполнится: ${condition}`,
-    /** `names` are already quoted; `chance` is already formatted. */
-    risk: (names: string, chance: string) => `Риск: этот шаг может изменить ${names}; шанс потери на этом шаге ${chance}`,
-    riskLabel: 'Рискованный шаг',
-    truncated: (items: number, lines: number) =>
-      `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}). Выполните показанную часть, затем обновите текущий предмет — план будет пересчитан от него.`,
-    /** Shown items were cut to fit the cap: `cases` of their conditions are not shown. */
-    truncatedCases: (items: number, lines: number, cases: number) =>
-      `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}), в том числе ${cases} ${ruPlural(cases, 'условие', 'условия', 'условий')} показанных пунктов. Поэтому план верен только для текущего предмета: сделайте по нему один шаг, затем обновите текущий предмет — план будет пересчитан от него.`,
-    replan: 'Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
-    /** `chance` is already formatted. */
-    alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас (шанс без потерь ${chance})`,
-    cond: {
-      unlocked: 'на незакреплённых строках',
-      item: 'на предмете',
-      /** `set` names what is counted: a list of affixes or a group. */
-      none: (rows: string, set: string) => `${rows} нет ${set}`,
-      atLeastOne: (rows: string, set: string) => `${rows} есть хотя бы одно из ${set}`,
-      atLeast: (rows: string, min: number, set: string) => `${rows} есть хотя бы ${min} из ${set}`,
-      atMost: (rows: string, max: number, set: string) => `${rows} не больше ${max} из ${set}`,
-      between: (rows: string, min: number, max: number, set: string) => `${rows} от ${min} до ${max} из ${set}`,
-      affixes: (names: string) => `свойств ${names}`,
-      unwanted: 'ненужных свойств',
-      unwantedOf: (prism: string) => `ненужных свойств, которые берёт ${prism}`,
-      locked: (names: string) => `закреплено одно из свойств ${names}`,
-      notLocked: (names: string) => `не закреплено ни одно из свойств ${names}`,
-      slotFree: 'слот Оккультиста свободен',
-      slotTaken: 'слот Оккультиста занят',
-      notFull: 'на предмете меньше четырёх свойств',
-      full: 'на предмете четыре свойства',
-      and: ' и ',
-      or: ' или ',
-      /** An empty "all": the condition always holds. */
-      always: 'в любом случае',
-      /** An empty "any": the condition never holds. */
-      never: 'никогда',
-      not: (inner: string) => `неверно, что ${inner}`,
-    },
-  },
-  /** The printed route as a straight recipe: one short line per step. */
-  recipe: {
     /** An unwanted affix rolled along the way, not one of the starting item's own. */
     leftover: 'выпавшее свойство',
+    /** The one unwanted affix a single-row step acts on, when which one it is depends on earlier rolls. */
+    extra: 'лишнее свойство',
     /** The affix on the locked (Occultist) row. */
     locked: 'закреплённое свойство',
+    /** The wanted affix an "any of" step obtained. */
+    obtained: 'полученное свойство',
     /** `names` are already quoted. */
     anyOf: (names: string) => `одно из ${names}`,
+    /** A step that needs several of its wanted affixes on the item. */
     someOf: (need: number, names: string) => `${need} из ${names}`,
     /** A fixed number of crafts. */
     times: (n: number) => `${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
+    /** The expected number of tries; `tries` is already formatted. */
+    average: (tries: string) => `в среднем ${tries}`,
+    /** A removal whose number of crafts varies. */
+    removeAll: 'повторять, пока все они не уйдут',
     /** `want` is already formatted. */
     untilWant: (want: string) => `повторять, пока не выпадет ${want}`,
+    /** `want` is `someOf`: the item must hold that many. */
+    untilHolds: (want: string) => `повторять, пока на предмете не будет ${want}`,
     need: (want: string) => `нужно ${want}`,
+    needHolds: (want: string) => `на предмете нужно ${want}`,
     /** The repair of a step whose craft missed: `craft` is already formatted. */
     repairReroll: (craft: string) => `если выпало другое — ${craft}, повторять, пока не выпадет нужное`,
-    repairRemoveAndAdd: (craft: string, again: string) => `если выпало другое — ${craft}, затем снова ${again}`,
-    lock: (want: string) => `закрепить ${want}`,
-    enchant: (applies: string, want: string) => `зачаровывать ${applies}, пока не предложат ${want}`,
+    repairRemoveAndAdd: (craft: string, again: string) => `если выпало другое — ${craft}, затем снова ${again}; повторять, пока не выпадет нужное`,
+    lock: (what: string) => `закрепить ${what}`,
+    enchant: (row: string, want: string) => `зачаровывать ${row}, пока не предложат ${want}`,
     /** `names` are already quoted; `chance` is already formatted. */
     risk: (names: string, chance: string) => `Риск: этот шаг может изменить ${names}; шанс потери на этом шаге ${chance}`,
+    riskLabel: 'Рискованный шаг',
     truncated: (steps: number) =>
       `Рецепт длинный: не показано ещё ${steps} ${ruPlural(steps, 'шаг', 'шага', 'шагов')}. Выполните показанные шаги, затем обновите текущий предмет — план будет пересчитан от него.`,
+    replan: 'Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
+    /** `chance` is already formatted. */
+    alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас: шанс без потерь ${chance}`,
+    /** The unrestricted route, when it is clearly better than the printed recipe; `chance` is already formatted. */
+    referenceSafe: 'Есть маршрут надёжнее: безопасный. Коротким рецептом он не записывается, поэтому здесь не показан.',
+    referenceRisky: (chance: string) => `Есть маршрут надёжнее: шанс без потерь ${chance}. Коротким рецептом он не записывается, поэтому здесь не показан.`,
+    /** The no-recipe state: a route exists, but no short recipe does. */
+    noRecipe: 'Для этого предмета короткий рецепт не найден, поэтому список шагов не показан.',
   },
 
   advanced: {

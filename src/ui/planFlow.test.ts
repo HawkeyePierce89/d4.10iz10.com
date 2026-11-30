@@ -436,7 +436,7 @@ describe('the plan panel of a ready status', () => {
     const status = readyOf(firstFlow(CASES.boots), planner);
     expect(status.result.recipe).not.toBeNull();
     const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status, ...idle }));
-    expect(html).toContain(STRINGS.list.heading);
+    expect(html).toContain(STRINGS.recipe.heading);
     expect(html).toContain('<ol class="recipe-list">');
     expect(html).not.toContain('Что получилось');
   });
