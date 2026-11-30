@@ -380,21 +380,24 @@ describe('the plan panel', () => {
     });
   });
 
-  it('leads with one verdict line, then the numbered list, the materials line and the re-plan line (safe)', () => {
+  it('leads with one verdict line, then the numbered recipe, the materials line and the re-plan line (safe)', () => {
     const page = html.safe;
     expect(page.match(/class="verdict-line/g)).toHaveLength(1);
     expect(page).toContain(BADGE_TEXT.safe.label);
-    expect(page.match(/<ol class="strategy-list">/g)).toHaveLength(1);
+    expect(page.match(/<ol class="recipe-list">/g)).toHaveLength(1);
     expect(page.indexOf('class="verdict-line')).toBeLessThan(page.indexOf('id="plan-heading"'));
-    expect(page.indexOf('id="plan-heading"')).toBeLessThan(page.indexOf('<ol class="strategy-list">'));
-    expect(page.match(/<li class="list-item/g)).toHaveLength(resultView(gameIndex, results.safe).list?.items.length ?? -1);
+    expect(page.indexOf('id="plan-heading"')).toBeLessThan(page.indexOf('<ol class="recipe-list">'));
+    expect(page.match(/<li class="list-item/g)).toHaveLength(resultView(gameIndex, results.safe).list?.steps.length ?? -1);
+    // A flat recipe: no nested list inside the plan.
+    const plan = page.slice(page.indexOf('<ol class="recipe-list">'), page.indexOf('</ol>') + 5);
+    expect(plan.match(/<(ol|ul)\b/g)).toHaveLength(1);
     // A safe route has no risk mark.
     expect(page).not.toContain('class="warning list-risk"');
     expect(page).not.toContain('list-item-risky');
     if (results.safe.materials === null) throw new Error('no materials');
     const line = materialsLine(results.safe.materials);
     expect(page).toContain(`<p class="materials-line">${escaped(line)}</p>`);
-    expect(page.indexOf('<ol class="strategy-list">')).toBeLessThan(page.indexOf('class="materials-line"'));
+    expect(page.indexOf('<ol class="recipe-list">')).toBeLessThan(page.indexOf('class="materials-line"'));
     expect(page).toContain(escaped(STRINGS.list.replan));
     // No alternative for a safe result, and no truncation for a short list.
     expect(page).not.toContain('class="alternative"');
@@ -414,17 +417,17 @@ describe('the plan panel', () => {
     expect(page.match(/<details class="alternative">/g)).toHaveLength(1);
     expect(page).not.toMatch(/<details[^>]*\sopen/);
     const block = page.slice(page.indexOf('<details class="alternative">'));
-    expect(block.startsWith(`<details class="alternative"><summary>${escaped(STRINGS.list.alternative(formatChance(alt.successChance)))}</summary><ol class="strategy-list">`)).toBe(true);
+    expect(block.startsWith(`<details class="alternative"><summary>${escaped(STRINGS.list.alternative(formatChance(alt.successChance)))}</summary><ol class="recipe-list">`)).toBe(true);
     expect(block).toContain(formatChance(alt.successChance));
     expect(block).toContain(`<p class="materials-line">${escaped(materialsLine(alt.materials))}</p>`);
     // The safe list before it, the at-hand list inside it.
-    expect(page.match(/<ol class="strategy-list">/g)).toHaveLength(2);
-    expect(page.indexOf('<ol class="strategy-list">')).toBeLessThan(page.indexOf('<details class="alternative">'));
+    expect(page.match(/<ol class="recipe-list">/g)).toHaveLength(2);
+    expect(page.indexOf('<ol class="recipe-list">')).toBeLessThan(page.indexOf('<details class="alternative">'));
   });
 
-  it('marks exactly the risky items of a risky list', () => {
+  it('marks exactly the risky steps of a risky recipe', () => {
     const page = html.risky;
-    const items = resultView(gameIndex, results.risky).list?.items ?? [];
+    const items = resultView(gameIndex, results.risky).list?.steps ?? [];
     const risky = items.filter((i) => i.risk !== null);
     expect(risky.length).toBeGreaterThan(0);
     expect(page.match(/class="warning list-risk"/g)).toHaveLength(risky.length);
@@ -444,7 +447,7 @@ describe('the plan panel', () => {
     for (const kind of ['impossible', 'done'] as const) {
       const page = html[kind];
       expect(page, kind).toContain(BADGE_TEXT[kind].label);
-      expect(page, kind).not.toContain('strategy-list');
+      expect(page, kind).not.toContain('recipe-list');
       expect(page, kind).not.toContain('id="plan-heading"');
       expect(page, kind).not.toContain(escaped(STRINGS.list.replan));
       expect(page, kind).not.toContain('class="materials-line"');
@@ -463,11 +466,11 @@ describe('the plan panel', () => {
   });
 
   it('prints the truncation line under a cut list, and none under a whole one', () => {
-    const strategy = results.safe.strategy;
-    if (strategy === null) throw new Error('no list');
-    const cut = render({ ...results.safe, strategy: { ...strategy, omittedItems: 0, omittedLines: 3 } });
-    expect(cut).toContain(`<p class="warning list-truncated" role="note">${escaped(STRINGS.list.truncated(0, 3))}</p>`);
-    expect(cut.indexOf('<ol class="strategy-list">')).toBeLessThan(cut.indexOf('list-truncated'));
+    const recipe = results.safe.recipe;
+    if (recipe === null) throw new Error('no recipe');
+    const cut = render({ ...results.safe, recipe: { ...recipe, omittedSteps: 3 } });
+    expect(cut).toContain(`<p class="warning list-truncated" role="note">${escaped(STRINGS.recipe.truncated(3))}</p>`);
+    expect(cut.indexOf('<ol class="recipe-list">')).toBeLessThan(cut.indexOf('list-truncated'));
     expect(html.safe).not.toContain('list-truncated');
   });
 });

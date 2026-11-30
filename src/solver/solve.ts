@@ -1,48 +1,59 @@
 // The solver's entry point: from the current item, the target, the assumption
-// settings and the prism inventory to a verdict and the recommended route.
+// settings and the prism inventory to a verdict and the recipe to print.
+//
+// The printed route is a straight recipe (recipe.ts), found by the exact
+// recipe search (recipeSearch.ts). The unrestricted solver (π*: any decision
+// rule) stays as the reference: it decides "impossible", supplies the
+// search's admissible bounds and prefilters, and is named beside the recipe
+// when it is clearly better (`SolveResult.reference`).
 //
 // - Done: the target is already met.
 // - Impossible: the item or target fails a check up front, or no sequence of
-//   legal actions reaches the goal even with every prism.
-// - Safe: a route that never changes a kept row (a row whose affix is in the
+//   legal actions reaches the goal even with every prism (the unrestricted
+//   solver's answer).
+// - Safe: a recipe that never changes a kept row (a row whose affix is in the
 //   target, including one obtained along the way) reaches the goal with
 //   certainty, using the prisms at hand.
-// - Safe if you farm: such a route exists only with prisms the player does
+// - Safe if you farm: such a recipe exists only with prisms the player does
 //   not have. The verdict names the smallest set of missing prisms (singles
-//   first, then pairs, and so on) and prints the at-hand risky route
-//   separately (`alternative`).
-// - Risky: no safe route; the route with the highest chance, then the fewest
-//   expected operations.
+//   first, then pairs, and so on) whose safe recipe exists, the recommended
+//   one with the fewest expected operations, and prints the at-hand risky
+//   recipe separately (`alternative`). A set is searched only when the
+//   unrestricted solver is safe with it, a cheap necessary condition.
+// - Risky: no safe recipe; the recipe with the highest chance, then the
+//   fewest expected operations, with the prisms at hand, else with the
+//   smallest set of missing prisms that gives one.
+// - No recipe: the unrestricted solver has a route and the recipe class has
+//   none. A defect of the class, returned as plain data (`noRecipe`), never a
+//   verdict of its own or an error.
 //
-// The plan found that way (π*) is not printed as is: `selectStrategy` picks
-// the route to print, π* or a route within the player's priorities that a
-// shorter list states, and every figure of the result (the list, the
-// materials, the chance, the shortfalls, the cost warning) describes that
-// printed route.
+// Every figure of the result (the recipe's steps, the materials, the chance,
+// the shortfalls, the cost warning) is the printed recipe's own, from its
+// exact evaluation (`evaluateRecipe`).
 //
 // Prism counts are read only as available or not: a prism is available when
 // its count is positive or left blank. A positive count lower than the
-// expected consumption never changes the verdict or the route; it only adds
+// expected consumption never changes the verdict or the recipe; it only adds
 // a non-blocking shortfall warning.
 //
 // The graph is explored through the safe actions with the prisms at hand
-// first. Only when that is not safe is it extended with the unsafe actions
-// (for the risky routes) and with every prism, safe actions first (for the
-// prisms to farm); the graph with every action and every prism is explored
-// only for a risky route that needs a missing prism. So prisms the player
-// lacks, and unsafe actions, cannot push a safe solve over the state cap.
+// first. Only when no safe recipe exists with them is it extended with the
+// unsafe actions (for the risky bounds) and with every prism, safe actions
+// first (for the prisms to farm); the graph with every action and every prism
+// is explored only for a risky recipe that needs a missing prism. So prisms
+// the player lacks, and unsafe actions, cannot push a safe solve over the
+// state cap.
 //
 // The possibility assumptions (`families`, `chaoticDestination`) are
 // re-solved with their alternative value (`checkDependence`); when the
-// verdict or the printed list's shape (`strategyShape`) changes, or the
-// re-solve hits the state cap, the result depends on them. Any other error of the re-solve is a bug and
-// propagates. `solve` runs the check by default; the page runs it as a
-// separate request after the main result is shown.
+// verdict or the printed recipe's shape (`recipeShape`) changes, or the
+// re-solve hits the state cap, the result depends on them. Any other error of
+// the re-solve is a bug and propagates. `solve` runs the check by default;
+// the page runs it as a separate request after the main result is shown.
 //
-// A safe route whose estimated operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
+// A safe recipe whose expected operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
 // carries a cost warning: the verdict stays safe, and the warning names the
-// prisms at zero whose availability alone would make the fastest safe route
-// cheaper than the one at hand.
+// prisms at zero whose availability alone gives a cheaper safe recipe.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import type { RulesContext } from '../rules/actions.ts';
@@ -50,14 +61,15 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue 
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
-import { planSafe, safeOperationsFrom, type SafePlan } from './cost.ts';
+import { buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext, type AbstractState } from './abstract.ts';
+import { planSafe, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { createProgressReporter, type ProgressReporter, type ProgressSink, type SolveStage } from './progress.ts';
-import { planRisky, type RiskyPlan } from './risky.ts';
+import { evaluateRecipe, MAX_RECIPE_STEPS, RecipeAnalyses, recipeShape, toRecipe, truncateRecipe, type RecipeEvaluation, type RecipeStepSpec } from './recipe.ts';
+import { costEqual, riskyRecipeBound, safeRecipeBound, searchRecipe, type RecipeBound } from './recipeSearch.ts';
+import { OPTIMAL, planRisky, type RiskyPlan } from './risky.ts';
 import { toExpectedMaterials } from './steps.ts';
-import { sameArray, selectStrategy, strategyShape, type SelectionPlan, type StrategySelection } from './strategy.ts';
-import type { CheaperPrism, CostWarning, ExpectedMaterials, PrismShortfall, RiskyAlternative, SolveReason, SolveResult, VerdictKind } from './types.ts';
+import type { CheaperPrism, CostWarning, ExpectedMaterials, PrismShortfall, RiskyAlternative, RouteReference, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
   /** Game data; the committed Barbarian data by default. */
@@ -67,7 +79,7 @@ export interface SolveOptions {
   /** Re-solve with the alternative possibility assumptions (default true). */
   checkDependence?: boolean;
   /**
-   * Estimated operations above which a safe route carries a cost warning;
+   * Estimated operations above which a safe recipe carries a cost warning;
    * `EXPENSIVE_ROUTE_OPERATIONS` by default. The page never sets it, and it
    * does not cross the worker: tests lower it to exercise the warning.
    */
@@ -77,26 +89,14 @@ export interface SolveOptions {
    * never crosses the worker (the worker throttles it and posts the reports).
    */
   progress?: ProgressSink;
-  /**
-   * Candidate evaluations the choice of the printed route may spend
-   * (`selectStrategy`); `STRATEGY_SEARCH_BUDGET` by default, and 1 prints
-   * π* itself. For tests and measurements only: the page never sets it, and
-   * it does not cross the worker.
-   */
-  strategyBudget?: number;
 }
 
 /** The options the solver core reads. */
-interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperations' | 'strategyBudget'> {
-  /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and list shapes. */
+interface CoreOptions extends Pick<SolveOptions, 'cap' | 'expensiveRouteOperations'> {
+  /** Compute the cost warning (default true); the dependence check's re-solves only compare verdicts and recipe shapes. */
   costWarning?: boolean;
   /** Where the solve reports its progress. */
   reporter?: ProgressReporter;
-  /**
-   * Report the at-hand risky search's running value at the start as a lower
-   * bound on the shown chance: the main solve only, whose result shows it.
-   */
-  reportChance?: boolean;
 }
 
 /** A reporter that posts every report to `sink`; the caller (the worker) throttles. */
@@ -105,20 +105,26 @@ function reporterFor(sink: ProgressSink | undefined): ProgressReporter | undefin
 }
 
 /**
- * Estimated expected crafting operations above which a safe route is
+ * Estimated expected crafting operations above which a safe recipe is
  * impractically expensive and carries a cost warning (`SolveResult.costWarning`).
  *
- * No regression case or probe is above it: the route it was chosen for,
- * case 4's pants with every prism at zero (about 2,850 operations), is
- * risky now, and the largest safe route in the exactness corpus (300 seeded
- * random inputs) is about 227 operations. So the warning
- * rarely fires in practice; the tests exercise it through a lowered
- * threshold (`SolveOptions.expensiveRouteOperations`).
+ * No regression case or probe is above it, and it was chosen when the
+ * largest safe route in the exactness corpus (300 seeded random inputs) was
+ * about 227 operations. So the warning rarely fires in practice; the tests
+ * exercise it through a lowered threshold
+ * (`SolveOptions.expensiveRouteOperations`).
  */
 export const EXPENSIVE_ROUTE_OPERATIONS = 1_000;
 
-/** Relative margin below which two estimates count as equal: the value iteration's noise, not a cheaper route. */
-const CHEAPER_MARGIN = 1e-9;
+/**
+ * Chance by which the unrestricted route must beat the printed recipe before
+ * the result names it (`SolveResult.reference`): a clearly better route, not
+ * a rounding difference.
+ */
+export const REFERENCE_MARGIN = 0.01;
+
+/** `SolveResult.shape` in the no-recipe state: no recipe step's shape has this form. */
+export const NO_RECIPE_SHAPE: readonly string[] = ['noRecipe'];
 
 /** Assumptions that only change probabilities: every number in a result rests on them. */
 export const ESTIMATE_ASSUMPTIONS: readonly AssumptionId[] = ASSUMPTION_IDS.filter((id) => !ASSUMPTIONS[id].affectsPossibility);
@@ -126,9 +132,11 @@ export const ESTIMATE_ASSUMPTIONS: readonly AssumptionId[] = ASSUMPTION_IDS.filt
 function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveReason[] = []): SolveResult {
   return {
     verdict,
-    strategy: null,
+    recipe: null,
     shape: [],
     alternative: null,
+    reference: null,
+    noRecipe: false,
     materials: null,
     successChance: verdict === 'done' ? 1 : 0,
     prismShortfalls: [],
@@ -180,7 +188,7 @@ export function smallestSets<T>(missing: readonly string[], test: (set: readonly
 }
 
 /** Solver phases timed by `profileSolve`; each call is counted in the outermost phase it runs in. */
-export const SOLVE_PHASES = ['exploreAtHand', 'planSafe', 'exploreFull', 'farming', 'planRisky', 'strategy', 'safeResult', 'riskyResult', 'costWarning'] as const;
+export const SOLVE_PHASES = ['exploreAtHand', 'planSafe', 'exploreFull', 'planRisky', 'recipe', 'farming', 'costWarning'] as const;
 export type SolvePhase = (typeof SOLVE_PHASES)[number];
 export type PhaseTimes = Record<SolvePhase, number>;
 
@@ -207,45 +215,80 @@ function phaseClock(times: PhaseTimes): Clock {
 interface Core {
   time: Clock;
   actx: AbstractContext;
+  /** The per-solve cache of the recipe search and evaluation. */
+  an: RecipeAnalyses;
+  start: AbstractState;
   state: ItemState;
   inventory: PrismInventory;
-  /** Enters a stage of the progress report, with the state count. */
-  enter: (stage: SolveStage) => void;
   reporter: ProgressReporter | undefined;
-  /** `SolveOptions.strategyBudget`. */
-  strategyBudget: number | undefined;
 }
 
-/** The printed route of π* (`policy`, from `plan`) on graph `g` (`selectStrategy`). */
-function select(core: Core, g: ExploredGraph, plan: SelectionPlan): StrategySelection {
-  const { reporter, strategyBudget } = core;
-  return core.time('strategy', () =>
-    selectStrategy(
-      { g, plan, concreteStart: core.state },
-      { ...(reporter === undefined ? {} : { reporter }), ...(strategyBudget === undefined ? {} : { budget: strategyBudget }) },
-    ),
-  );
+/** A recipe the search found, evaluated as written from the start. */
+interface Found {
+  specs: readonly RecipeStepSpec[];
+  evaluation: RecipeEvaluation;
 }
 
-/** The fields of a result that describe the printed route: its list, the full list's shape and the route's own figures. */
-function printedRoute(core: Core, sel: StrategySelection): Pick<SolveResult, 'strategy' | 'shape' | 'materials' | 'successChance' | 'prismShortfalls'> {
-  const materials = toExpectedMaterials(sel.operations, sel.prisms, sel.materials);
+/** The recipe's exact figures; the search only returns admissible recipes, so a rejection is a solver fault. */
+function evaluated(core: Core, specs: readonly RecipeStepSpec[]): RecipeEvaluation {
+  const check = evaluateRecipe(core.an, core.start, specs);
+  if (!check.admissible) throw new Error(`solver fault: the recipe search returned an inadmissible recipe (${check.rejection.kind} at step ${check.rejection.step})`);
+  return check.evaluation;
+}
+
+/** The best recipe with `prisms` by `bound`'s ranking (safe or risky), evaluated; null when the class has none. */
+function findRecipe(core: Core, bound: RecipeBound, prisms: readonly string[]): Found | null {
+  const set = new Set(prisms);
+  const { reporter } = core;
+  return core.time('recipe', () => {
+    const found = searchRecipe(core.an, core.start, bound, { usable: (p) => set.has(p), ...(reporter === undefined ? {} : { reporter }) });
+    return found === null ? null : { specs: found.specs, evaluation: evaluated(core, found.specs) };
+  });
+}
+
+/** The best safe recipe with `prisms`, on the safe-only graph `g` with them and its safe plan; null when none exists. */
+function safeRecipe(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readonly string[]): Found | null {
+  if (plan.win.win[g.start] !== true) return null;
+  return findRecipe(core, safeRecipeBound(core.an, g, plan), prisms);
+}
+
+/** The best risky recipe with `prisms`, on the graph `g` with every action and them and its risky plan; null when none exists. */
+function riskyRecipe(core: Core, g: ExploredGraph, plan: RiskyPlan, prisms: readonly string[]): Found | null {
+  if ((plan.success[g.start] ?? 0) <= 0) return null;
+  return findRecipe(core, riskyRecipeBound(core.an, g, plan), prisms);
+}
+
+function materialsOf(found: Found): ExpectedMaterials {
+  const e = found.evaluation;
+  return toExpectedMaterials(e.operations, e.prisms, e.materials);
+}
+
+/** The fields of a result that describe the printed recipe: the recipe as printed, the full recipe's shape and its own figures. */
+function printedRoute(core: Core, found: Found): Pick<SolveResult, 'recipe' | 'shape' | 'materials' | 'successChance' | 'prismShortfalls'> {
+  const full = toRecipe(core.actx, core.state, found.specs, found.evaluation);
+  const materials = materialsOf(found);
   return {
-    strategy: sel.truncated,
-    shape: strategyShape(sel.strategy),
+    recipe: truncateRecipe(full, MAX_RECIPE_STEPS),
+    shape: recipeShape(full),
     materials,
-    successChance: sel.successChance,
+    successChance: found.evaluation.successChance,
     prismShortfalls: prismShortfalls(core.inventory, materials),
   };
 }
 
-function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
-  const sel = select(core, g, { kind: 'safe', plan });
-  return core.time('safeResult', () => ({ ...emptyResult('safe'), ...printedRoute(core, sel) }));
+function recipeResult(core: Core, verdict: 'safe' | 'risky', found: Found): SolveResult {
+  return { ...emptyResult(verdict), ...printedRoute(core, found) };
+}
+
+/** The at-hand risky recipe of a safe-if-you-farm result, as its own list; null when none exists. */
+function riskyAlternative(core: Core, found: Found | null): RiskyAlternative | null {
+  if (found === null) return null;
+  const full = toRecipe(core.actx, core.state, found.specs, found.evaluation);
+  return { recipe: truncateRecipe(full, MAX_RECIPE_STEPS), successChance: found.evaluation.successChance, materials: materialsOf(found) };
 }
 
 /**
- * The cost warning for a route of `operations` estimated operations, or null
+ * The cost warning for a recipe of `operations` estimated operations, or null
  * when it is not above `threshold` (`EXPENSIVE_ROUTE_OPERATIONS` by default).
  */
 export function costWarningFor(operations: number, cheaperWith: readonly CheaperPrism[] | null, threshold: number = EXPENSIVE_ROUTE_OPERATIONS): CostWarning | null {
@@ -259,44 +302,16 @@ function actionCount(g: ExploredGraph): number {
 }
 
 /**
- * The prisms of `candidates` whose availability alone, added to `prisms`,
- * lowers the expected operations of the safe plan on `base` (the safe-only
- * graph with `prisms`), best first: one safe plan per prism on the
- * safe-only graph with every prism (`fullSafe`) restricted to `prisms` and
- * that prism. Only its expected operations from the start are needed, so it
- * is costed by `safeOperationsFrom`, which gives `planSafe`'s value there
- * without iterating the states the plan cannot reach. A restriction with no
- * action beyond `base` is `base` itself (it holds `base`, and both are the
- * states reachable from the start through the same filter), so it is
- * skipped.
+ * The reference of a recipe result (`SolveResult.reference`): the unrestricted
+ * route when it is safe and the recipe is not, or when its chance beats the
+ * recipe's by more than `REFERENCE_MARGIN`; null otherwise.
  */
-export function cheaperPrisms(fullSafe: ExploredGraph, base: { g: ExploredGraph; plan: SafePlan }, prisms: readonly string[], candidates: readonly string[]): CheaperPrism[] {
-  const operations = base.plan.ssp.operations[base.g.start] ?? Infinity;
-  const baseActions = actionCount(base.g);
-  const out: CheaperPrism[] = [];
-  for (const prism of candidates) {
-    const set = new Set([...prisms, prism]);
-    const g = restrictGraph(fullSafe, (a) => a.prism === null || set.has(a.prism));
-    if (actionCount(g) === baseActions) continue;
-    const ops = safeOperationsFrom(g, g.start);
-    if (ops !== null && ops < operations * (1 - CHEAPER_MARGIN)) out.push({ prism, operations: ops });
-  }
-  return out.sort((x, y) => x.operations - y.operations || x.prism.localeCompare(y.prism));
+export function referenceFor(unrestricted: RouteReference, recipeSafe: boolean, recipeChance: number): RouteReference | null {
+  if (unrestricted.verdict === 'safe') return recipeSafe ? null : unrestricted;
+  return unrestricted.successChance > recipeChance + REFERENCE_MARGIN ? unrestricted : null;
 }
 
-/** The printed risky route of `plan` on graph `g`; null when no route reaches the goal. */
-function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult | null {
-  if ((plan.success[g.start] ?? 0) <= 0) return null;
-  const sel = select(core, g, { kind: 'risky', plan });
-  return core.time('riskyResult', () => ({ ...emptyResult('risky'), ...printedRoute(core, sel) }));
-}
-
-/** The at-hand risky route of a safe-if-you-farm result, as its own list; null when none reaches the goal. */
-function riskyAlternative(core: Core, g: ExploredGraph, plan: RiskyPlan): RiskyAlternative | null {
-  if ((plan.success[g.start] ?? 0) <= 0) return null;
-  const sel = select(core, g, { kind: 'risky', plan });
-  return { strategy: sel.truncated, successChance: sel.successChance, materials: toExpectedMaterials(sel.operations, sel.prisms, sel.materials) };
-}
+const SAFE_REFERENCE: RouteReference = { verdict: 'safe', successChance: 1 };
 
 function solveCore(
   index: GameIndex,
@@ -329,23 +344,26 @@ function solveCore(
   const { reporter } = options;
   const explorer = new GraphExplorer(actx, start, options.cap, reporter === undefined ? undefined : (count) => reporter.states(count));
   const enter = (stage: SolveStage): void => reporter?.stage(stage, explorer.examinedCount);
-  const core: Core = { time, actx, state, inventory, enter, reporter, strategyBudget: options.strategyBudget };
-  const risky = (g: ExploredGraph, chance: boolean) => planRisky(g, reporter === undefined ? undefined : { reporter, ...(chance ? { chanceAt: g.start } : {}) });
+  const core: Core = { time, actx, an: new RecipeAnalyses(actx), start, state, inventory, reporter };
+  const risky = (g: ExploredGraph) => planRisky(g, reporter === undefined ? undefined : { reporter });
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
 
   enter('safeSearch');
   const safeAtHandGraph = time('exploreAtHand', () => explorer.graph(safeOnly(inHand)));
   const safeAtHand = time('planSafe', () => planSafe(safeAtHandGraph));
+  const unrestrictedSafeAtHand = safeAtHand.win.win[safeAtHandGraph.start] === true;
 
-  // The cost warning of a safe result on `plan` over graph `g`, which uses
-  // `prisms`; the candidates are the other missing prisms. The safe-only
-  // graph with every prism is explored only for an expensive route with a
-  // candidate (the farming analysis may have explored it already); past the
-  // state cap the prisms are not evaluated (`cheaperWith` is null).
+  // The cost warning of a safe recipe result that uses `prisms`; the
+  // candidates are the other missing prisms. The safe-only graph with every
+  // prism is explored only for an expensive recipe with a candidate (the
+  // farming analysis may have explored it already); past the state cap the
+  // prisms are not evaluated (`cheaperWith` is null). A candidate counts when
+  // the safe recipe with it costs fewer operations; a restriction with no
+  // action beyond the base graph is the base graph itself, so it is skipped.
   let fullSafeGraph: ExploredGraph | null = null;
   const threshold = options.expensiveRouteOperations ?? EXPENSIVE_ROUTE_OPERATIONS;
-  const withWarning = (result: SolveResult, plan: SafePlan, g: ExploredGraph, prisms: readonly string[]): SolveResult => {
+  const withWarning = (result: SolveResult, base: ExploredGraph, prisms: readonly string[]): SolveResult => {
     const operations = result.materials?.operations ?? 0;
     if (options.costWarning === false || operations <= threshold) return result;
     const used = new Set(prisms);
@@ -359,86 +377,134 @@ function solveCore(
         if (error instanceof ExplorationCapError) return null;
         throw error;
       }
-      return cheaperPrisms(fullSafeGraph, { g, plan }, prisms, candidates);
+      const fullSafe = fullSafeGraph;
+      const baseActions = actionCount(base);
+      const out: CheaperPrism[] = [];
+      for (const prism of candidates) {
+        const set = [...prisms, prism];
+        const g = restrictGraph(fullSafe, usable(set));
+        if (actionCount(g) === baseActions) continue;
+        const found = safeRecipe(core, g, planSafe(g), set);
+        const ops = found?.evaluation.operations;
+        if (ops !== undefined && ops < operations && !costEqual(ops, operations)) out.push({ prism, operations: ops });
+      }
+      return out.sort((x, y) => x.operations - y.operations || x.prism.localeCompare(y.prism));
     });
     return { ...result, costWarning: costWarningFor(operations, cheaperWith, threshold) };
   };
 
-  if (safeAtHand.win.win[safeAtHandGraph.start] === true) {
-    return withWarning(safeResult(core, safeAtHandGraph, safeAtHand), safeAtHand, safeAtHandGraph, available);
+  if (unrestrictedSafeAtHand) {
+    const found = safeRecipe(core, safeAtHandGraph, safeAtHand, available);
+    if (found !== null) return withWarning(recipeResult(core, 'safe', found), safeAtHandGraph, available);
   }
 
-  // Not safe with the prisms at hand: the risky search needs the unsafe
+  // No safe recipe with the prisms at hand: the risky search needs the unsafe
   // actions too, and the farming analysis needs every prism.
   enter('allRoutes');
   const atHand = time('exploreAtHand', () => explorer.graph(inHand));
-  const riskyAtHand = time('planRisky', () => risky(atHand, options.reportChance === true));
+  const riskyAtHand = time('planRisky', () => risky(atHand));
+  let atHandRecipe: Found | null | undefined;
+  const atHandRisky = (): Found | null => (atHandRecipe ??= riskyRecipe(core, atHand, riskyAtHand, available));
 
   if (missing.length > 0) enter('prisms');
   const fullSafe = missing.length === 0 ? null : time('exploreFull', () => explorer.graph(safeOnly()));
   const fullSafePlan = fullSafe === null ? null : time('planSafe', () => planSafe(fullSafe));
   fullSafeGraph = fullSafe;
-  if (fullSafe !== null && fullSafePlan?.win.win[fullSafe.start] === true) {
-    const options = time('farming', () =>
+  const unrestrictedSafe = unrestrictedSafeAtHand || (fullSafe !== null && fullSafePlan?.win.win[fullSafe.start] === true);
+  if (fullSafe !== null && fullSafePlan !== null && fullSafePlan.win.win[fullSafe.start] === true) {
+    // The unrestricted safe plan with a set is a necessary condition for a
+    // safe recipe with it; only the sets that pass it are searched.
+    const sets = time('farming', () =>
       smallestSets(missing, (set) => {
-        if (set.length === missing.length) return { g: fullSafe, plan: fullSafePlan };
-        const g = restrictGraph(fullSafe, usable([...available, ...set]));
-        const plan = planSafe(g);
-        return plan.win.win[g.start] === true ? { g, plan } : null;
+        const prisms = [...available, ...set];
+        const g = set.length === missing.length ? fullSafe : restrictGraph(fullSafe, usable(prisms));
+        const plan = set.length === missing.length ? fullSafePlan : planSafe(g);
+        const found = safeRecipe(core, g, plan, prisms);
+        return found === null ? null : { g, found };
       }),
     );
-    const cost = (o: (typeof options)[number]): [number, number] => [o.value.plan.ssp.operations[o.value.g.start] ?? Infinity, o.value.plan.ssp.prisms[o.value.g.start] ?? Infinity];
-    const ranked = [...options].sort((x, y) => {
+    const cost = (o: (typeof sets)[number]): [number, number] => [o.value.found.evaluation.operations, o.value.found.evaluation.prisms];
+    const ranked = [...sets].sort((x, y) => {
       const [xo, xp] = cost(x);
       const [yo, yp] = cost(y);
-      return xo - yo || xp - yp;
+      return (costEqual(xo, yo) ? 0 : xo - yo) || (costEqual(xp, yp) ? 0 : xp - yp);
     });
     const best = ranked[0];
     if (best !== undefined) {
       const prisms = [...available, ...best.set];
       return {
-        ...withWarning(safeResult(core, best.value.g, best.value.plan), best.value.plan, best.value.g, prisms),
+        ...withWarning(recipeResult(core, 'safe', best.value.found), best.value.g, prisms),
         verdict: 'safeNeedsPrisms',
         prismsToFarm: best.set,
         farmOptions: ranked.map((o) => o.set),
-        alternative: riskyAlternative(core, atHand, riskyAtHand),
+        alternative: riskyAlternative(core, atHandRisky()),
+        reference: unrestrictedSafeAtHand ? SAFE_REFERENCE : null,
       };
     }
   }
 
-  const atHandResult = riskyResult(core, atHand, riskyAtHand);
-  if (atHandResult !== null) return atHandResult;
+  const atHandChance = riskyAtHand.success[atHand.start] ?? 0;
+  const atHandFound = atHandRisky();
+  if (atHandFound !== null) {
+    const unrestricted: RouteReference = unrestrictedSafe ? SAFE_REFERENCE : { verdict: 'risky', successChance: atHandChance };
+    const result = recipeResult(core, 'risky', atHandFound);
+    return { ...result, reference: referenceFor(unrestricted, false, result.successChance) };
+  }
 
-  // Only a risky route that needs a prism the player lacks is left: that
-  // takes every action with every prism.
+  // No recipe with the prisms at hand: one that needs a prism the player
+  // lacks takes every action with every prism.
+  let fullChance = atHandChance;
   if (missing.length > 0) {
     enter('allRoutes');
     const full = time('exploreFull', () => explorer.graph());
-    const fullRisky = time('planRisky', () => risky(full, false));
-    if ((fullRisky.success[full.start] ?? 0) <= 0) return emptyResult('impossible', [{ kind: 'unreachable' }]);
+    const fullRisky = time('planRisky', () => risky(full));
+    fullChance = fullRisky.success[full.start] ?? 0;
+    if (fullChance <= 0) return emptyResult('impossible', [{ kind: 'unreachable' }]);
     enter('prisms');
-    // The sets are ranked by their π*'s own chance, then expected operations;
-    // only the best one's printed route is chosen.
-    const options = time('farming', () =>
+    // A set is searched only when the unrestricted solver has a route with
+    // it; the sets are ranked by their recipe's chance, then its operations.
+    const sets = time('farming', () =>
       smallestSets(missing, (set) => {
-        const g = set.length === missing.length ? full : restrictGraph(full, usable([...available, ...set]));
-        const plan = set.length === missing.length ? fullRisky : risky(g, false);
-        const chance = plan.success[g.start] ?? 0;
-        return chance > 0 ? { g, plan, chance, operations: plan.ssp.operations[g.start] ?? Infinity } : null;
+        const prisms = [...available, ...set];
+        const g = set.length === missing.length ? full : restrictGraph(full, usable(prisms));
+        const plan = set.length === missing.length ? fullRisky : risky(g);
+        const found = riskyRecipe(core, g, plan, prisms);
+        return found === null ? null : { found, unrestricted: plan.success[g.start] ?? 0 };
       }),
     );
-    const ranked = [...options].sort((x, y) => y.value.chance - x.value.chance || x.value.operations - y.value.operations);
+    const ranked = [...sets].sort((x, y) => {
+      const xe = x.value.found.evaluation;
+      const ye = y.value.found.evaluation;
+      if (Math.abs(xe.successChance - ye.successChance) > OPTIMAL) return ye.successChance - xe.successChance;
+      return costEqual(xe.operations, ye.operations) ? 0 : xe.operations - ye.operations;
+    });
     const best = ranked[0];
-    const result = best === undefined ? null : riskyResult(core, best.value.g, best.value.plan);
-    if (best !== undefined && result !== null) return { ...result, prismsToFarm: best.set, farmOptions: ranked.map((o) => o.set) };
+    if (best !== undefined) {
+      const unrestricted: RouteReference = unrestrictedSafe ? SAFE_REFERENCE : { verdict: 'risky', successChance: best.value.unrestricted };
+      const result = recipeResult(core, 'risky', best.value.found);
+      return {
+        ...result,
+        prismsToFarm: best.set,
+        farmOptions: ranked.map((o) => o.set),
+        reference: referenceFor(unrestricted, false, result.successChance),
+      };
+    }
   }
-  return emptyResult('impossible', [{ kind: 'unreachable' }]);
+  if (fullChance <= 0 && !unrestrictedSafe) return emptyResult('impossible', [{ kind: 'unreachable' }]);
+
+  // The unrestricted solver has a route and the recipe class has none.
+  const reference: RouteReference = unrestrictedSafe ? SAFE_REFERENCE : { verdict: 'risky', successChance: atHandChance > 0 ? atHandChance : fullChance };
+  return { ...emptyResult(reference.verdict), shape: NO_RECIPE_SHAPE, reference, noRecipe: true };
 }
 
-/** The core options of a main solve: its progress reporter, and the chance bound reported. */
+/** The core options of a main solve: its progress reporter. */
 function mainOptions(options: Omit<SolveOptions, 'checkDependence'>): CoreOptions {
   const reporter = reporterFor(options.progress);
-  return { ...options, ...(reporter === undefined ? {} : { reporter }), reportChance: true };
+  return { ...options, ...(reporter === undefined ? {} : { reporter }) };
+}
+
+function sameArray<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 /**
@@ -465,7 +531,7 @@ function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'esti
 /** The part of a main result the dependence check compares against. */
 export interface DependenceMain {
   verdict: VerdictKind;
-  /** The main result's list shape (`SolveResult.shape`). */
+  /** The main result's recipe shape (`SolveResult.shape`; `NO_RECIPE_SHAPE` in the no-recipe state). */
   shape: readonly string[];
 }
 
@@ -483,7 +549,7 @@ export function needsDependenceCheck(result: Pick<SolveResult, 'verdict' | 'reas
 
 /**
  * The possibility assumptions the main result depends on: re-solve with each
- * one's alternative value; when the verdict or the printed list's shape
+ * one's alternative value; when the verdict or the printed recipe's shape
  * changes, or the re-solve hits the state cap, the result depends on it. Any
  * other error of a re-solve propagates.
  */

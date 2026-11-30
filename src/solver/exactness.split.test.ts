@@ -1,14 +1,18 @@
 // Exactness corpus (see `testExactness.ts`): every regression case and probe
 // through the page's split worker path (the main result, then the dependence
-// request, both structured-cloned), compared with the recorded fixture. A
-// file of its own, so the slow risky entries run in parallel with the other
-// exactness files. The requests report their progress through the
-// worker's throttled path into a recording sink, so the comparison covers
-// the reporting path too.
+// request, both structured-cloned). A file of its own, so the slow risky
+// entries run in parallel with the other exactness files. The requests
+// report their progress through the worker's throttled path into a
+// recording sink, so the check covers the reporting path too.
+//
+// Until the final recipe solver records the fixture, each entry is checked
+// without one: the split path gives the same result as a direct solve
+// without the dependence check, apart from the dependence fields, and never
+// the no-recipe state.
 
 import { describe, expect, it } from 'vitest';
 import type { ProgressMessage } from './protocol.ts';
-import { compareNamed, NAMED_TIMEOUT_MS, namedInputs, readFixture, RECORD, runSplit, type Input } from './testExactness.ts';
+import { differences, NAMED_TIMEOUT_MS, namedInputs, project, RECORD, run, runSplit, type Input } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
 
 /** The split path with a recording progress sink; checks what it recorded. */
@@ -24,12 +28,13 @@ function runSplitReporting(input: Input): SolveResult {
 }
 
 describe.skipIf(RECORD)('exactness: regression cases and probes, split worker path', () => {
-  const fixture = RECORD ? null : readFixture();
   for (const { name, input } of namedInputs()) {
     it(
       name,
       () => {
-        if (fixture !== null) compareNamed(fixture, name, input, runSplitReporting);
+        const result = runSplitReporting(input);
+        expect(result.noRecipe).toBe(false);
+        expect(differences(project(result, false), project(run({ ...input, checkDependence: false }), false))).toEqual([]);
       },
       NAMED_TIMEOUT_MS,
     );

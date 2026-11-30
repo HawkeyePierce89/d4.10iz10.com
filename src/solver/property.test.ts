@@ -3,20 +3,20 @@
 // - an action classified as safe never changes a kept row (one whose affix
 //   is in the target) in any of its possible outcomes;
 // - acceptance criterion 1: a result reported safe or safe if you farm, on
-//   seeded random items and targets of every item type, has no list item
-//   marked risky, and walking its printed list concretely (the list's own
-//   conditions on the item, seeded outcomes, the rules layer's analysis at
-//   every state) never meets an outcome that changes a row whose affix is in
-//   the target;
-// - no recommendation picks a row inside the Cube: every Cube action of a
-//   printed list is identified only by recipe (with its operation) and prism.
+//   seeded random items and targets of every item type, has no recipe step
+//   marked risky (the exact evaluation marks every step whose actions can hit
+//   a kept row at a reachable cursor), and the recipe's first action on the
+//   concrete item, analysed by the rules layer, is safe and leaves every row
+//   whose affix is in the target alone. (The concrete walk of a whole recipe
+//   needs the recipe interpreter, `testRecipeWalk.ts`.)
+// - no recommendation picks a row inside the Cube: every Cube craft of a
+//   printed recipe is identified only by recipe (with its operation) and prism.
 
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
-import { analyzeAction, enumerateActions, type ActionAnalysis, type Outcome, type RulesContext } from '../rules/actions.ts';
+import { analyzeAction, enumerateActions, type Action, type ActionAnalysis, type Outcome, type RulesContext } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
-import { isGoalMet } from '../rules/target.ts';
 import { item, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { makeRng, type Rng } from '../test/prng.ts';
@@ -24,9 +24,7 @@ import { randomInventory, randomStart, type Start } from '../test/randomItems.ts
 import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, CASES, NO_PRISMS } from './regressionCases.ts';
 import { solve } from './solve.ts';
-import { listAction } from './strategy.ts';
-import { concreteAction } from './testStrategyWalk.ts';
-import type { ListAction, SolveResult, Strategy } from './types.ts';
+import type { Recipe, RecipeCraft, SolveResult } from './types.ts';
 
 const ASSUMPTION_VARIANTS: readonly Assumptions[] = [
   DEFAULT_ASSUMPTIONS,
@@ -74,53 +72,49 @@ function keepsKeptRows(before: ItemState, a: ActionAnalysis, o: Outcome, target:
   return before.rows.every((row, i) => classes[i]?.kept !== true || o.state.rows.some((r) => r.affix === row.affix));
 }
 
-const CUBE_KEYS = ['kind', 'operation', 'prism', 'recipe'];
+const CRAFT_KEYS = ['operation', 'prism', 'recipe'];
 
-function expectCubeNamesNoRow(action: ListAction): void {
-  if (action.kind === 'cube') expect(Object.keys(action).sort()).toEqual(CUBE_KEYS);
+function crafts(recipe: Recipe | null): RecipeCraft[] {
+  return (recipe?.steps ?? []).flatMap((s) => [s.craft, s.repair?.craft ?? null].filter((c): c is RecipeCraft => c !== null));
 }
 
 function expectNoCubeRowPick(r: SolveResult): void {
-  for (const list of [r.strategy, r.alternative?.strategy ?? null]) {
-    for (const it of list?.items ?? []) for (const c of it.cases) expectCubeNamesNoRow(c.action);
-  }
-}
-
-/** What a concrete walk of a safe list checked. */
-interface ListWalk {
-  /** States whose action was analysed. */
-  steps: number;
-  /** Of those, states holding a target affix the start did not have: a row obtained mid-route, now kept. */
-  obtainedKept: number;
+  for (const recipe of [r.recipe, r.alternative?.recipe ?? null]) for (const craft of crafts(recipe)) expect(Object.keys(craft).sort()).toEqual(CRAFT_KEYS);
 }
 
 /**
- * Walk a safe (or safe-if-you-farm) result's full printed list concretely
- * from `start`: at every state the list must say what to do; the action it
- * names (an Occultist enchant into a class takes a member drawn by weight) is
- * analysed with the rules layer, must be safe, and no outcome with positive
- * probability may change a row whose affix is in the target; then an outcome
- * is drawn. Stops at the goal or after `maxSteps`.
+ * The recipe's first action on the starting item: the first step's craft, or
+ * an Occultist enchant of the starting row it names into its first wanted
+ * affix; null for a first step the start alone does not settle (an
+ * Occultist step on a rolled or the locked row).
  */
-function walkSafeList(ctx: RulesContext, start: ItemState, t: Target, list: Strategy, rng: Rng, maxSteps: number, where: string): ListWalk {
-  const onStart = new Set(start.rows.map((r) => r.affix));
-  const walk: ListWalk = { steps: 0, obtainedKept: 0 };
-  let state = start;
-  for (let step = 0; step < maxSteps && !isGoalMet(state, t); step++) {
-    const choice = listAction(list, state);
-    expect(choice?.kind, `${where} step ${step}: the list must say what to do`).toBe('do');
-    if (choice === null || choice.kind !== 'do') break;
-    const a = analyzeAction(ctx, state, t, concreteAction(ctx, state, choice.action, rng));
-    expect(a, `${where} step ${step}: the action must be legal`).not.toBeNull();
-    if (a === null) break;
-    expect(a.safe, where).toBe(true);
-    expect(a.keptHits, where).toEqual([]);
-    for (const o of a.outcomes) if (o.probability > 0) expect(keepsKeptRows(state, a, o, t), `${where} step ${step}`).toBe(true);
-    walk.steps++;
-    if (state.rows.some((r) => t.affixes.includes(r.affix) && !onStart.has(r.affix))) walk.obtainedKept++;
-    state = pickOutcome(rng, a);
-  }
-  return walk;
+function firstAction(recipe: Recipe, state: ItemState): Action | null {
+  const step = recipe.steps[0];
+  if (step === undefined) return null;
+  if (step.craft !== null) return { kind: 'cube', ...step.craft };
+  const row = state.rows.findIndex((x) => x.affix === step.appliesTo.named[0] && !x.enchanted);
+  const into = step.want?.affixes[0];
+  if (row < 0 || into === undefined) return null;
+  return { kind: 'occultist', row, affix: step.kind === 'lock' ? (state.rows[row]?.affix ?? into) : into };
+}
+
+/**
+ * A safe (or safe-if-you-farm) result's recipe: no step carries a risk mark,
+ * and its first action on the concrete item is legal and safe, with no
+ * outcome that changes a row whose affix is in the target. Returns whether
+ * the first action was analysed.
+ */
+function expectSafeRecipe(ctx: RulesContext, state: ItemState, t: Target, recipe: Recipe, where: string): boolean {
+  for (const s of recipe.steps) expect(s.risk, where).toBeNull();
+  const action = firstAction(recipe, state);
+  if (action === null) return false;
+  const a = analyzeAction(ctx, state, t, action);
+  expect(a, `${where}: the first action must be legal`).not.toBeNull();
+  if (a === null) return false;
+  expect(a.safe, where).toBe(true);
+  expect(a.keptHits, where).toEqual([]);
+  for (const o of a.outcomes) if (o.probability > 0) expect(keepsKeptRows(state, a, o, t), where).toBe(true);
+  return true;
 }
 
 const starts: Start[] = [...ALL_CASES.map((c) => ({ state: c.state, target: c.target }))];
@@ -165,8 +159,6 @@ describe('property: a safe action never changes a kept row', () => {
 describe('property: a safe result never changes a kept row (criterion 1)', () => {
   /** Random starts per item type and assumption set. */
   const PER_TYPE = 3;
-  const WALKS = 3;
-  const MAX_STEPS = 30;
 
   ASSUMPTION_VARIANTS.forEach((assumptions, variant) => {
     it(
@@ -176,9 +168,7 @@ describe('property: a safe result never changes a kept row (criterion 1)', () =>
         const rng = makeRng(5000 + variant);
         const safeTypes = new Set<string>();
         let safe = 0;
-        let walked = 0;
-        let steps = 0;
-        let obtainedKept = 0;
+        let analysed = 0;
         for (const type of gameIndex.itemTypes) {
           for (let i = 0; i < PER_TYPE; i++) {
             const start = randomStart(rng, type.id);
@@ -191,30 +181,21 @@ describe('property: a safe result never changes a kept row (criterion 1)', () =>
               if (e instanceof ExplorationCapError) continue;
               throw e;
             }
+            expect(r.noRecipe, `${type.id} #${i}`).toBe(false);
             if (r.verdict !== 'safe' && r.verdict !== 'safeNeedsPrisms') continue;
             safe++;
             safeTypes.add(type.id);
             const where = `${type.id} #${i}, ${r.verdict}`;
-            const list = r.strategy;
-            expect(list, where).not.toBeNull();
-            if (list === null) continue;
-            for (const it of list.items) expect(it.risk, where).toBeNull();
-            // Only a whole list can be walked; a truncated one says nothing past its printed part.
-            if (list.omittedItems > 0 || list.omittedLines > 0) continue;
-            walked++;
-            for (let w = 0; w < WALKS; w++) {
-              const walk = walkSafeList(ctx, start.state, start.target, list, rng, MAX_STEPS, `${where}, walk ${w}`);
-              steps += walk.steps;
-              obtainedKept += walk.obtainedKept;
-            }
+            const recipe = r.recipe;
+            expect(recipe, where).not.toBeNull();
+            if (recipe === null) continue;
+            if (expectSafeRecipe(ctx, start.state, start.target, recipe, where)) analysed++;
           }
         }
-        // Not vacuous: safe results on many item types, and walks that hold target affixes obtained mid-route.
+        // Not vacuous: safe results on many item types, most of them with a first action analysed.
         expect(safe).toBeGreaterThan(gameIndex.itemTypes.length / 2);
         expect(safeTypes.size).toBeGreaterThan(gameIndex.itemTypes.length / 3);
-        expect(walked).toBeGreaterThan(safe / 2);
-        expect(steps).toBeGreaterThan(walked * WALKS);
-        expect(obtainedKept).toBeGreaterThan(0);
+        expect(analysed).toBeGreaterThan(safe / 2);
       },
       300_000,
     );
@@ -242,23 +223,14 @@ describe('property: recommendations never pick a row inside the Cube', () => {
       solved++;
       verdicts.add(r.verdict);
       expectNoCubeRowPick(r);
-      // A safe verdict's route never risks a kept row, anywhere; its action on the item is safe.
-      if ((r.verdict === 'safe' || r.verdict === 'safeNeedsPrisms') && r.strategy !== null) {
-        for (const it of r.strategy.items) expect(it.risk).toBeNull();
-        const choice = listAction(r.strategy, state);
-        expect(choice?.kind).toBe('do');
-        if (choice?.kind === 'do') {
-          const a = analyzeAction(ctx, state, start.target, concreteAction(ctx, state, choice.action, rng));
-          expect(a?.safe).toBe(true);
-          if (a !== null) for (const o of a.outcomes) expect(keepsKeptRows(state, a, o, start.target)).toBe(true);
-        }
-      }
+      // A safe verdict's recipe never risks a kept row, anywhere; its first action on the item is safe.
+      if ((r.verdict === 'safe' || r.verdict === 'safeNeedsPrisms') && r.recipe !== null) expectSafeRecipe(ctx, state, start.target, r.recipe, r.verdict);
     }
     expect(solved).toBeGreaterThan(12);
     expect(verdicts.size).toBeGreaterThan(2);
   }, 120_000);
 
-  it('holds for risky lists and safe-if-you-farm alternatives', () => {
+  it('holds for risky recipes and safe-if-you-farm alternatives', () => {
     // Two kept rows and two rows to change on a Legendary Axe: no safe route.
     const twoKept = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const risky = solve(twoKept, target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'), DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
@@ -267,9 +239,9 @@ describe('property: recommendations never pick a row inside the Cube', () => {
     const farm = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
     expect(farm.verdict).toBe('safeNeedsPrisms');
     for (const r of [risky, farm]) {
-      const list = r.verdict === 'risky' ? r.strategy : (r.alternative?.strategy ?? null);
-      expect(list?.items.length ?? 0).toBeGreaterThan(0);
-      expect(list?.items.some((it) => it.cases.some((c) => c.action.kind === 'cube'))).toBe(true);
+      const recipe = r.verdict === 'risky' ? r.recipe : (r.alternative?.recipe ?? null);
+      expect(recipe?.steps.length ?? 0).toBeGreaterThan(0);
+      expect(crafts(recipe).length).toBeGreaterThan(0);
       expectNoCubeRowPick(r);
     }
   });

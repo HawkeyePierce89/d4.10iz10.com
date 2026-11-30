@@ -434,9 +434,10 @@ describe('the plan panel of a ready status', () => {
   it('prints the route as a list under its heading, with nothing to report', () => {
     const planner = plannerOf(CASES.boots);
     const status = readyOf(firstFlow(CASES.boots), planner);
-    expect(status.result.strategy).not.toBeNull();
+    expect(status.result.recipe).not.toBeNull();
     const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status, ...idle }));
     expect(html).toContain(STRINGS.list.heading);
+    expect(html).toContain('<ol class="recipe-list">');
     expect(html).not.toContain('Что получилось');
   });
 });

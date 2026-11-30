@@ -12,7 +12,6 @@ import { RECIPE_REPORT_EVERY, riskyRecipeBound, searchRecipe } from './recipeSea
 import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
 import { planRisky } from './risky.ts';
 import { checkDependence, profileSolve, solve } from './solve.ts';
-import { FAST_RISKY, RANDOM_SETS, randomInput, randomName } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
 
 const TIMEOUT_MS = 300_000;
@@ -49,27 +48,12 @@ function expectStatesMonotone(reports: readonly SolveProgress[]): void {
 }
 
 /**
- * The chance the running bound is a bound on: a risky result's success
- * chance, or for a farming result its at-hand risky route (the at-hand risky
- * search it ran first).
+ * No report of a solve carries a running chance: the risky search's running
+ * value bounds the unrestricted route's chance (π*), not the printed
+ * recipe's, so it is no lower bound on the chance the result shows.
  */
-function boundedChance(result: SolveResult): number | null {
-  if (result.verdict === 'risky') return result.successChance;
-  if (result.verdict === 'safeNeedsPrisms') return result.alternative?.successChance ?? 0;
-  return null;
-}
-
-/** The running lower bounds are non-decreasing and their displayed floor never exceeds the final shown chance. */
-function expectChanceBound(reports: readonly SolveProgress[], result: SolveResult): number {
-  const chances = reports.flatMap((r) => (r.chanceAtLeast === null ? [] : [r.chanceAtLeast]));
-  for (let i = 1; i < chances.length; i++) expect(chances[i]).toBeGreaterThanOrEqual(chances[i - 1] as number);
-  const final = boundedChance(result);
-  if (final === null) expect(chances).toEqual([]);
-  for (const c of chances) {
-    expect(c).toBeGreaterThan(0);
-    expect(chanceFloorPercent(c)).toBeLessThanOrEqual((final ?? 0) * 100);
-  }
-  return chances.length;
+function expectNoChance(reports: readonly SolveProgress[]): void {
+  expect(reports.every((r) => r.chanceAtLeast === null)).toBe(true);
 }
 
 /** The possibility assumptions the dependence check re-solves under the default settings. */
@@ -186,15 +170,14 @@ describe('progress of a solve', () => {
         expectStatesMonotone(onReports);
         if (off.verdict === 'safe') expect(stages(offReports)).toEqual(['safeSearch', 'recipe']);
         if (off.verdict === 'safeNeedsPrisms') expect(stages(offReports)).toEqual(expect.arrayContaining(['safeSearch', 'prisms', 'recipe']));
-        // Every result with a route ends by choosing its printed list.
-        if (off.strategy !== null) expect(offReports[offReports.length - 1]?.stage).toBe('recipe');
-        // Only the main solve reports a chance, and only on its at-hand risky search.
-        for (const r of offReports) if (r.chanceAtLeast !== null) expect(r.stage).toBe('riskyChance');
-        expectChanceBound(offReports, off);
-        // The check's re-solves: every alternative in turn, after the main solve's reports, with no chance.
+        // Every result with a recipe ends by searching for it.
+        if (off.recipe !== null) expect(offReports[offReports.length - 1]?.stage).toBe('recipe');
+        expectNoChance(offReports);
+        expectNoChance(onReports);
+        // The check's re-solves: every alternative in turn, after the main solve's reports.
         const alt = onReports.filter((r) => r.alternative !== null);
         expect(onReports.slice(0, onReports.length - alt.length).every((r) => r.alternative === null)).toBe(true);
-        expect(alt.every((r) => r.alternative?.count === ALTERNATIVES && r.chanceAtLeast === null)).toBe(true);
+        expect(alt.every((r) => r.alternative?.count === ALTERNATIVES)).toBe(true);
         expect([...new Set(alt.map((r) => r.alternative?.index))]).toEqual(Array.from({ length: ALTERNATIVES }, (_, i) => i + 1));
       },
       TIMEOUT_MS,
@@ -202,44 +185,14 @@ describe('progress of a solve', () => {
   }
 
   it(
-    'case 4 goes through the risky stages, and its running chance is a lower bound',
+    'case 4 goes through the risky stages, with no running chance',
     () => {
       const c = CASES.pants;
       const { reports, sink } = recorder();
       const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: sink });
       expect(result.verdict).toBe('risky');
       expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'recipe']);
-      expect(expectChanceBound(reports, result)).toBeGreaterThan(0);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
-    'the pants probe and the fast risky samples of the seeded corpus: the running chance is a lower bound',
-    () => {
-      const p = PROBES.pantsNoPrisms;
-      const probe = recorder();
-      const probeResult = solve(p.state, p.target, DEFAULT_ASSUMPTIONS, p.inventory, { checkDependence: false, progress: probe.sink });
-      expect(expectChanceBound(probe.reports, probeResult)).toBeGreaterThan(0);
-      const samples = FAST_RISKY.map(([id, slot, seed]) => {
-        const set = RANDOM_SETS.find((r) => r.id === id);
-        if (set === undefined) throw new Error(`no random set ${id}`);
-        return { name: randomName(set, slot, seed), input: randomInput(set, seed, slot) };
-      });
-      let bounded = 0;
-      for (const e of samples) {
-        const { input } = e;
-        const { reports, sink } = recorder();
-        const result = solve(input.state, input.target, input.assumptions, input.inventory, {
-          checkDependence: false,
-          progress: sink,
-          ...(input.cap === null ? {} : { cap: input.cap }),
-        });
-        expect(result.verdict, e.name).toBe('risky');
-        bounded += expectChanceBound(reports, result) > 0 ? 1 : 0;
-      }
-      // A risky result that needs a missing prism has no chance at hand to report; most report one.
-      expect(bounded).toBeGreaterThan(samples.length / 2);
+      expectNoChance(reports);
     },
     TIMEOUT_MS,
   );
@@ -260,18 +213,18 @@ describe('progress of a solve', () => {
         if (entry) stretches.push([r]);
         else stretches[stretches.length - 1]?.push(r);
       });
-      // safeSearch (explorer), riskyChance (success sweeps), riskyCost (cost sweeps), strategy (candidate evaluations).
+      // safeSearch (explorer), riskyChance (success sweeps), riskyCost (cost sweeps), recipe (expanded beliefs).
       const names = stretches.map((s) => s[0]?.stage);
       expect(names).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'recipe']);
-      const [safeSearch, , riskyChance, riskyCost, strategy] = stretches as [SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[]];
+      const [safeSearch, , riskyChance, riskyCost, recipe] = stretches as [SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[], SolveProgress[]];
       // In-loop reports beyond the stage entry: one per 1024 examined states, one per sweep.
       expect(safeSearch.length - 1).toBeGreaterThanOrEqual(Math.floor((safeSearch[safeSearch.length - 1]?.states ?? 0) / STATES_REPORT_EVERY));
       expect(safeSearch.length).toBeGreaterThan(1);
-      for (const s of [riskyChance, riskyCost, strategy]) {
+      for (const s of [riskyChance, riskyCost, recipe]) {
         expect(s.length).toBeGreaterThan(1);
         expect(s.slice(1).map((r) => r.pass)).toEqual(s.slice(1).map((_, i) => i + 1));
       }
-      expect(riskyChance.some((r) => r.chanceAtLeast !== null)).toBe(true);
+      expectNoChance(reports);
       // Between two stage changes, no report skips more than 1024 states or one sweep.
       for (const s of stretches) {
         for (let i = 1; i < s.length; i++) {

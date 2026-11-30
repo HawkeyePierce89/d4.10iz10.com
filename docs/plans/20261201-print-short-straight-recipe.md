@@ -133,26 +133,26 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 - Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/solve.test.ts`, `src/solver/solve.errors.test.ts`, `src/solver/regression.test.ts`, `src/solver/property.test.ts`, `src/solver/client.test.ts`, `src/solver/exactness*.test.ts`, `src/solver/testExactness.ts`
 - Delete: `src/solver/strategy.ts` (after moving anything the recipe still needs), `src/solver/strategy.test.ts`, `src/solver/strategySelect.test.ts`, `src/solver/strategy.bounds.test.ts`, `src/solver/strategyWalk.test.ts`, `src/solver/testStrategyWalk.ts`, `src/solver/testPolicy.ts` (if unused), `src/solver/fixtures/exactness.json`
 
-- [ ] Update `SolveResult`:
+- [x] Update `SolveResult`:
   - `strategy` becomes `recipe`, truncated to `MAX_RECIPE_STEPS` = 20 with `omittedSteps`; it is `null` in the no-recipe state below;
   - `shape` becomes the recipe shape (per step: kind, recipe/Occultist, named affixes, want, repair);
   - `alternative` holds the at-hand risky recipe;
   - new `reference: { verdict: 'safe' | 'risky'; successChance: number } | null`, set when the unrestricted solver has a safe route and no safe recipe exists, or when its chance beats the recipe's by more than 0.01, and always set in the no-recipe state;
   - new `noRecipe: boolean`: the unrestricted solver has a route and the recipe class has none. This is a plain result state that crosses the worker boundary as data, never as an error.
   - `DependenceMain` compares verdict and recipe shape (the no-recipe state included). `toError` handles `RecipeSearchCapError`.
-- [ ] Rewrite `solveCore`:
+- [x] Rewrite `solveCore`:
   - "impossible" still comes from the unrestricted solver;
   - the verdict is the recipe's (safe / safe if you farm / risky);
   - the farming sets are searched with the recipe search, using the unrestricted safe win set as a cheap necessary prefilter; the recommended set is the one whose safe recipe has the fewest expected operations;
   - the cost warning's figure and its `cheaperWith` come from recipe searches;
   - when the unrestricted solver finds a route and the class has none, return the no-recipe state (`noRecipe: true`, `recipe: null`, `reference` with the unrestricted verdict and chance). It is a class defect to fix, never a verdict, and never a thrown error.
-- [ ] Remove `strategyBudget`, `STATABLE_COST_MARGIN`, `STRATEGY_SEARCH_BUDGET`, list conditions, exception cases and guarded items, and the code and tests that only served them.
-- [ ] Exactness suites: delete the staged-list fixture. Until Task 7, the suites check only that the corpus inputs regenerate from their definitions and that solves are deterministic.
-- [ ] Tests:
+- [x] Remove `strategyBudget`, `STATABLE_COST_MARGIN`, `STRATEGY_SEARCH_BUDGET`, list conditions, exception cases and guarded items, and the code and tests that only served them.
+- [x] Exactness suites: delete the staged-list fixture. Until Task 7, the suites check only that the corpus inputs regenerate from their definitions and that solves are deterministic.
+- [x] Tests:
   - solve/regression/property tests assert the recipe verdicts and invariants: risks sum to 1 − chance, operations sum, every step names what it acts on, the `reference` rule;
   - no no-recipe state and no `RecipeSearchCapError` on the cases, probes or the 300-item corpus;
   - client/protocol round-trip of the new fields, including a synthetic no-recipe result.
-- [ ] Run the full suite and `npm run typecheck`.
+- [x] Run the full suite and `npm run typecheck`.
 
 ### Task 4: Following the printed recipe works (walk test)
 
@@ -165,6 +165,7 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
   - the success frequency matches the printed chance within 4 standard errors;
   - a safe recipe reaches the goal on every walk;
   - each step's printed count holds on every walk, and its reach chance matches the share of walks that reach it.
+  - `property.test.ts` (criterion 1): walk every safe recipe concretely through the interpreter and assert that no outcome changes a row whose affix is in the target (Task 3 left it checking only the risk marks and the first action).
 - [ ] Carry the `KNOWN_ESTIMATE_GAPS` rule over unchanged: a measured abstraction cause, a strict match under `weights: uniform`, at most 4 SE + 0.03. Never add an entry to hide a recipe fault.
 - [ ] Run the new test, then the full suite.
 
@@ -328,6 +329,32 @@ Other entries:
 - probe: pants with no prisms: 5 steps, 2.49 %, equal to V\*.
 
 `bounds: false` gives the same recipe on every regression case and probe, the slowest in about 6 s (case 5). Costs within `COST_TIE` = 1e-7 relative count as equal. That is above the about 1e-9 noise of the iterative `evaluateRecipe`, which the exhaustive reference ranks with.
+
+### Solve pipeline (Task 3)
+
+- `solveCore` searches recipes in this order:
+  1. a safe recipe with the prisms at hand, when π\* is safe at hand;
+  2. the farming sets, smallest first, each prefiltered by π\*'s safe plan with the set, then searched for a safe recipe (recommended: fewest expected operations, then prisms);
+  3. the at-hand risky recipe;
+  4. the risky farming sets, each prefiltered by π\* having a route with the set, ranked by the recipe's chance, then operations;
+  5. otherwise the no-recipe state when π\* has a route, else impossible.
+- `reference` compares with π\* over the same prisms as the printed recipe. It is `{ safe, 1 }` when π\* is safe (at hand, or with farming for a recipe that is not safe), or for a farmed safe recipe whose π\* is safe at hand. It is `{ risky, V* }` when V\* beats the recipe's chance by more than `REFERENCE_MARGIN` (0.01).
+- In the no-recipe state, `verdict` is the reference's, `shape` is `NO_RECIPE_SHAPE` (`['noRecipe']`) and the figures are null or 0.
+- Verdicts the class changes against π\* (the reference names π\*'s safe route in each):
+  - case 2 with no Adept's: safe if you farm Adept's (π\* safe at hand);
+  - the "stripping never cuts the safe route off" chest armour: safe if you farm.
+- Results on the cases and probes are unchanged from the gate:
+  - case 8: 5 steps, 22.2 %, reference 82.4 %;
+  - case 5: 7 steps, 34.3 %;
+  - case 4: 5 steps, 14.5 %, reference 87.1 %;
+  - the empty amulet: 5 steps, 19.4 %;
+  - the ring with no prisms: 5 steps, 0.96 %, reference 7.0 %;
+  - the pants with no prisms: 2.49 %, no reference.
+- No case, probe or corpus sample reaches the no-recipe state or the node cap.
+- The cost warning's `cheaperWith` runs a safe recipe search per candidate prism. `safeOperationsFrom` (cost.ts) only served the old one and is removed.
+- Progress: the main solve no longer reports `chanceAtLeast`. The risky search's running value bounds π\*'s chance, not the recipe's, so it is no lower bound on the shown chance. The field and its page text remain, always null; Task 5 can remove them.
+- The page was switched to an interim `recipeView.ts` / `RecipeList.tsx` so it type-checks: a plain line per step and a flat `<ol>`. Task 5 still owns the final wording, the naming rules, the reference line, the no-recipe view and the clean-up of the old list strings and styles.
+- Synthetic tests in `solve.test.ts` were rebuilt for the class: an add needs a repair of its own prism, so each add prism there has its own removal.
 
 ## Post-Completion
 

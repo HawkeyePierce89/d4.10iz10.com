@@ -481,34 +481,6 @@ function safeAllowed(mdp: Mdp): Omit<SafePlan, 'ssp'> {
 }
 
 /**
- * The safe plan's expected operations from `start` (`planSafe(mdp).ssp.operations[start]`,
- * up to the iteration's tolerance), or null when no safe route reaches the
- * goal with certainty from it. The value of a state under the allowed
- * actions depends only on the states they can reach from it, so only those
- * are iterated, for the operations alone: often a small part of the graph,
- * and the slow-converging states elsewhere are not swept.
- */
-export function safeOperationsFrom(mdp: Mdp, start: number): number | null {
-  const { win, allowed } = safeAllowed(mdp);
-  if (win.win[start] !== true) return null;
-  const reached = new Uint8Array(mdp.goal.length);
-  reached[start] = 1;
-  const stack = [start];
-  for (let s = stack.pop(); s !== undefined; s = stack.pop()) {
-    for (const i of allowed[s] ?? []) {
-      for (const o of mdp.actions[s]?.[i]?.outcomes ?? []) {
-        if (o.to === FAIL || o.probability <= 0 || reached[o.to] === 1) continue;
-        reached[o.to] = 1;
-        stack.push(o.to);
-      }
-    }
-  }
-  const only = allowed.map((acts, s) => (reached[s] === 1 && mdp.goal[s] !== true ? acts : []));
-  const [operations] = valueIteration(compile(mdp, only, [(a) => a.operations]), mdp.goal, ['operations']) as [Float64Array];
-  return operations[start] ?? null;
-}
-
-/**
  * The occupation measure of a stationary policy from `start`: per state, the
  * expected number of visits before the route ends (at the goal, at FAIL, or
  * at a state where the policy has no action). A goal or end state gets the

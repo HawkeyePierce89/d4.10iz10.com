@@ -1,7 +1,6 @@
 // Progress reporting of a solve. The solver reports what it is doing through
-// an optional sink: the stage, the distinct states examined so far, the pass
-// of the running iteration and, in the main solve's at-hand risky search, a
-// lower bound on the chance it will show. Reports are plain data, so they can
+// an optional sink: the stage, the distinct states examined so far and the
+// pass of the running iteration. Reports are plain data, so they can
 // cross the worker boundary. The sink only exists on the worker side; with no
 // sink, every hook in the solver is a single `undefined` check.
 //
@@ -30,9 +29,10 @@ export interface SolveProgress {
   /** Pass of the running iteration (a value-iteration or policy-evaluation sweep), from 1. */
   pass: number | null;
   /**
-   * A lower bound on the success chance the main result will show: the
-   * running value at the start state of the main solve's at-hand risky
-   * search, only once it is positive. Null everywhere else.
+   * A running lower bound on a chance, when the iteration's caller passes
+   * one (`pass`'s `startValue`), only once it is positive. No solve does: the
+   * risky search's running value bounds the unrestricted route's chance, not
+   * the printed recipe's, so it is no bound on the chance the result shows.
    */
   chanceAtLeast: number | null;
   /** The alternative of a possibility assumption being re-solved by the dependence check, from 1. */

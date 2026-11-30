@@ -10,8 +10,7 @@
 // actions reaches the goal with the optimal probability.
 //
 // Any other stationary policy on the plan's cost MDP is evaluated from a
-// start by `riskyPolicyUse`: the printed route (`selectStrategy`) is such a
-// policy.
+// start by `riskyPolicyUse`.
 
 import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type PolicyCost, type SspResult } from './cost.ts';
 import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
@@ -109,9 +108,9 @@ export interface RiskyPlan {
 export interface RiskyProgress {
   reporter: ProgressReporter;
   /**
-   * The state whose running success value is reported as a lower bound on
-   * the chance the page will show; only the main solve's at-hand search sets
-   * it. Every other search reports the pass alone.
+   * The state whose running success value is reported with each pass (a
+   * lower bound on its maximal chance). The solve sets it nowhere: that
+   * value bounds the unrestricted route, not the printed recipe.
    */
   chanceAt?: number;
 }

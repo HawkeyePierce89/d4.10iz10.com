@@ -954,3 +954,31 @@ export function toRecipe(actx: AbstractContext, startItem: ItemState, specs: rea
   });
   return { goal: [...actx.target.affixes], steps, omittedSteps: 0 };
 }
+
+/** The most steps the page prints; the search never finds a longer recipe (`RECIPE_MAX_STEPS`), so the cap is a safety net. */
+export const MAX_RECIPE_STEPS = 20;
+
+/** The recipe cut to its first `max` steps, `omittedSteps` counting the rest. */
+export function truncateRecipe(recipe: Recipe, max: number = MAX_RECIPE_STEPS): Recipe {
+  if (recipe.steps.length <= max) return recipe;
+  return { ...recipe, steps: recipe.steps.slice(0, max), omittedSteps: recipe.omittedSteps + recipe.steps.length - max };
+}
+
+function craftShape(craft: RecipeCraft | null): string {
+  return craft === null ? 'occultist' : `${craft.recipe}+${craft.prism ?? '-'}`;
+}
+
+/**
+ * The shape of a recipe, one string per step: its kind, craft (recipe and
+ * prism, or the Occultist), the affixes it names, its want and its repair.
+ * Two recipes with the same shape print the same list apart from the figures;
+ * the dependence check compares shapes.
+ */
+export function recipeShape(recipe: Recipe): string[] {
+  return recipe.steps.map((s) => {
+    const applies = `${s.appliesTo.named.join(',')}${s.appliesTo.leftover ? '+leftover' : ''}${s.appliesTo.locked ? '+locked' : ''}`;
+    const want = s.want === null ? '-' : `${s.want.need}of${s.want.affixes.join(',')}`;
+    const repair = s.repair === null ? '-' : `${s.repair.kind}:${craftShape(s.repair.craft)}`;
+    return [s.kind, craftShape(s.craft), applies, want, repair].join('|');
+  });
+}

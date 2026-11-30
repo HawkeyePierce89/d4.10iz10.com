@@ -17,6 +17,7 @@ import { PlanPanel } from './components/PlanPanel.tsx';
 import { Settings } from './components/Settings.tsx';
 import { VerdictPanel } from './components/VerdictPanel.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
+import { recipeView } from './recipeView.ts';
 import { saveSession } from './session.ts';
 import { ASSUMPTION_TEXT, BADGE_TEXT, ruPlural, STRINGS, type BadgeKind } from './strings.ru.ts';
 import { serializeSession } from './session.ts';
@@ -136,7 +137,7 @@ describe('number formatting', () => {
     }
     // The checks above are not vacuous.
     // The risky verdict's chance and each risk mark of its list.
-    const risks = must(view('risky').list).items.filter((i) => i.risk !== null).length;
+    const risks = must(view('risky').list).steps.filter((i) => i.risk !== null).length;
     expect(risks).toBeGreaterThan(0);
     expect(strings(view('risky')).filter((s) => s.includes('%')).length).toBeGreaterThanOrEqual(1 + risks);
     // A safe result's estimates are counts: the materials line and its detail.
@@ -331,13 +332,14 @@ describe('the printed list', () => {
     for (const name of ALL_CASES) {
       const r = result(name);
       const v = view(name);
-      const routed = r.verdict !== 'done' && r.verdict !== 'impossible';
+      const routed = r.verdict !== 'done' && r.verdict !== 'impossible' && !r.noRecipe;
       expect(v.list !== null, name).toBe(routed);
+      expect(v.list !== null, name).toBe(r.recipe !== null);
       expect(v.replan !== null, name).toBe(v.list !== null);
       if (v.replan !== null) expect(v.replan).toBe(STRINGS.list.replan);
       expect(v.materialsLine, name).toBe(r.materials === null ? null : materialsLine(r.materials));
       expect(v.materials, name).toEqual(r.materials === null ? null : materialLines(gameIndex, r.materials));
-      if (v.list !== null) expect(v.list.items.length, name).toBeGreaterThan(0);
+      if (v.list !== null) expect(v.list.steps.length, name).toBeGreaterThan(0);
     }
     // Every routed verdict is covered.
     expect(new Set(ALL_CASES.filter((n) => view(n).list !== null).map((n) => result(n).verdict))).toEqual(new Set(['safe', 'safeNeedsPrisms', 'risky']));
@@ -372,11 +374,21 @@ describe('the printed list', () => {
     const alt = must(r.alternative);
     const v = must(resultView(gameIndex, r).alternative);
     expect(v.heading).toBe(STRINGS.list.alternative(formatChance(alt.successChance)));
-    expect(v.list.items.length).toBeGreaterThan(0);
+    expect(v.list.steps.length).toBeGreaterThan(0);
+    expect(v.list).toEqual(recipeView(gameIndex, alt.recipe));
     expect(v.materialsLine).toBe(materialsLine(alt.materials));
     // The same alternative on another verdict is not shown.
     expect(resultView(gameIndex, { ...r, verdict: 'safe' }).alternative).toBeNull();
     expect(resultView(gameIndex, { ...r, alternative: null }).alternative).toBeNull();
+  });
+
+  it('prints no list and no re-plan line without a recipe', () => {
+    const r: SolveResult = { ...result('safe'), recipe: null, shape: [], materials: null, noRecipe: true, reference: { verdict: 'safe', successChance: 1 } };
+    const v = resultView(gameIndex, r);
+    expect(v.list).toBeNull();
+    expect(v.replan).toBeNull();
+    expect(v.materialsLine).toBeNull();
+    expect(renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result: r, dependencePending: false, dependenceCancelled: false, dependenceProgress: null }, elapsedMs: 0, onCancel: noop, onRetry: noop, onRetryDependence: noop }))).not.toContain('<ol');
   });
 });
 
@@ -428,7 +440,8 @@ describe('cost warning', () => {
     const v = expensive('safe', CHEAPER);
     expect(v.verdict).toBe('safe');
     expect(v.line.kind).toBe('safe');
-    expect(v.dependsOnBadge).toBeNull();
+    // The badge follows the dependence check alone, never the cost warning.
+    expect(v.dependsOnBadge === null).toBe(result('safe').dependsOn.length === 0);
     expect(v.costWarning?.text).toBe(STRINGS.verdict.costWarning(formatEstimate(2849.27)));
     expect(v.costWarning?.text).toContain(STRINGS.estimate);
     expect(v.costWarning?.cheaperHeading).toBe(STRINGS.verdict.costWarningCheaper);
@@ -480,7 +493,11 @@ describe('prism sets to farm', () => {
     );
     const state = { item: item(THING, ['X', 'J', 'Y+ench']), target: target('X', 'T', 'Y') };
     const r = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, { A: 0, B: 0 }, { index, checkDependence: false });
-    const v = resultView(index, r);
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(resultView(index, r).farm).toEqual(['B Prism']);
+    // The other working sets, in the solver's order, after the recommended one.
+    const a = index.prisms.find((p) => p.name === 'A Prism')?.id ?? 'A';
+    const v = resultView(index, { ...r, farmOptions: [r.prismsToFarm, [a]] });
     expect(v.farm).toEqual(['B Prism']);
     expect(v.farmAlternatives).toEqual(['A Prism']);
   });
@@ -545,10 +562,10 @@ describe('plan panel, errors and footer', () => {
     const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
     expect(ready).toContain(STRINGS.list.heading);
-    expect(ready).toContain('class="strategy-list"');
+    expect(ready).toContain('class="recipe-list"');
     const done = render({ kind: 'ready', result: result('done'), ...flags });
     expect(done).toContain(BADGE_TEXT.done.label);
-    expect(done).not.toContain('class="strategy-list"');
+    expect(done).not.toContain('class="recipe-list"');
     expect(done).not.toContain(STRINGS.list.replan);
   });
 

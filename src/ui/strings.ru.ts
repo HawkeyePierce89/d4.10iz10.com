@@ -232,6 +232,30 @@ export const STRINGS = {
       not: (inner: string) => `неверно, что ${inner}`,
     },
   },
+  /** The printed route as a straight recipe: one short line per step. */
+  recipe: {
+    /** An unwanted affix rolled along the way, not one of the starting item's own. */
+    leftover: 'выпавшее свойство',
+    /** The affix on the locked (Occultist) row. */
+    locked: 'закреплённое свойство',
+    /** `names` are already quoted. */
+    anyOf: (names: string) => `одно из ${names}`,
+    someOf: (need: number, names: string) => `${need} из ${names}`,
+    /** A fixed number of crafts. */
+    times: (n: number) => `${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
+    /** `want` is already formatted. */
+    untilWant: (want: string) => `повторять, пока не выпадет ${want}`,
+    need: (want: string) => `нужно ${want}`,
+    /** The repair of a step whose craft missed: `craft` is already formatted. */
+    repairReroll: (craft: string) => `если выпало другое — ${craft}, повторять, пока не выпадет нужное`,
+    repairRemoveAndAdd: (craft: string, again: string) => `если выпало другое — ${craft}, затем снова ${again}`,
+    lock: (want: string) => `закрепить ${want}`,
+    enchant: (applies: string, want: string) => `зачаровывать ${applies}, пока не предложат ${want}`,
+    /** `names` are already quoted; `chance` is already formatted. */
+    risk: (names: string, chance: string) => `Риск: этот шаг может изменить ${names}; шанс потери на этом шаге ${chance}`,
+    truncated: (steps: number) =>
+      `Рецепт длинный: не показано ещё ${steps} ${ruPlural(steps, 'шаг', 'шага', 'шагов')}. Выполните показанные шаги, затем обновите текущий предмет — план будет пересчитан от него.`,
+  },
 
   advanced: {
     heading: 'Дополнительно',

@@ -463,14 +463,14 @@ summary:focus-visible {
 }
 
 /* Long affix and prism names wrap, so the list never scrolls sideways. */
-.strategy-list,
+.recipe-list,
 .list-cases,
 .materials-line,
 .list-truncated {
   overflow-wrap: anywhere;
 }
 
-.strategy-list {
+.recipe-list {
   padding-left: var(--space-5);
   margin: 0;
 }

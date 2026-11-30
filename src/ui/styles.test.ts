@@ -138,10 +138,10 @@ describe('the stylesheet', () => {
     const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
     const wrap = rules.match(/([^{}]*)\{[^}]*overflow-wrap:\s*anywhere[^}]*\}/g) ?? [];
     const wrapped = wrap.join('\n');
-    for (const selector of ['.strategy-list', '.list-cases', '.list-truncated', '.materials-line']) expect(wrapped, selector).toContain(selector);
+    for (const selector of ['.recipe-list', '.list-cases', '.list-truncated', '.materials-line']) expect(wrapped, selector).toContain(selector);
     for (const m of rules.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
       const selector = m[1] ?? '';
-      if (!/\.(strategy-list|list-[\w-]+|route-plan|materials-line|replan)\b/.test(selector)) continue;
+      if (!/\.(recipe-list|list-[\w-]+|route-plan|materials-line|replan)\b/.test(selector)) continue;
       expect(m[2], selector).not.toMatch(/(^|[;\s])(min-|max-)?width\s*:/);
       expect(m[2], selector).not.toMatch(/white-space:\s*nowrap/);
     }

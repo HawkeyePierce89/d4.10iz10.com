@@ -7,8 +7,8 @@
 // - Every verdict has a glyph and a text label, so the states differ
 //   without colour; dependence on an unverified rule is a badge of its own.
 // - A prism shortfall is a non-blocking warning: it never changes the badge.
-// - The route is the numbered list (`strategyView.ts`), with the materials
-//   line and the re-plan line under it; nothing on the page asks for the
+// - The route is the numbered recipe (`recipeView.ts`), one line per step,
+//   with the materials line and the re-plan line under it; nothing on the page asks for the
 //   outcome of a step.
 
 import type { GameIndex } from '../data/gameData.ts';
@@ -21,7 +21,7 @@ import type { ExpectedMaterials, SolveReason, SolveResult, VerdictKind } from '.
 import { legalAffixNames } from './affixOptions.ts';
 import { formatChance, formatEstimate, formatNumber, prismName } from './format.ts';
 import type { InventoryInput, PlannerState } from './reducer.ts';
-import { strategyView, type StrategyView } from './strategyView.ts';
+import { recipeView, type RecipeView } from './recipeView.ts';
 import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS, type BadgeKind } from './strings.ru.ts';
 
 // --- Numbers and names ------------------------------------------------------
@@ -138,8 +138,8 @@ export interface ResultView {
   shortfalls: readonly ShortfallView[];
   /** Safe and safe if you farm: the route is impractically expensive; the badge stays safe. */
   costWarning: CostWarningView | null;
-  /** The printed route as a numbered list; null for done and impossible. */
-  list: StrategyView | null;
+  /** The printed route as a numbered recipe; null for done, impossible and the no-recipe state. */
+  list: RecipeView | null;
   /** The compact materials line under the list; null without a route. */
   materialsLine: string | null;
   /** The materials in detail (operations, crafts, enchants, prisms by kind), collapsed; null without a route. */
@@ -154,7 +154,7 @@ export interface ResultView {
 export interface AlternativeView {
   /** The collapsed block's summary, with the route's chance. */
   heading: string;
-  list: StrategyView;
+  list: RecipeView;
   materialsLine: string;
 }
 
@@ -182,7 +182,7 @@ function costWarningView(index: GameIndex, result: SolveResult): CostWarningView
 function alternativeView(index: GameIndex, result: SolveResult): AlternativeView | null {
   const alt = result.alternative;
   if (alt === null || result.verdict !== 'safeNeedsPrisms') return null;
-  return { heading: STRINGS.list.alternative(formatChance(alt.successChance)), list: strategyView(index, alt.strategy), materialsLine: materialsLine(alt.materials) };
+  return { heading: STRINGS.list.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsLine: materialsLine(alt.materials) };
 }
 
 export function resultView(index: GameIndex, result: SolveResult, flow: ResultFlow = {}): ResultView {
@@ -209,10 +209,10 @@ export function resultView(index: GameIndex, result: SolveResult, flow: ResultFl
       return { prism, expected, count: s.count, text: STRINGS.verdict.shortfall(prism, expected, s.count) };
     }),
     costWarning: costWarningView(index, result),
-    list: result.strategy === null ? null : strategyView(index, result.strategy),
+    list: result.recipe === null ? null : recipeView(index, result.recipe),
     materialsLine: result.materials === null ? null : materialsLine(result.materials),
     materials: result.materials === null ? null : materialLines(index, result.materials),
-    replan: result.strategy === null ? null : STRINGS.list.replan,
+    replan: result.recipe === null ? null : STRINGS.list.replan,
     alternative: alternativeView(index, result),
   };
 }
