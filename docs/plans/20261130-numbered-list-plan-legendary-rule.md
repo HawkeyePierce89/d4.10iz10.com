@@ -372,7 +372,7 @@ The constants and the rest of the selection:
 
 ### Task 9: Update documentation
 
-- [ ] README:
+- [x] README:
   - the opening paragraph: the list replaces the one-step card and the outcome clicks;
   - Confirmed rules: the corrected rarity rule, and the note that the Legendary recipe is not modelled; the four-affix limit applies to every rarity;
   - "How the route is chosen": the priorities, the statable class, the margin with its measured justification, the search budget, and exceptions;
@@ -381,14 +381,14 @@ The constants and the rest of the selection:
   - remove "How a reported outcome is handled", the prism-count decrement on reports, and the followed-step column of the performance table;
   - the new performance table, with and without the selection;
   - the exactness section: the new fixture, and the kept-row fixture retired.
-- [ ] `CLAUDE.md`:
+- [x] `CLAUDE.md`:
   - the layering notes for `SolveResult` (the strategy with its omission counts, the alternative, `dependenceChecked`; no `policy`; the `DependenceMain` shape);
   - `planFlow` without following;
   - the exactness paragraph: the new fixture and its recording commit; the kept-row fixture retired like v1;
   - the performance targets without `followPlan`, and the selection-cost rule (lower the budget rather than add a `KNOWN_OVER_TARGET` entry);
   - the list-model invariants: the equivalence check, the exact figures, the margin and budget constants, and the caps;
   - the context depends on item type and rarity.
-- [ ] No machine-specific paths in the docs.
+- [x] No machine-specific paths in the docs.
 
 ## Post-Completion
 
