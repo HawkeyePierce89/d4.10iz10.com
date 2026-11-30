@@ -214,33 +214,44 @@ export function sameArray<T>(a: readonly T[], b: readonly T[]): boolean {
 /**
  * The list as the page prints it: at most `MAX_LIST_ITEMS` top-level items
  * and `MAX_LIST_LINES` lines. Whole items are kept in order, cut before the
- * first item that would break either cap. A first item longer than the line
- * cap keeps its first exception cases up to the cap (and its own action);
- * the case it chooses on `start`, the item the list is planned from, is
- * always among them, so the shown item is right there (its other dropped
- * cases can make its action wrong elsewhere, which `omittedCases` reports).
- * The omission counts add what was left out to the counts the list already
- * had, so nothing is cut silently.
+ * first item that would break either cap. The shown part always reaches the
+ * item `start` (the item the list is planned from) needs, so it is right
+ * there: when the items up to that one do not fit whole, each of them keeps
+ * its first exception cases up to the room left (one line for each item still
+ * to come), and the case `start` chooses is always among its item's. A first
+ * item longer than the line cap is cut the same way when `start` needs none.
+ * The dropped cases can make a shown item wrong elsewhere, which
+ * `omittedCases` reports. The omission counts add what was left out to the
+ * counts the list already had, so nothing is cut silently.
  */
 export function truncateStrategy(strategy: Strategy, start: ListItemLike | null = null): Strategy {
   const total = strategyLines(strategy);
+  const choice = start === null ? null : listAction(strategy, start);
+  // The item the start needs and its case; past the item cap it cannot be shown.
+  const need = choice?.kind === 'do' && choice.item < MAX_LIST_ITEMS ? choice : null;
+  const target = need === null ? -1 : need.item;
+  // Lines the needed item takes at least: its own, and its chosen exception case.
+  const needLines = need === null ? 0 : 1 + Number((strategy.items[need.item] as ListItem).cases[need.case]?.exception === true);
   const kept: ListItem[] = [];
   let lines = 0;
   let cutCases = 0;
-  for (const it of strategy.items) {
+  strategy.items.forEach((it, i) => {
+    if (kept.length < i) return;
     const n = itemLines(it);
-    if (kept.length >= MAX_LIST_ITEMS || lines + n > MAX_LIST_LINES) {
-      if (kept.length === 0) {
-        const cases = cutItemCases(it, start === null || isListGoal(strategy.goal, start) || evalCondition(it.done, start) ? null : start);
-        kept.push({ ...it, cases });
-        lines = itemLines({ cases });
-        cutCases = n - lines;
-      }
-      break;
+    // The lines kept free for the items after this one up to the needed one.
+    const reserve = i < target ? target - i - 1 + needLines : 0;
+    if (kept.length < MAX_LIST_ITEMS && lines + n + reserve <= MAX_LIST_LINES) {
+      kept.push(it);
+      lines += n;
+      return;
     }
-    kept.push(it);
-    lines += n;
-  }
+    if (i > target && kept.length > 0) return;
+    const cases = cutItemCases(it, MAX_LIST_LINES - lines - reserve - 1, need !== null && i === target ? need.case : -1);
+    const m = itemLines({ cases });
+    kept.push({ ...it, cases });
+    lines += m;
+    cutCases += n - m;
+  });
   if (kept.length === strategy.items.length && lines === total) return strategy;
   return {
     ...strategy,
@@ -252,18 +263,16 @@ export function truncateStrategy(strategy: Strategy, start: ListItemLike | null 
 }
 
 /**
- * The cases a first item longer than the line cap keeps: its non-exception
- * cases and its first exception cases up to the cap, with the case `start`
- * chooses kept in place of the last of those when it would be cut.
+ * The cases a cut item keeps: its non-exception cases and its first
+ * exception cases up to `room`, with case `chosen` (-1 for none) kept in
+ * place of the last of those when it would be cut.
  */
-function cutItemCases(item: ListItem, start: ListItemLike | null): ListCase[] {
-  const room = MAX_LIST_LINES - 1;
+function cutItemCases(item: ListItem, room: number, chosen: number): ListCase[] {
   const exceptions: number[] = [];
   item.cases.forEach((c, k) => {
     if (c.exception) exceptions.push(k);
   });
   const keep = new Set(exceptions.slice(0, room));
-  const chosen = start === null ? -1 : item.cases.findIndex((c) => c.when === null || evalCondition(c.when, start));
   if (chosen >= 0 && item.cases[chosen]?.exception === true && !keep.has(chosen)) {
     keep.delete(exceptions[room - 1] as number);
     keep.add(chosen);
@@ -321,6 +330,8 @@ interface Draft {
 /** A finished item: its cases with their resolution, before the figures. */
 interface Built {
   applies: Pred;
+  /** A draft of the item carries its guard. */
+  guarded: boolean;
   cases: { when: Pred | null; act: Act; exception: boolean }[];
 }
 
@@ -843,6 +854,7 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
     ) {
       built.push({
         applies: anyOf([d.applies, next.applies]),
+        guarded: d.guarded || next.guarded,
         cases: [
           { when: d.applies, act: own.act, exception: false },
           ...next.exceptions.map((e) => ({ when: e.when, act: e.act, exception: true })),
@@ -852,7 +864,7 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
       i++;
       continue;
     }
-    built.push({ applies: d.applies, cases });
+    built.push({ applies: d.applies, guarded: d.guarded, cases });
   }
 
   const goal = actx.goalTokens.filter((t) => t >= 0).map((t) => vocab.members(t)[0] ?? '');
@@ -914,6 +926,7 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
       reachChance: figures.reach[i] ?? 0,
       risk,
       exception: cases.some((c) => c.exception),
+      guarded: (built[i] as Built).guarded,
     };
   });
   return { goal, items: list, plain: list.every((it) => !it.exception), omittedItems: 0, omittedLines: 0, omittedCases: 0 };

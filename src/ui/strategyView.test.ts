@@ -23,7 +23,7 @@ const free: ListCondition = { kind: 'notFull' };
 const wanted = (affixes: readonly string[], min: number): ListCondition => ({ kind: 'count', affixes, rows: 'item', min, max: null, group: 'wanted', prism: null, named: [] });
 
 function listItem(cases: readonly ListCase[], over: Partial<ListItem> = {}): ListItem {
-  return { done: free, cases, appliesTo: [], count: 1, expectedOperations: 1, reachChance: 1, risk: null, exception: cases.some((c) => c.exception), ...over };
+  return { done: free, cases, appliesTo: [], count: 1, expectedOperations: 1, reachChance: 1, risk: null, exception: cases.some((c) => c.exception), guarded: false, ...over };
 }
 
 function strategy(items: readonly ListItem[], over: Partial<Strategy> = {}): Strategy {
@@ -64,6 +64,28 @@ describe('the item shapes', () => {
     expect(item?.repeat).toBe(STRINGS.list.tries(formatEstimate(2.5)));
     // The repair is folded, not a sub-list case.
     expect(item?.cases).toEqual([]);
+  });
+
+  it('a guarded removal or reroll states when it stops, and a guarded repair is not folded', () => {
+    // Done once no unwanted affix is left, or once a wanted one sits on an unlocked row.
+    const guard: ListCondition = { kind: 'count', affixes: ['Strength'], rows: 'unlocked', min: 1, max: null, group: 'wanted', prism: null, named: [] };
+    const junk: ListCondition = { kind: 'count', affixes: ['Armor'], rows: 'unlocked', min: 0, max: 0, group: 'unwanted', prism: null, named: [] };
+    const done: ListCondition = { kind: 'any', of: [junk, guard] };
+    const strip = listItem([one(cube('removeAffix', null))], { appliesTo: ['Armor'], done, guarded: true });
+    const [guarded, plain] = strategyView(gameIndex, strategy([strip, { ...strip, guarded: false }])).items;
+    expect(guarded?.kind).toBe('removal');
+    expect(guarded?.until).toBe(STRINGS.list.until(conditionText(gameIndex, done)));
+    expect(guarded?.until).toContain('«Strength»');
+    expect(plain?.until).toBeNull();
+    // An add whose repair carries the guard prints the repair as a case with its condition.
+    const aim = ['Strength', 'to War Cry'];
+    const repair = one(cube('focusedReroll', AGGRESSIVE), aim, wanted(aim, 0));
+    const add = one(cube('addAffix', AGGRESSIVE), aim);
+    const item = strategyView(gameIndex, strategy([listItem([repair, add], { done, guarded: true })])).items[0];
+    expect(item?.kind).toBe('generic');
+    expect(item?.otherwise).toBeNull();
+    expect(item?.cases.map((c) => c.text)).toEqual([STRINGS.list.caseLine(conditionText(gameIndex, wanted(aim, 0)), `${op('focusedReroll')} + ${prismName(gameIndex, AGGRESSIVE)}; ${STRINGS.list.aimAny(quoted(aim))}`)]);
+    expect(item?.until).toBe(STRINGS.list.until(conditionText(gameIndex, done)));
   });
 
   it('a later item on the same "any of" group asks for one of the remaining ones', () => {
@@ -192,11 +214,11 @@ describe('risk marks and truncation', () => {
     expect(cut.truncated).toContain('3 пункта');
     expect(cut.truncated).toContain('17 строк');
     expect(renderToStaticMarkup(createElement(StrategyList, { view: cut }))).toContain('list-truncated');
-    // A first item cut by the line cap says it is right on the current item only, and to re-plan after one step.
+    // Items cut by the line cap: the list is right on the current item only, so re-plan after one step.
     const first = strategyView(gameIndex, strategy(items, { omittedItems: 2, omittedLines: 30, omittedCases: 21 })).truncated;
-    expect(first).toBe(STRINGS.list.truncatedFirst(2, 30, 21));
-    expect(first).toContain('21 условие пункта 1');
-    expect(first).toContain('один его шаг');
+    expect(first).toBe(STRINGS.list.truncatedCases(2, 30, 21));
+    expect(first).toContain('21 условие показанных пунктов');
+    expect(first).toContain('один шаг');
     const whole = strategyView(gameIndex, strategy(items));
     expect(whole.truncated).toBeNull();
     expect(renderToStaticMarkup(createElement(StrategyList, { view: whole }))).not.toContain('list-truncated');
@@ -221,13 +243,18 @@ describe('the regression cases', () => {
 
   it('recognises the shapes of real lists', () => {
     const boots = view(CASES.boots);
-    expect(boots.items.map((i) => i.kind)).toEqual(['removal', 'add', 'add', 'lock']);
+    // Item 3's repair is guarded (it stops once a wanted affix is on an unlocked row), so it is not folded and the item states when it stops.
+    expect(boots.items.map((i) => i.kind)).toEqual(['removal', 'add', 'generic', 'lock']);
     expect(boots.items[0]?.affixes).toBe('«Life Regeneration»');
-    expect(boots.items[2]?.otherwise).not.toBeNull();
+    expect(boots.items[2]?.otherwise).toBeNull();
+    expect(boots.items[2]?.cases).toHaveLength(1);
+    expect(boots.items[2]?.until).toContain('на незакреплённых строках есть хотя бы одно из свойств «Strength», «to War Cry»');
     expect(boots.items.every((i) => i.risk === null)).toBe(true);
     const junk = view(CASES.junkBoots);
     expect(junk.items[0]?.kind).toBe('removal');
     expect(junk.items[0]?.repeat).toBe(STRINGS.list.times(3));
+    // The strip is guarded: it states that it stops once a wanted affix is on an unlocked row.
+    expect(junk.items[0]?.until).not.toBeNull();
     expect(junk.items[2]?.aim).toBe(STRINGS.list.aimAny('«Strength», «to War Cry»'));
     expect(junk.items[3]?.aim).toBe(STRINGS.list.aimRemaining('«Strength», «to War Cry»'));
     expect(view(CASES.axeNoAdept).items.map((i) => i.kind)).toEqual(['add', 'enchant']);

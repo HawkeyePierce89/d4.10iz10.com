@@ -47,6 +47,7 @@ const listItem = (done: ListCondition, cases: ListCase[]): ListItem => ({
   reachChance: 1,
   risk: null,
   exception: cases.some((c) => c.exception),
+  guarded: false,
 });
 const plainCase = (action: ListAction, when: ListCondition | null = null, exception = false): ListCase => ({ when, action, aim: [], exception });
 const strategyOf = (items: ListItem[], goal: string[] = ['Goal']): Strategy => ({ goal, items, plain: items.every((i) => !i.exception), omittedItems: 0, omittedLines: 0, omittedCases: 0 });
@@ -424,6 +425,43 @@ describe('the size caps', () => {
     // A start whose case is already shown, or that the item's own action answers, cuts as without a start.
     expect(truncateStrategy(big, at('J3'))).toEqual(truncateStrategy(big));
     expect(truncateStrategy(big, at('Other'))).toEqual(truncateStrategy(big));
+  });
+
+  it('the cut list always reaches the item the starting item needs', () => {
+    const exceptions = (tag: string, n: number) => Array.from({ length: n }, (_, i) => plainCase(cube(`${tag}${i}`), count([`${tag}${i}`], 'unlocked', 1, null), true));
+    const at = (affix: string): ItemState => ring([affix]);
+    const action = (list: Strategy, start: ItemState) => {
+      const choice = listAction(list, start);
+      return choice?.kind === 'do' ? choice.action : choice;
+    };
+    // Items 1 and 2 are done on the start (no Skip on it), item 1 longer than the cap; the start needs item 3's case 70.
+    const skipped: ListCondition = { kind: 'not', of: count(['Skip'], 'unlocked', 1, null) };
+    const first = listItem(skipped, [...exceptions('A', 100), plainCase(cube('a'))]);
+    const second = listItem(skipped, [...exceptions('B', 30), plainCase(cube('b'))]);
+    const third = listItem({ kind: 'any', of: [] }, [...exceptions('C', 100), plainCase(cube('c'))]);
+    const big = strategyOf([first, second, third, listItem({ kind: 'any', of: [] }, [plainCase(cube('d'))])]);
+    const start = at('C70');
+    const cut = truncateStrategy(big, start);
+    expect(action(cut, start)).toEqual(cube('C70'));
+    expect(action(big, start)).toEqual(cube('C70'));
+    expect(cut.items).toHaveLength(3);
+    expect(strategyLines(cut)).toBe(MAX_LIST_LINES);
+    // Item 1 keeps what leaves a line for item 2 and two for item 3 (its own and the case the start needs).
+    expect(cut.items[0]?.cases).toEqual([...first.cases.slice(0, MAX_LIST_LINES - 4), first.cases[100] as ListCase]);
+    expect(cut.items[1]?.cases).toEqual([second.cases[30] as ListCase]);
+    expect(cut.items[2]?.cases).toEqual([third.cases[70] as ListCase, third.cases[100] as ListCase]);
+    expect(cut.omittedItems).toBe(1);
+    expect(cut.omittedLines).toBe(strategyLines(big) - MAX_LIST_LINES);
+    expect(cut.omittedCases).toBe(230 - (MAX_LIST_LINES - 3));
+    // Without a start, or where the start needs item 1, only item 1 is shown, cut as before.
+    expect(truncateStrategy(big).items).toHaveLength(1);
+    expect(truncateStrategy(big, ring(['Skip'])).items).toHaveLength(1);
+    // Whole items that fit before the needed one are kept whole.
+    const short = strategyOf([listItem(skipped, [...exceptions('A', 10), plainCase(cube('a'))]), second, third]);
+    const shortCut = truncateStrategy(short, start);
+    expect(shortCut.items.slice(0, 2)).toEqual(short.items.slice(0, 2));
+    expect(action(shortCut, start)).toEqual(cube('C70'));
+    expect(strategyLines(shortCut)).toBe(MAX_LIST_LINES);
   });
 
   it('the item cap keeps the first items and counts the rest', () => {

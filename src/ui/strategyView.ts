@@ -155,7 +155,8 @@ function shapeOf(item: ListItem): { kind: ListItemKind; main: ListCase; repair: 
   if (last === undefined) throw new Error('a list item without cases');
   const all = (test: (c: ListCase) => boolean): boolean => base.length > 0 && base.every(test);
   const add = base.find((c) => isCube(c, 'addAffix'));
-  if (add !== undefined) {
+  // A guarded repair stops where its shape does not say (a wanted affix on a row it can hit): its condition is printed instead.
+  if (add !== undefined && !item.guarded) {
     const others = base.filter((c) => c !== add);
     const repair = others.length === 1 && others[0] !== undefined && isCube(others[0], 'focusedReroll', 'chaoticReroll', 'removeAffix') ? others[0] : null;
     if (others.length === 0 || repair !== null) return { kind: 'add', main: add, repair };
@@ -203,7 +204,7 @@ function itemView(index: GameIndex, item: ListItem, goal: readonly string[], see
     optional: item.reachChance < 1 - 1e-9 ? STRINGS.list.maySkip : null,
     aim: aimText(main.aim, seen),
     otherwise: repair === null ? null : STRINGS.list.otherwise(actionText(index, repair.action, goal), main.aim.length > 1),
-    until: kind === 'generic' ? STRINGS.list.until(conditionText(index, item.done)) : null,
+    until: kind === 'generic' || item.guarded ? STRINGS.list.until(conditionText(index, item.done)) : null,
     cases: item.cases.filter((c) => c !== main && c !== repair).map((c) => ({ text: caseText(index, c, goal), exception: c.exception })),
     risk: item.risk === null ? null : STRINGS.list.risk(namesText(item.risk.affixes), formatChance(item.risk.lossChance)),
   };
@@ -220,7 +221,7 @@ export function strategyView(index: GameIndex, strategy: Strategy): StrategyView
   const { omittedItems, omittedLines, omittedCases } = strategy;
   const truncated =
     omittedCases > 0
-      ? STRINGS.list.truncatedFirst(omittedItems, omittedLines, omittedCases)
+      ? STRINGS.list.truncatedCases(omittedItems, omittedLines, omittedCases)
       : omittedItems > 0 || omittedLines > 0
         ? STRINGS.list.truncated(omittedItems, omittedLines)
         : null;

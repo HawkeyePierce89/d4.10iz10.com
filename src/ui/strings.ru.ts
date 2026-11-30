@@ -195,9 +195,9 @@ export const STRINGS = {
     riskLabel: 'Рискованный шаг',
     truncated: (items: number, lines: number) =>
       `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}). Выполните показанную часть, затем обновите текущий предмет — план будет пересчитан от него.`,
-    /** The first item alone was longer than the cap: `cases` of its conditions are not shown. */
-    truncatedFirst: (items: number, lines: number, cases: number) =>
-      `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}), в том числе ${cases} ${ruPlural(cases, 'условие', 'условия', 'условий')} пункта 1. Поэтому пункт 1 верен только для текущего предмета: сделайте один его шаг, затем обновите текущий предмет — план будет пересчитан от него.`,
+    /** Shown items were cut to fit the cap: `cases` of their conditions are not shown. */
+    truncatedCases: (items: number, lines: number, cases: number) =>
+      `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}), в том числе ${cases} ${ruPlural(cases, 'условие', 'условия', 'условий')} показанных пунктов. Поэтому план верен только для текущего предмета: сделайте по нему один шаг, затем обновите текущий предмет — план будет пересчитан от него.`,
     replan: 'Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
     /** `chance` is already formatted. */
     alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас (шанс без потерь ${chance})`,

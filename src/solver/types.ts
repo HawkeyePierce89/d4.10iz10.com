@@ -205,6 +205,12 @@ export interface ListItem {
   risk: ListRisk | null;
   /** The item has an exception case. */
   exception: boolean;
+  /**
+   * The item's removal or reroll also stops once a wanted affix sits on an
+   * unlocked row its prism matches (the rule's guard), which its shape does
+   * not say, so the page states `done`.
+   */
+  guarded: boolean;
 }
 
 /**
@@ -222,9 +228,10 @@ export interface Strategy {
   /** Printed lines left out by the size caps. */
   omittedLines: number;
   /**
-   * Exception cases of the first item left out because that item alone is
-   * longer than the line cap (counted in `omittedLines` too). Above 0, the
-   * shown first item is right on the starting item only.
+   * Exception cases of shown items left out because the items up to the one
+   * the starting item needs did not fit the line cap whole (counted in
+   * `omittedLines` too). Above 0, the shown list is right on the starting
+   * item only.
    */
   omittedCases: number;
 }
