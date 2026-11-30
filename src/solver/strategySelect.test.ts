@@ -12,6 +12,7 @@ import {
   abstractItem,
   compileStrategy,
   listAction,
+  planPolicy,
   policyWalk,
   resolveAbstractAction,
   selectStrategy,
@@ -73,11 +74,11 @@ const exceptionCases = (list: Strategy): number => list.items.reduce((m, it) => 
 /** The invariants of a selection against its π*. */
 function expectSelection(input: SelectionInput, sel: StrategySelection, budget = STRATEGY_SEARCH_BUDGET, margin = STATABLE_COST_MARGIN): void {
   const { g } = input;
-  const star = figures(input, input.policy);
+  const star = figures(input, planPolicy(input.plan));
   expect(sel.evaluations).toBeGreaterThanOrEqual(1);
   expect(sel.evaluations).toBeLessThanOrEqual(budget);
   expectInduces(g, sel.policy, sel.strategy);
-  expect(sel.truncated).toEqual(truncateStrategy(sel.strategy));
+  expect(sel.truncated).toEqual(truncateStrategy(sel.strategy, input.concreteStart));
   expect(structuredClone(sel.strategy)).toEqual(sel.strategy);
 
   // The figures are the printed route's own, and the list's items add up to them.
@@ -106,7 +107,7 @@ function expectSelection(input: SelectionInput, sel: StrategySelection, budget =
   }
 
   // Never harder to state than π*.
-  const starList = compileStrategy(g, input.policy, g.start, input.concreteStart);
+  const starList = compileStrategy(g, planPolicy(input.plan), g.start, input.concreteStart);
   expect(exceptionCases(sel.strategy)).toBeLessThanOrEqual(exceptionCases(starList));
   if (exceptionCases(sel.strategy) === exceptionCases(starList)) expect(sel.strategy.items.length).toBeLessThanOrEqual(starList.items.length);
 }
@@ -135,10 +136,10 @@ describe('selecting the printed route of every regression case and probe', () =>
     const sel = selectStrategy(boots);
     expect(sel.origin).toBe('rules');
     expect(sel.strategy.plain).toBe(true);
-    expect(sel.strategy.items.length).toBeLessThan(compileStrategy(boots.g, boots.policy, boots.g.start, boots.concreteStart).items.length);
+    expect(sel.strategy.items.length).toBeLessThan(compileStrategy(boots.g, planPolicy(boots.plan), boots.g.start, boots.concreteStart).items.length);
     // Case 6's π* needs exception cases; the printed route needs fewer.
     const junk = selectionInput(optimalPolicy(CASES.junkBoots) as OptimalPolicy);
-    expect(exceptionCases(selectStrategy(junk).strategy)).toBeLessThan(exceptionCases(compileStrategy(junk.g, junk.policy, junk.g.start, junk.concreteStart)));
+    expect(exceptionCases(selectStrategy(junk).strategy)).toBeLessThan(exceptionCases(compileStrategy(junk.g, planPolicy(junk.plan), junk.g.start, junk.concreteStart)));
   });
 
   it('never spends more evaluations than the budget', () => {
@@ -190,7 +191,7 @@ describe('a rule order within the margin', () => {
   const actx = buildContext({ index, assumptions: DEFAULT_ASSUMPTIONS }, start, target('T'), ['P', 'Q']);
   const g = new GraphExplorer(actx, toAbstract(actx, start)).graph((a) => a.safe && a.action.kind === 'cube');
   const plan = planSafe(g);
-  const input: SelectionInput = { g, policy: plan.ssp.policy, plan: { kind: 'safe', plan }, concreteStart: start };
+  const input: SelectionInput = { g, plan: { kind: 'safe', plan }, concreteStart: start };
   const starList = compileStrategy(g, plan.ssp.policy, g.start, start);
   const starOperations = plan.ssp.operations[g.start] as number;
 

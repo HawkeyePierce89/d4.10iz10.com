@@ -77,7 +77,7 @@ export interface PlanFlowState {
   ticket: FlowTicket;
   inputs: PlanInputs;
   /** The result on the page; null while its solve runs. */
-  shown: { result: SolveResult } | null;
+  shown: SolveResult | null;
   /** The main solve; `done` too when there is nothing to solve (no target); `cancelled` until a retry or an edit. */
   main: 'running' | 'done' | 'error' | 'cancelled';
   /** The main solve's error, as the page shows it. */
@@ -159,7 +159,7 @@ export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): Pla
       const needed = !result.dependenceChecked;
       return {
         ...state,
-        shown: { result },
+        shown: result,
         main: 'done',
         dependence: needed ? 'pending' : 'notNeeded',
         dependenceRequest: needed ? dependenceRequestOf(state.ticket, state.inputs, result) : null,
@@ -170,7 +170,7 @@ export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): Pla
       if (!sameTicket(event.ticket, state.ticket) || state.dependenceRequest === null || state.shown === null) return state;
       return {
         ...state,
-        shown: { ...state.shown, result: { ...state.shown.result, dependsOn: event.dependsOn, dependenceChecked: true } },
+        shown: { ...state.shown, dependsOn: event.dependsOn, dependenceChecked: true },
         dependence: 'done',
         dependenceRequest: null,
         progress: null,
@@ -194,7 +194,7 @@ export function planFlowReducer(state: PlanFlowState, event: PlanFlowEvent): Pla
       if (state.dependence !== 'cancelled' || state.shown === null) return state;
       // A new run of the same inputs, so an answer to the cancelled check is stale.
       const ticket = { key: state.ticket.key, run: state.ticket.run + 1 };
-      return { ...state, ticket, dependence: 'pending', dependenceRequest: dependenceRequestOf(ticket, state.inputs, state.shown.result), progress: null };
+      return { ...state, ticket, dependence: 'pending', dependenceRequest: dependenceRequestOf(ticket, state.inputs, state.shown), progress: null };
     }
   }
 }
@@ -240,7 +240,7 @@ export function flowStatus(state: PlanFlowState, current: PlanInputs): PlanStatu
   if (state.shown === null) return { kind: 'solving', progress: solveProgress };
   return {
     kind: 'ready',
-    result: state.shown.result,
+    result: state.shown,
     dependencePending: state.dependence === 'pending',
     dependenceCancelled: state.dependence === 'cancelled',
     dependenceProgress: progress?.request === 'dependence' ? progress.value : null,

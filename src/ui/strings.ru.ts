@@ -165,8 +165,6 @@ export const STRINGS = {
     heading: 'План',
     noPrism: 'без призмы',
     occultist: 'Оккультист',
-    /** `rest` more names are not shown. */
-    andMore: (rest: number) => `и ещё ${rest}`,
     /** Fixed repeats of a step. */
     times: (n: number) => `${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
     /** `operations` is already formatted. */
@@ -184,6 +182,8 @@ export const STRINGS = {
     lockedRow: 'закреплённую строку',
     rowOf: (names: string) => `строку ${names}`,
     rowOfAny: (names: string) => `строку с одним из: ${names}`,
+    /** Rows of several classes: the order decides which one is taken. */
+    rowOfFirst: (names: string) => `строку с первым найденным из (по этому порядку): ${names}`,
     intoAny: (names: string) => `одно из: ${names}`,
     /** The item's other cases, before its main action. */
     casesNote: 'Сначала проверьте условия ниже по порядку; если подходит одно из них, сделайте его действие вместо основного:',
@@ -195,6 +195,9 @@ export const STRINGS = {
     riskLabel: 'Рискованный шаг',
     truncated: (items: number, lines: number) =>
       `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}). Выполните показанную часть, затем обновите текущий предмет — план будет пересчитан от него.`,
+    /** The first item alone was longer than the cap: `cases` of its conditions are not shown. */
+    truncatedFirst: (items: number, lines: number, cases: number) =>
+      `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}), в том числе ${cases} ${ruPlural(cases, 'условие', 'условия', 'условий')} пункта 1. Поэтому пункт 1 верен только для текущего предмета: сделайте один его шаг, затем обновите текущий предмет — план будет пересчитан от него.`,
     replan: 'Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
     /** `chance` is already formatted. */
     alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас (шанс без потерь ${chance})`,
@@ -218,6 +221,10 @@ export const STRINGS = {
       full: 'на предмете четыре свойства',
       and: ' и ',
       or: ' или ',
+      /** An empty "all": the condition always holds. */
+      always: 'в любом случае',
+      /** An empty "any": the condition never holds. */
+      never: 'никогда',
       not: (inner: string) => `неверно, что ${inner}`,
     },
   },
@@ -270,7 +277,7 @@ export const ASSUMPTION_TEXT: Readonly<Record<AssumptionId, AssumptionText>> = {
   sourceRowProbability: {
     label: 'Выбор строки в кубе',
     description: 'Как куб выбирает строку среди подходящих.',
-    choices: { uniform: 'Все подходящие строки равновероятны', worstCase: 'Худший случай: задеть можно любую подходящую строку, шанс задеть строку показывается полным (шансы и стоимость маршрутов считаются как при равновероятном выборе)' },
+    choices: { uniform: 'Все подходящие строки равновероятны', worstCase: 'Худший случай: задеть можно любую подходящую строку (на план и показанные шансы не влияет: шансы и стоимость маршрутов считаются как при равновероятном выборе)' },
   },
   weights: {
     label: 'Веса свойств',

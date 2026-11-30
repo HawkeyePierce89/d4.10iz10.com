@@ -49,7 +49,7 @@ const listItem = (done: ListCondition, cases: ListCase[]): ListItem => ({
   exception: cases.some((c) => c.exception),
 });
 const plainCase = (action: ListAction, when: ListCondition | null = null, exception = false): ListCase => ({ when, action, aim: [], exception });
-const strategyOf = (items: ListItem[], goal: string[] = ['Goal']): Strategy => ({ goal, items, plain: items.every((i) => !i.exception), omittedItems: 0, omittedLines: 0 });
+const strategyOf = (items: ListItem[], goal: string[] = ['Goal']): Strategy => ({ goal, items, plain: items.every((i) => !i.exception), omittedItems: 0, omittedLines: 0, omittedCases: 0 });
 
 const ring = (rows: string[]): ItemState => item('Ring', rows);
 
@@ -144,6 +144,28 @@ describe('the occupation measure', () => {
     expect(x[0]).toBeCloseTo(8 / 3, 9);
     expect(x[1]).toBeCloseTo(4 / 3, 9);
     expect(x[2]).toBeCloseTo(2 / 3, 9);
+  });
+
+  it('gives a non-goal state where the policy stops the chance the route ends there', () => {
+    // 0: 0.5 to goal (1), 0.25 to 2 (no action there), 0.25 stay.
+    const m = mdp(
+      [false, true, false],
+      [
+        [
+          act([
+            [1, 0.5],
+            [2, 0.25],
+            [0, 0.25],
+          ]),
+        ],
+        [],
+        [act([[1, 1]])],
+      ],
+    );
+    const x = policyOccupation(m, [0, -1, -1], 0);
+    expect(x[0]).toBeCloseTo(4 / 3, 9);
+    expect(x[1]).toBeCloseTo(2 / 3, 9);
+    expect(x[2]).toBeCloseTo(1 / 3, 9);
   });
 
   it('refuses a policy that only repeats a state', () => {
@@ -380,6 +402,28 @@ describe('the size caps', () => {
     expect(cut.items[0]?.cases).toEqual(cases.slice(0, MAX_LIST_LINES - 1).concat([cases[100] as ListCase]));
     expect(cut.omittedItems).toBe(1);
     expect(cut.omittedLines).toBe(102 - MAX_LIST_LINES);
+    expect(cut.omittedCases).toBe(100 - (MAX_LIST_LINES - 1));
+  });
+
+  it('a cut first item keeps the case it chooses on the starting item', () => {
+    const cases = [...Array.from({ length: 100 }, (_, i) => plainCase(cube(`e${i}`), count([`J${i}`], 'unlocked', 1, null), true)), plainCase(cube('own'))];
+    const big = strategyOf([listItem({ kind: 'any', of: [] }, cases), listItem({ kind: 'any', of: [] }, [plainCase(cube('next'))])]);
+    const at = (affix: string): ItemState => ring([affix]);
+    // The start chooses exception 90, past the cap: it takes the last kept exception's place.
+    const start = at('J90');
+    const cut = truncateStrategy(big, start);
+    expect(strategyLines(cut)).toBe(MAX_LIST_LINES);
+    expect(cut.items[0]?.cases).toEqual([...cases.slice(0, MAX_LIST_LINES - 2), cases[90] as ListCase, cases[100] as ListCase]);
+    const action = (list: Strategy) => {
+      const choice = listAction(list, start);
+      return choice?.kind === 'do' ? choice.action : choice;
+    };
+    expect(action(cut)).toEqual(cube('e90'));
+    expect(action(big)).toEqual(cube('e90'));
+    expect([cut.omittedItems, cut.omittedLines, cut.omittedCases]).toEqual([1, 102 - MAX_LIST_LINES, 100 - (MAX_LIST_LINES - 1)]);
+    // A start whose case is already shown, or that the item's own action answers, cuts as without a start.
+    expect(truncateStrategy(big, at('J3'))).toEqual(truncateStrategy(big));
+    expect(truncateStrategy(big, at('Other'))).toEqual(truncateStrategy(big));
   });
 
   it('the item cap keeps the first items and counts the rest', () => {

@@ -3,7 +3,9 @@
 // conditions on the concrete item. At every item reached the list says what
 // to do, a loss happens only on an item marked risky, and the measured
 // success frequency matches the printed chance: within 4 standard errors for
-// a risky route, exactly 1 for a safe one (criterion 3).
+// a risky route, exactly 1 for a safe one (criterion 3). Each item's printed
+// repeat count holds on every walk to the goal, and its reach chance matches
+// the share of walks that reached it, within 4 standard errors.
 
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
@@ -82,6 +84,14 @@ function expectFollowed(name: string, x: Printed, walks: number, gap = 0): void 
   } else {
     expect(Math.abs(tally.frequency - chance), name).toBeLessThanOrEqual(4 * tally.standardError + gap);
   }
+  // Each item's printed repeat count holds on every walk to the goal, and its
+  // reach chance ("может не понадобиться") matches the walks that reached it.
+  expect(tally.countFaults, name).toEqual([]);
+  x.sel.strategy.items.forEach((it, k) => {
+    const p = Math.min(1, Math.max(0, it.reachChance));
+    const measured = (tally.reached[k] as number) / walks;
+    expect(Math.abs(measured - p), `${name}: item ${k + 1} reach`).toBeLessThanOrEqual(4 * Math.sqrt((p * (1 - p)) / walks) + gap + 1e-9);
+  });
 }
 
 describe('following the printed list of every regression case and probe', () => {

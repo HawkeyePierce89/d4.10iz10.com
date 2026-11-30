@@ -116,8 +116,7 @@ describe('the plan flow', () => {
     const result = run(flow.solveRequest);
     expect(result.dependenceChecked).toBe(false);
     const solved = planFlowReducer(flow, { type: 'solved', ticket: flow.ticket, result });
-    expect(solved.shown).toEqual({ result });
-    expect(solved.shown?.result).toBe(result);
+    expect(solved.shown).toBe(result);
     expect(solved.main).toBe('done');
     expect(solved.dependence).toBe('pending');
     expect(solved.dependenceRequest?.ticket).toEqual(flow.ticket);
@@ -129,8 +128,8 @@ describe('the plan flow', () => {
   it('ignores stale answers', () => {
     const flow = rerun();
     const stale = firstFlow(c).ticket;
-    const result = firstFlow(c).shown?.result;
-    if (result === undefined) throw new Error('no result');
+    const result = firstFlow(c).shown;
+    if (result === null) throw new Error('no result');
     const events: PlanFlowEvent[] = [
       { type: 'solved', ticket: stale, result },
       { type: 'dependenceChecked', ticket: stale, dependsOn: ['families'] },
@@ -248,8 +247,8 @@ describe('the plan flow', () => {
       expect(cancelled.dependenceRequest).toBeNull();
       expect(cancelled.progress).toBeNull();
       expect(flowStatus(cancelled, planner)).toEqual({ kind: 'cancelled' });
-      const result = firstFlow(c).shown?.result;
-      if (result === undefined) throw new Error('no result');
+      const result = firstFlow(c).shown;
+      if (result === null) throw new Error('no result');
       expect(planFlowReducer(cancelled, { type: 'solved', ticket: flow.ticket, result })).toBe(cancelled);
       expect(planFlowReducer(cancelled, { type: 'failed', ticket: flow.ticket, message: 'boom' })).toBe(cancelled);
       // A second cancel is a no-op.
@@ -264,7 +263,7 @@ describe('the plan flow', () => {
       expect(cancelled.dependenceRequest).toBeNull();
       expect(cancelled.progress).toBeNull();
       expect(cancelled.shown).toBe(solved.shown);
-      expect(cancelled.shown?.result.dependenceChecked).toBe(false);
+      expect(cancelled.shown?.dependenceChecked).toBe(false);
       const status = readyOf(cancelled, planner);
       expect(status.dependenceCancelled).toBe(true);
       expect(status.dependencePending).toBe(false);
@@ -297,7 +296,7 @@ describe('the plan flow', () => {
       const result = run(flow.solveRequest);
       expect(planFlowReducer(retried, { type: 'solved', ticket: flow.ticket, result })).toBe(retried);
       expect(planFlowReducer(retried, progressOf(flow, 'solve'))).toBe(retried);
-      expect(planFlowReducer(retried, { type: 'solved', ticket: retried.ticket, result }).shown?.result).toBe(result);
+      expect(planFlowReducer(retried, { type: 'solved', ticket: retried.ticket, result }).shown).toBe(result);
       // Retry is a no-op unless the solve was cancelled.
       expect(planFlowReducer(flow, { type: 'retry' })).toBe(flow);
       expect(planFlowReducer(firstFlow(c), { type: 'retry' })).toBe(firstFlow(c));
@@ -323,8 +322,8 @@ describe('the plan flow', () => {
       expect(planFlowReducer(retried, { type: 'dependenceChecked', ticket: solved.ticket, dependsOn: ['families'] })).toBe(retried);
       const checked = planFlowReducer(retried, { type: 'dependenceChecked', ticket: retried.ticket, dependsOn: ['families'] });
       expect(checked.dependence).toBe('done');
-      expect(checked.shown?.result.dependsOn).toEqual(['families']);
-      expect(checked.shown?.result.dependenceChecked).toBe(true);
+      expect(checked.shown?.dependsOn).toEqual(['families']);
+      expect(checked.shown?.dependenceChecked).toBe(true);
       // Its progress is kept, under the new run.
       expect(planFlowReducer(retried, progressOf(retried, 'dependence', dependenceProgress())).progress).toEqual({ request: 'dependence', value: dependenceProgress() });
       // A no-op unless the check was cancelled.
@@ -377,7 +376,7 @@ describe('the plan flow', () => {
       expect(flowStatus(solving, planner)).toEqual({ kind: 'solving', progress: null });
       expect(flowStatus(planFlowReducer(solving, { type: 'cancel' }), planner)).toEqual({ kind: 'cancelled' });
       const ready = readyOf(firstFlow(c), planner);
-      expect(ready).toEqual({ kind: 'ready', result: firstFlow(c).shown?.result, dependencePending: true, dependenceCancelled: false, dependenceProgress: null });
+      expect(ready).toEqual({ kind: 'ready', result: firstFlow(c).shown, dependencePending: true, dependenceCancelled: false, dependenceProgress: null });
       const dependence = readyOf(planFlowReducer(firstFlow(c), progressOf(firstFlow(c), 'dependence', dependenceProgress())), planner);
       expect(dependence.dependenceProgress).toEqual(dependenceProgress());
       const checked = planFlowReducer(firstFlow(c), { type: 'dependenceChecked', ticket: firstFlow(c).ticket, dependsOn: [] });

@@ -11,7 +11,7 @@ import type { ListAction, ListCase, ListCondition, ListItem, Strategy } from '..
 import { StrategyList } from './components/StrategyList.tsx';
 import { formatChance, formatEstimate, operationName, prismName, quoted } from './format.ts';
 import { STRINGS } from './strings.ru.ts';
-import { conditionText, namesText, NAMES_SHOWN, strategyView } from './strategyView.ts';
+import { conditionText, namesText, strategyView } from './strategyView.ts';
 
 const PROTECTOR = prismId("Protector's Tuning Prism");
 const AGGRESSIVE = prismId('Aggressive Tuning Prism');
@@ -27,7 +27,7 @@ function listItem(cases: readonly ListCase[], over: Partial<ListItem> = {}): Lis
 }
 
 function strategy(items: readonly ListItem[], over: Partial<Strategy> = {}): Strategy {
-  return { goal: GOAL, items, plain: items.every((i) => !i.exception), omittedItems: 0, omittedLines: 0, ...over };
+  return { goal: GOAL, items, plain: items.every((i) => !i.exception), omittedItems: 0, omittedLines: 0, omittedCases: 0, ...over };
 }
 
 const one = (c: ListCase['action'], aim: readonly string[] = [], when: ListCondition | null = null, exception = false): ListCase => ({ when, action: c, aim, exception });
@@ -106,7 +106,7 @@ describe('the item shapes', () => {
     const locked: ListAction = { kind: 'occultist', row: { kind: 'locked' }, into: ['Dodge Chance', 'Maximum Life'] };
     const v = strategyView(gameIndex, strategy([listItem([one(into, ['Strength'])]), listItem([one(locked, ['Maximum Life'])])]));
     expect(v.items.map((i) => i.kind)).toEqual(['enchant', 'enchant']);
-    expect(v.items[0]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.enchant(STRINGS.list.rowOfAny('«Armor», «Fire Resistance», «Cold Resistance»'), '«Strength»')}`);
+    expect(v.items[0]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.enchant(STRINGS.list.rowOfFirst('«Armor», «Fire Resistance», «Cold Resistance»'), '«Strength»')}`);
     expect(v.items[1]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.enchant(STRINGS.list.lockedRow, STRINGS.list.intoAny('«Dodge Chance», «Maximum Life»'))}`);
   });
 
@@ -149,10 +149,28 @@ describe('conditions and names', () => {
     expect(conditionText(gameIndex, { kind: 'all', of: [free, { kind: 'any', of: [{ kind: 'slotFree' }, free] }] })).toBe(`${t.notFull}${t.and}(${t.slotFree}${t.or}${t.notFull})`);
   });
 
-  it('shows at most a few names, then how many more', () => {
-    const names = ['A', 'B', 'C', 'D', 'E', 'F'];
-    expect(namesText(names)).toBe(`${quoted(names.slice(0, NAMES_SHOWN))} ${STRINGS.list.andMore(names.length - NAMES_SHOWN)}`);
+  it('shows every name, once: the player checks them all on the item', () => {
+    const names = Array.from({ length: 23 }, (_, i) => `N${i}`);
+    expect(namesText(names)).toBe(quoted(names));
     expect(namesText(['A', 'A'])).toBe('«A»');
+    const many = { kind: 'count', rows: 'unlocked', min: 0, max: 0, affixes: names, named: [], group: 'wanted', prism: null } as const;
+    const text = conditionText(gameIndex, many);
+    for (const n of names) expect(text).toContain(`«${n}»`);
+  });
+
+  it('prints an empty condition as always or never, never as nothing', () => {
+    const t = STRINGS.list.cond;
+    expect(conditionText(gameIndex, { kind: 'all', of: [] })).toBe(t.always);
+    expect(conditionText(gameIndex, { kind: 'any', of: [] })).toBe(t.never);
+    expect(conditionText(gameIndex, { kind: 'not', of: { kind: 'any', of: [] } })).toBe(t.not(t.never));
+  });
+
+  it('a row of one class needs any of its names; of several classes, the first found in order', () => {
+    const single: ListAction = { kind: 'occultist', row: { kind: 'unlocked', choices: [['Fire Resistance', 'Cold Resistance']] }, into: 'keep' };
+    const two: ListAction = { kind: 'occultist', row: { kind: 'unlocked', choices: [['Life On Hit'], ['Cold Resistance']] }, into: 'keep' };
+    const [a, b] = strategyView(gameIndex, strategy([listItem([one(single)]), listItem([one(two)])])).items;
+    expect(a?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.keep(STRINGS.list.rowOfAny('«Fire Resistance», «Cold Resistance»'))}`);
+    expect(b?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.keep(STRINGS.list.rowOfFirst('«Life On Hit», «Cold Resistance»'))}`);
   });
 });
 
@@ -174,8 +192,11 @@ describe('risk marks and truncation', () => {
     expect(cut.truncated).toContain('3 пункта');
     expect(cut.truncated).toContain('17 строк');
     expect(renderToStaticMarkup(createElement(StrategyList, { view: cut }))).toContain('list-truncated');
-    // A cut first item leaves lines out but no whole item.
-    expect(strategyView(gameIndex, strategy(items, { omittedItems: 0, omittedLines: 5 })).truncated).toBe(STRINGS.list.truncated(0, 5));
+    // A first item cut by the line cap says it is right on the current item only, and to re-plan after one step.
+    const first = strategyView(gameIndex, strategy(items, { omittedItems: 2, omittedLines: 30, omittedCases: 21 })).truncated;
+    expect(first).toBe(STRINGS.list.truncatedFirst(2, 30, 21));
+    expect(first).toContain('21 условие пункта 1');
+    expect(first).toContain('один его шаг');
     const whole = strategyView(gameIndex, strategy(items));
     expect(whole.truncated).toBeNull();
     expect(renderToStaticMarkup(createElement(StrategyList, { view: whole }))).not.toContain('list-truncated');

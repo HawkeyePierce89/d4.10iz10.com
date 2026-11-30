@@ -31,6 +31,8 @@ export interface Walk {
   end: WalkEnd;
   /** Actions taken (an Occultist enchant repeated until offered counts once). */
   steps: number;
+  /** Per list item, the actions the walk took on it. */
+  fired: number[];
 }
 
 /**
@@ -131,12 +133,13 @@ export function walkStrategy(input: WalkInput, rng: Rng): Walk {
   const { ctx, target, strategy } = input;
   let state = input.start;
   let lastItem = -1;
+  const fired = new Array<number>(strategy.items.length).fill(0);
   for (let steps = 0; ; steps++) {
-    if (isGoalMet(state, target)) return { end: { kind: 'goal' }, steps };
+    if (isGoalMet(state, target)) return { end: { kind: 'goal' }, steps, fired };
     if (input.ends?.(state) === true) {
       const it = strategy.items[lastItem];
       if (it?.risk == null) throw new WalkFault(`the route ends without the goal after item ${lastItem + 1}, which is not marked risky`);
-      return { end: { kind: 'ended', item: lastItem }, steps };
+      return { end: { kind: 'ended', item: lastItem }, steps, fired };
     }
     if (steps >= input.maxSteps) throw new WalkFault(`no end after ${input.maxSteps} steps`);
     const choice = listAction(strategy, state);
@@ -146,12 +149,13 @@ export function walkStrategy(input: WalkInput, rng: Rng): Walk {
     if (analysis === null) throw new WalkFault(`item ${choice.item + 1} names an illegal action on ${JSON.stringify(state.rows)}: ${JSON.stringify(action)}`);
     const o = draw(analysis.outcomes, rng);
     lastItem = choice.item;
+    fired[choice.item] = (fired[choice.item] as number) + 1;
     const lost = keptRowChanged(state, action, o, target);
     if (lost !== null) {
       const risk = strategy.items[choice.item]?.risk ?? null;
       if (risk === null) throw new WalkFault(`item ${choice.item + 1} lost ${lost} but is not marked risky`);
       if (!risk.affixes.includes(lost)) throw new WalkFault(`item ${choice.item + 1} lost ${lost}, which its risk mark does not name (${risk.affixes.join(', ')})`);
-      return { end: { kind: 'lost', item: choice.item, affix: lost }, steps: steps + 1 };
+      return { end: { kind: 'lost', item: choice.item, affix: lost }, steps: steps + 1, fired };
     }
     state = o.state;
   }
@@ -177,18 +181,32 @@ export interface WalkTally {
   standardError: number;
   /** Mean actions per walk. */
   meanSteps: number;
+  /** Per list item, the walks that took an action on it (against its printed `reachChance`). */
+  reached: number[];
+  /** Walks to the goal that did an item with a printed `count` another number of times, described (at most 5). */
+  countFaults: string[];
 }
 
 /** Play the list `walks` times with one seeded RNG and tally the successes against the printed chance `chance`. */
 export function tallyWalks(input: WalkInput, walks: number, rng: Rng, chance: number): WalkTally {
   let goals = 0;
   let steps = 0;
+  const items = input.strategy.items;
+  const reached = new Array<number>(items.length).fill(0);
+  const countFaults: string[] = [];
   for (let i = 0; i < walks; i++) {
     const w = walkStrategy(input, rng);
-    if (w.end.kind === 'goal') goals++;
     steps += w.steps;
+    w.fired.forEach((f, k) => {
+      if (f > 0) reached[k] = (reached[k] as number) + 1;
+    });
+    if (w.end.kind !== 'goal') continue;
+    goals++;
+    items.forEach((it, k) => {
+      if (it.count !== null && w.fired[k] !== it.count && countFaults.length < 5) countFaults.push(`item ${k + 1}: printed ${it.count} times, done ${w.fired[k]} times`);
+    });
   }
-  return { walks, goals, frequency: goals / walks, standardError: Math.sqrt((chance * (1 - chance)) / walks), meanSteps: steps / walks };
+  return { walks, goals, frequency: goals / walks, standardError: Math.sqrt((chance * (1 - chance)) / walks), meanSteps: steps / walks, reached, countFaults };
 }
 
 /** An input of the list tests, with its assumptions spelled out. */

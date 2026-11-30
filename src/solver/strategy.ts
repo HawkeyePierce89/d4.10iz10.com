@@ -206,39 +206,35 @@ export function strategyShape(strategy: Pick<Strategy, 'items'>): string[] {
   );
 }
 
-/** The two shapes are equal. */
-export function sameShape(a: readonly string[], b: readonly string[]): boolean {
+/** The two arrays hold the same elements in the same order. */
+export function sameArray<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 /**
- * The list as the page prints it: at most `maxItems` top-level items and
- * `maxLines` lines. Whole items are kept in order, cut before the first item
- * that would break either cap; a first item longer than the line cap keeps
- * its first exception cases up to the cap (and its own action). The omission counts add what was left out to the
- * counts the list already had, so nothing is cut silently.
+ * The list as the page prints it: at most `MAX_LIST_ITEMS` top-level items
+ * and `MAX_LIST_LINES` lines. Whole items are kept in order, cut before the
+ * first item that would break either cap. A first item longer than the line
+ * cap keeps its first exception cases up to the cap (and its own action);
+ * the case it chooses on `start`, the item the list is planned from, is
+ * always among them, so the shown item is right there (its other dropped
+ * cases can make its action wrong elsewhere, which `omittedCases` reports).
+ * The omission counts add what was left out to the counts the list already
+ * had, so nothing is cut silently.
  */
-export function truncateStrategy(strategy: Strategy, maxItems: number = MAX_LIST_ITEMS, maxLines: number = MAX_LIST_LINES): Strategy {
+export function truncateStrategy(strategy: Strategy, start: ListItemLike | null = null): Strategy {
   const total = strategyLines(strategy);
   const kept: ListItem[] = [];
   let lines = 0;
+  let cutCases = 0;
   for (const it of strategy.items) {
     const n = itemLines(it);
-    if (kept.length >= maxItems || lines + n > maxLines) {
-      if (kept.length === 0 && maxItems > 0) {
-        // A first item longer than the line cap: its exception cases up to
-        // the cap, and the cases on its own line (its rule's action).
-        const cases: ListCase[] = [];
-        let used = 1;
-        for (const c of it.cases) {
-          if (c.exception) {
-            if (used + 1 > maxLines) continue;
-            used++;
-          }
-          cases.push(c);
-        }
+    if (kept.length >= MAX_LIST_ITEMS || lines + n > MAX_LIST_LINES) {
+      if (kept.length === 0) {
+        const cases = cutItemCases(it, start === null || isListGoal(strategy.goal, start) || evalCondition(it.done, start) ? null : start);
         kept.push({ ...it, cases });
-        lines = used;
+        lines = itemLines({ cases });
+        cutCases = n - lines;
       }
       break;
     }
@@ -251,7 +247,28 @@ export function truncateStrategy(strategy: Strategy, maxItems: number = MAX_LIST
     items: kept,
     omittedItems: strategy.omittedItems + strategy.items.length - kept.length,
     omittedLines: strategy.omittedLines + total - lines,
+    omittedCases: strategy.omittedCases + cutCases,
   };
+}
+
+/**
+ * The cases a first item longer than the line cap keeps: its non-exception
+ * cases and its first exception cases up to the cap, with the case `start`
+ * chooses kept in place of the last of those when it would be cut.
+ */
+function cutItemCases(item: ListItem, start: ListItemLike | null): ListCase[] {
+  const room = MAX_LIST_LINES - 1;
+  const exceptions: number[] = [];
+  item.cases.forEach((c, k) => {
+    if (c.exception) exceptions.push(k);
+  });
+  const keep = new Set(exceptions.slice(0, room));
+  const chosen = start === null ? -1 : item.cases.findIndex((c) => c.when === null || evalCondition(c.when, start));
+  if (chosen >= 0 && item.cases[chosen]?.exception === true && !keep.has(chosen)) {
+    keep.delete(exceptions[room - 1] as number);
+    keep.add(chosen);
+  }
+  return item.cases.filter((c, k) => !c.exception || keep.has(k));
 }
 
 // --- Compiling a policy ----------------------------------------------------------
@@ -552,13 +569,20 @@ class Vocabulary {
   }
 }
 
+/** The token of the row an Occultist rule takes on view `v`, from `choices` in order; -1 when it names none there. */
+function actRow(locked: boolean, choices: readonly number[], v: View): number {
+  if (locked) return v.enchanted;
+  if (v.enchanted >= 0) return -1;
+  for (const t of choices) if ((v.unlocked[t] as number) > 0) return t;
+  return -1;
+}
+
 function resolveAct(act: Act, v: View): string | null {
   const { rule } = act;
   if (rule.kind === 'cube') return `c:${rule.recipe.id}`;
-  if (rule.locked) return v.enchanted < 0 ? null : `o:e${v.enchanted}:${rule.into}`;
-  if (v.enchanted >= 0) return null;
-  for (const t of act.choices) if ((v.unlocked[t] as number) > 0) return `o:l${t}:${rule.into}`;
-  return null;
+  const row = actRow(rule.locked, act.choices, v);
+  if (row < 0) return null;
+  return `o:${rule.locked ? 'e' : 'l'}${row}:${rule.into}`;
 }
 
 function plainAction(vocab: Vocabulary, act: Act): ListAction {
@@ -870,8 +894,7 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
       else for (const t of vocab.junkOf(rule.recipe.prism)) if ((v.unlocked[t] as number) > 0) on.add(t);
     } else {
       if (rule.into !== 'keep') aim.add(rule.into);
-      const key = resolveAct(c.act, v) ?? '';
-      const row = Number(/^o:[el](\d+):/.exec(key)?.[1] ?? -1);
+      const row = actRow(rule.locked, c.act.choices, v);
       if (row >= 0) on.add(row);
     }
     const loss = (figures.loss[s] ?? 0) > 0;
@@ -893,7 +916,7 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
       exception: cases.some((c) => c.exception),
     };
   });
-  return { goal, items: list, plain: list.every((it) => !it.exception), omittedItems: 0, omittedLines: 0 };
+  return { goal, items: list, plain: list.every((it) => !it.exception), omittedItems: 0, omittedLines: 0, omittedCases: 0 };
 }
 
 // --- Figures ---------------------------------------------------------------------
@@ -1101,10 +1124,14 @@ export const STATABLE_COST_MARGIN = 0.1;
 /** The plan π* comes from: the safe plan or the risky plan on the selection's graph. */
 export type SelectionPlan = { kind: 'safe'; plan: SafePlan } | { kind: 'risky'; plan: RiskyPlan };
 
+/** π* of a selection plan: an action index per state of its graph (for a risky plan, of its cost MDP); -1 where the route ends. */
+export function planPolicy(plan: SelectionPlan): readonly number[] {
+  return plan.kind === 'safe' ? plan.plan.ssp.policy : plan.plan.policy;
+}
+
 export interface SelectionInput {
   g: ExploredGraph;
-  /** π*: an action index per state of `g` (for a risky plan, of its cost MDP); -1 where the route ends. */
-  policy: readonly number[];
+  /** π* comes from it (`planPolicy`). */
   plan: SelectionPlan;
   /** The item `g.start` stands for. */
   concreteStart: ItemState;
@@ -1190,7 +1217,8 @@ export function selectStrategy(input: SelectionInput, options: SelectionOptions 
   const start = g.start;
   const n = g.goal.length;
   const length = plan.kind === 'risky' ? plan.plan.costMdp.goal.length : n;
-  const optimal = Array.from({ length }, (_, s) => input.policy[s] ?? -1);
+  const star = planPolicy(plan);
+  const optimal = Array.from({ length }, (_, s) => star[s] ?? -1);
   reporter?.stage('strategy');
 
   // --- Per-state helpers, built lazily.
@@ -1417,7 +1445,7 @@ export function selectStrategy(input: SelectionInput, options: SelectionOptions 
   const better = (t: OrderTrial, than: OrderTrial): boolean => t.candidate !== null && (than.candidate === null || compare(t.candidate, than.candidate) < 0);
   let current = tryOrder(r0);
   let open = current !== null;
-  if (current !== null && !sameOrder(r0, r1)) {
+  if (current !== null && !sameArray(r0, r1)) {
     const t = tryOrder(r1);
     if (t === null) open = false;
     else if (better(t, current)) current = t;
@@ -1480,7 +1508,7 @@ export function selectStrategy(input: SelectionInput, options: SelectionOptions 
     origin: best.origin,
     policy: best.policy,
     strategy: best.strategy,
-    truncated: truncateStrategy(best.strategy),
+    truncated: truncateStrategy(best.strategy, concreteStart),
     evaluations,
     operations: best.figures.operations,
     prisms: best.figures.prisms,
@@ -1491,6 +1519,3 @@ export function selectStrategy(input: SelectionInput, options: SelectionOptions 
 
 const RELATIVE_TIE = 1e-9;
 
-function sameOrder(a: readonly number[], b: readonly number[]): boolean {
-  return a.length === b.length && a.every((x, i) => x === b[i]);
-}

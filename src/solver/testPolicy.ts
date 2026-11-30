@@ -85,7 +85,10 @@ export function optimalPolicy(input: PolicyInput): OptimalPolicy | null {
     const p = planRisky(g);
     return (p.success[g.start] ?? 0) > 0 ? { g, plan: p } : null;
   });
-  const best = [...options].sort((x, y) => (y.value.plan.success[y.value.g.start] ?? 0) - (x.value.plan.success[x.value.g.start] ?? 0))[0];
+  // As `solveCore`: the highest chance, then π*'s expected operations.
+  const chance = (o: (typeof options)[number]): number => o.value.plan.success[o.value.g.start] ?? 0;
+  const operations = (o: (typeof options)[number]): number => o.value.plan.ssp.operations[o.value.g.start] ?? Infinity;
+  const best = [...options].sort((x, y) => chance(y) - chance(x) || operations(x) - operations(y))[0];
   return best === undefined ? null : { kind: 'risky', g: best.value.g, policy: best.value.plan.policy, state, risky: best.value.plan };
 }
 
@@ -93,8 +96,22 @@ export function optimalPolicy(input: PolicyInput): OptimalPolicy | null {
 export function selectionInput(p: OptimalPolicy): SelectionInput {
   return {
     g: p.g,
-    policy: p.policy,
     plan: p.risky === null ? { kind: 'safe', plan: planSafe(p.g) } : { kind: 'risky', plan: p.risky },
     concreteStart: p.state,
   };
+}
+
+/**
+ * The risky π* with the prisms at hand alone (the at-hand alternative of a
+ * safe-if-you-farm result), or null when it reaches nothing.
+ */
+export function atHandRiskyPolicy(input: PolicyInput): OptimalPolicy | null {
+  const { state, target, inventory } = input;
+  const assumptions = input.assumptions ?? DEFAULT_ASSUMPTIONS;
+  const all = gameIndex.prisms.map((p) => p.id);
+  const available = new Set(all.filter((p) => isPrismAvailable(inventory, p)));
+  const actx = buildContext({ index: gameIndex, assumptions }, state, target, all);
+  const g = new GraphExplorer(actx, toAbstract(actx, state)).graph((a) => a.prism === null || available.has(a.prism));
+  const plan = planRisky(g);
+  return (plan.success[g.start] ?? 0) > 0 ? { kind: 'risky', g, policy: plan.policy, state, risky: plan } : null;
 }

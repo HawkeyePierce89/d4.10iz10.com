@@ -24,9 +24,6 @@ import type { ListAction, ListCase, ListCondition, ListItem, ListRow, Strategy }
 import { formatChance, formatEstimate, operationName, prismName, quoted } from './format.ts';
 import { STRINGS } from './strings.ru.ts';
 
-/** How many names a list of affixes shows before "и ещё N". */
-export const NAMES_SHOWN = 4;
-
 export type ListItemKind = 'removal' | 'add' | 'reroll' | 'lock' | 'enchant' | 'generic';
 
 export interface ListCaseView {
@@ -59,16 +56,16 @@ export interface ListItemView {
 
 export interface StrategyView {
   items: readonly ListItemView[];
-  /** The line saying how much was left out, and to re-plan after the printed part; null when nothing was. */
+  /** The line saying how much was left out, and when to re-plan (after one step when the first item was cut); null when nothing was. */
   truncated: string | null;
 }
 
-/** Names in guillemets, at most `NAMES_SHOWN`, then "и ещё N". */
+/**
+ * Every name, once, in guillemets. None is hidden: the names decide a
+ * condition, a row or a success, and the player checks them on the item.
+ */
 export function namesText(names: readonly string[]): string {
-  const unique = [...new Set(names)];
-  const shown = unique.slice(0, NAMES_SHOWN);
-  const rest = unique.length - shown.length;
-  return rest > 0 ? `${quoted(shown)} ${STRINGS.list.andMore(rest)}` : quoted(shown);
+  return quoted([...new Set(names)]);
 }
 
 /** The starting item's own names first, then the other members. */
@@ -76,10 +73,16 @@ function namedFirst(named: readonly string[], affixes: readonly string[]): strin
   return [...named, ...affixes.filter((a) => !named.includes(a))];
 }
 
+/**
+ * The row an Occultist action takes. The list takes the first of its row
+ * classes found on an unlocked row, so with several classes the order is
+ * printed: the first name found in the printed order is of that class.
+ */
 function rowText(row: ListRow): string {
   if (row.kind === 'locked') return STRINGS.list.lockedRow;
   const names = row.choices.flat();
-  return names.length === 1 ? STRINGS.list.rowOf(namesText(names)) : STRINGS.list.rowOfAny(namesText(names));
+  if (names.length === 1) return STRINGS.list.rowOf(namesText(names));
+  return row.choices.length > 1 ? STRINGS.list.rowOfFirst(namesText(names)) : STRINGS.list.rowOfAny(namesText(names));
 }
 
 /** One action as a phrase: "Remove Affix + Protector's Tuning Prism", or what to do at the Occultist. */
@@ -105,7 +108,7 @@ function countSet(c: Extract<ListCondition, { kind: 'count' }>, index: GameIndex
 
 function grouped(c: ListCondition, index: GameIndex): string {
   const text = conditionText(index, c);
-  return c.kind === 'all' || c.kind === 'any' ? `(${text})` : text;
+  return (c.kind === 'all' || c.kind === 'any') && c.of.length > 0 ? `(${text})` : text;
 }
 
 /** A condition as the player checks it on the item. */
@@ -127,9 +130,9 @@ export function conditionText(index: GameIndex, c: ListCondition): string {
     case 'notFull':
       return t.notFull;
     case 'all':
-      return c.of.map((x) => grouped(x, index)).join(t.and);
+      return c.of.length === 0 ? t.always : c.of.map((x) => grouped(x, index)).join(t.and);
     case 'any':
-      return c.of.map((x) => grouped(x, index)).join(t.or);
+      return c.of.length === 0 ? t.never : c.of.map((x) => grouped(x, index)).join(t.or);
     case 'not': {
       const inner = c.of;
       if (inner.kind === 'notFull') return t.full;
@@ -214,6 +217,12 @@ export function strategyView(index: GameIndex, strategy: Strategy): StrategyView
     for (const c of item.cases) if (c.aim.length > 1) seen.add(aimKey(c.aim));
     return view;
   });
-  const left = strategy.omittedItems > 0 || strategy.omittedLines > 0;
-  return { items, truncated: left ? STRINGS.list.truncated(strategy.omittedItems, strategy.omittedLines) : null };
+  const { omittedItems, omittedLines, omittedCases } = strategy;
+  const truncated =
+    omittedCases > 0
+      ? STRINGS.list.truncatedFirst(omittedItems, omittedLines, omittedCases)
+      : omittedItems > 0 || omittedLines > 0
+        ? STRINGS.list.truncated(omittedItems, omittedLines)
+        : null;
+  return { items, truncated };
 }

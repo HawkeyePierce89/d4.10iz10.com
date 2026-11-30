@@ -15,7 +15,7 @@ import { planSafe, policyUse } from './cost.ts';
 import { riskyPolicyUse } from './risky.ts';
 import { toExpectedMaterials } from './steps.ts';
 import { compileStrategy, listAction, MAX_LIST_ITEMS, MAX_LIST_LINES, resolveAbstractAction, selectStrategy, strategyLines, strategyShape, truncateStrategy } from './strategy.ts';
-import { optimalPolicy } from './testPolicy.ts';
+import { atHandRiskyPolicy, optimalPolicy, selectionInput } from './testPolicy.ts';
 import { concreteAction } from './testStrategyWalk.ts';
 import type { ExpectedMaterials, ListAction, SolveResult, Strategy } from './types.ts';
 
@@ -415,7 +415,7 @@ describe('the printed route', () => {
         const p = optimalPolicy(c);
         if (p === null) throw new Error(`${c.name}: no route`);
         const plan = p.risky === null ? { kind: 'safe' as const, plan: planSafe(p.g) } : { kind: 'risky' as const, plan: p.risky };
-        const sel = selectStrategy({ g: p.g, policy: p.policy, plan, concreteStart: p.state });
+        const sel = selectStrategy({ g: p.g, plan, concreteStart: p.state });
         expect(r.strategy, c.name).toEqual(sel.truncated);
         expect(r.shape, c.name).toEqual(strategyShape(sel.strategy));
         expect(r.materials, c.name).toEqual(toExpectedMaterials(sel.operations, sel.prisms, sel.materials));
@@ -450,7 +450,7 @@ describe('the printed route', () => {
       const r = run(c.state, c.target, c.inventory, {}, { checkDependence: false, strategyBudget: 1 });
       const p = optimalPolicy(c);
       if (p === null) throw new Error(`${c.name}: no route`);
-      expect(r.strategy, c.name).toEqual(truncateStrategy(compileStrategy(p.g, p.policy, p.g.start, p.state)));
+      expect(r.strategy, c.name).toEqual(truncateStrategy(compileStrategy(p.g, p.policy, p.g.start, p.state), p.state));
     }
   });
 
@@ -460,13 +460,13 @@ describe('the printed route', () => {
     expect(r.verdict).toBe('safeNeedsPrisms');
     const alt = r.alternative;
     if (alt === null) throw new Error('no alternative');
-    // The same as the risky result of the inventory without the missing prisms to farm.
-    const atHand = run(c.state, c.target, { ...c.inventory, ...Object.fromEntries(r.prismsToFarm.map((p) => [p, 0])) }, {}, { checkDependence: false });
-    if (atHand.verdict === 'risky') {
-      expect(alt.strategy).toEqual(atHand.strategy);
-      expect(alt.successChance).toBe(atHand.successChance);
-      expect(alt.materials).toEqual(atHand.materials);
-    }
+    // The printed route the selection picks from the at-hand risky π*.
+    const p = atHandRiskyPolicy(c);
+    if (p === null) throw new Error('no at-hand risky route');
+    const sel = selectStrategy(selectionInput(p));
+    expect(alt.strategy).toEqual(sel.truncated);
+    expect(alt.successChance).toBe(sel.successChance);
+    expect(alt.materials).toEqual(toExpectedMaterials(sel.operations, sel.prisms, sel.materials));
     expect(alt.successChance).toBeGreaterThan(0);
     expect(alt.successChance).toBeLessThan(1);
   });

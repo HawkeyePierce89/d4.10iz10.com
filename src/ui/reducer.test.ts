@@ -186,9 +186,10 @@ describe('replaceItem and reset', () => {
     const next = run(s, { type: 'replaceItem', item: after });
     expect(next.item).toEqual(after);
     expect(next.inventory).toEqual(s.inventory);
-    // @ts-expect-error The reducer has no `reportOutcome` action any more.
+    // The typecheck enforces this: the reducer has no `reportOutcome` action any more.
+    // @ts-expect-error `reportOutcome` is not a PlannerAction.
     const removed: PlannerAction = { type: 'reportOutcome', item: after, prism: adept };
-    expect(removed.type).toBe('reportOutcome');
+    void removed;
   });
 
   it('resets to the initial state', () => {

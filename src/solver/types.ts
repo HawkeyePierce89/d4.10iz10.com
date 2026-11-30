@@ -221,4 +221,10 @@ export interface Strategy {
   omittedItems: number;
   /** Printed lines left out by the size caps. */
   omittedLines: number;
+  /**
+   * Exception cases of the first item left out because that item alone is
+   * longer than the line cap (counted in `omittedLines` too). Above 0, the
+   * shown first item is right on the starting item only.
+   */
+  omittedCases: number;
 }

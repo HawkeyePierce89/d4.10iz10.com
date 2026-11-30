@@ -43,7 +43,7 @@ The planner ranks routes by the player's priorities first and by simplicity only
    π\* is always admissible, so the choice never loses safety and never lowers the chance. The printed route is the admissible candidate with the fewest exception cases (see below), then the fewest items, operations and prisms. The search is deterministic and stops after `STRATEGY_SEARCH_BUDGET` = 48 candidate evaluations. The budget counts evaluations, not time, so the printed route does not depend on the machine's speed.
 4. **Exceptions.** When no admissible route is statable, the list still prints the chosen route exactly. Where the rules would do something else, an item gets a sub-list case ("if …: …") whose condition singles out the states concerned (which unwanted affixes are present, the slot, a free row and, if nothing shorter works, the exact leftover affixes). Such a case is an exception. `compileStrategy` checks that the list does exactly what the chosen route does at every item state it can reach, and a mismatch is a solver fault, not a silent difference.
 
-Every figure on the page describes the printed route, not π\*: the success chance, the expected operations and prisms, the prism shortfalls and the cost warning come from the printed route's own evaluation, and each item's reach chance, expected operations and loss chance come from its expected visits.
+Every figure on the page describes the printed route, not π\*: the success chance, the expected operations and prisms, the prism shortfalls and the cost warning's estimate come from the printed route's own evaluation, and each item's reach chance, expected operations and loss chance come from its expected visits.
 
 The 10 % margin was measured on 81 inputs (the regression cases and probes and 70 seeded random items, 39 of them risky; `src/solver/strategy.bounds.test.ts` logs the figures):
 
@@ -60,9 +60,9 @@ When an Add or the Occultist may land on any of several interchangeable affixes 
 
 ### Expensive safe routes
 
-When the recommended safe route is estimated to take more than `EXPENSIVE_ROUTE_OPERATIONS` (1,000) crafting operations (`src/solver/solve.ts`), the verdict stays safe and a warning shows the estimate. The warning also lists up to three prisms you have at zero whose availability alone would make the safe route cheaper, best first, each with its own estimate, or says that no single missing prism helps. When the graph with every prism exceeds the state cap, the prisms are not evaluated, and the warning says so instead of claiming that none helps.
+When the recommended safe route is estimated to take more than `EXPENSIVE_ROUTE_OPERATIONS` (1,000) crafting operations (`src/solver/solve.ts`), the verdict stays safe and a warning shows the estimate. The warning also lists up to three prisms you have at zero whose availability alone would make the safe route cheaper, best first, each with its own estimate, or says that no single missing prism helps. A prism's estimate is the fastest safe route with it (π\*), compared with the fastest safe route without it; the route printed with that prism may cost up to the selection margin (10 %) more. When the graph with every prism exceeds the state cap, the prisms are not evaluated, and the warning says so instead of claiming that none helps.
 
-The warning rarely fires. Under the kept-row model no regression case or probe comes near the threshold: the route it was set for, Legendary pants with every prism at zero (about 2,850 operations), has no safe route any more and is risky. The largest safe route in a seeded sample of 400 random inputs was about 181 operations. The tests exercise the warning through a lowered threshold (the `expensiveRouteOperations` solve option, which the page never sets).
+The warning rarely fires. Under the kept-row model no regression case or probe comes near the threshold: the route it was set for, Legendary pants with every prism at zero (about 2,850 operations), has no safe route any more and is risky. Under the list model the largest safe route in the exactness corpus (300 seeded random inputs) is about 227 operations (general slot 62). The tests exercise the warning through a lowered threshold (the `expensiveRouteOperations` solve option, which the page never sets).
 
 ### The page
 
@@ -94,7 +94,7 @@ An item that some outcomes never reach is marked "может не понадоб
 
 Under "safe if you farm", a collapsed block holds the at-hand risky list and its chance, with its own truncation line when needed.
 
-The page prints at most 40 top-level items (`MAX_LIST_ITEMS`) and at most 80 lines in all (`MAX_LIST_LINES`), where a top-level item is one line and each sub-list case one more. A longer list is cut before the first item that would break either cap, keeping whole items in order. It is never cut silently: the truncation line says how many items and lines were left out, and tells you to follow the printed part, then update the current item and plan again from there. The rare ring with four affixes is such a list: 26 items and 196 lines, of which the page shows the first 5 items. In the 300-item exactness corpus, 6 lists exceed 80 lines and none exceeds 40 items.
+The page prints at most 40 top-level items (`MAX_LIST_ITEMS`) and at most 80 lines in all (`MAX_LIST_LINES`), where a top-level item is one line and each sub-list case one more. A longer list is cut before the first item that would break either cap, keeping whole items in order. It is never cut silently: the truncation line says how many items and lines were left out, and tells you to follow the printed part, then update the current item and plan again from there. A single first item longer than 80 lines keeps its first exception cases, with the case your current item needs always among them, and its own action. Its other cases are left out, so its action can be wrong on a later item: the truncation line then says how many of its conditions were left out, and tells you to do one step of item 1, then update the current item and plan again. Names are never shortened: a condition, a row or an aim lists every affix it means. When an Occultist action can take a row of several kinds, the list names them in order, and you take the first one found on the item. The rare ring with four affixes is such a list: 26 items and 196 lines, of which the page shows the first 5 items. In the 300-item exactness corpus, 6 lists exceed 80 lines and none exceeds 40 items.
 
 Every chance and every expected count is labelled as an estimate. The styles have light and dark colour schemes (`prefers-color-scheme`) with text contrast of at least 4.5:1 (checked by `src/ui/styles.test.ts`) and visible focus outlines.
 
@@ -128,7 +128,7 @@ Requires Node 24.2 or newer (`scripts/data/fetch.ts` uses `import.meta.main`). T
 ```sh
 npm install
 npm run dev            # Vite dev server
-npm test               # all tests (Vitest, node environment), about 6 to 7 minutes; PERF=off npm test skips the timing assertions
+npm test               # all tests (Vitest, node environment), about 5 to 7 minutes; PERF=off npm test skips the timing assertions
 npm run test:coverage  # tests with coverage; 80% threshold on src/rules, src/solver, scripts/data
 npm run typecheck      # strict TypeScript check (tsc -b); this is the project's lint step
 npm run build          # typecheck, vite build, then the offline and build-settings checks of dist/

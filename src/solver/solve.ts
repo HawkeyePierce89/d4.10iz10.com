@@ -56,7 +56,7 @@ import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph }
 import { createProgressReporter, type ProgressReporter, type ProgressSink, type SolveStage } from './progress.ts';
 import { planRisky, type RiskyPlan } from './risky.ts';
 import { toExpectedMaterials } from './steps.ts';
-import { sameShape, selectStrategy, strategyShape, type SelectionPlan, type StrategySelection } from './strategy.ts';
+import { sameArray, selectStrategy, strategyShape, type SelectionPlan, type StrategySelection } from './strategy.ts';
 import type { CheaperPrism, CostWarning, ExpectedMaterials, PrismShortfall, RiskyAlternative, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
@@ -108,10 +108,10 @@ function reporterFor(sink: ProgressSink | undefined): ProgressReporter | undefin
  * Estimated expected crafting operations above which a safe route is
  * impractically expensive and carries a cost warning (`SolveResult.costWarning`).
  *
- * Under the kept-row model no regression case or probe is above it: the
- * route it was chosen for, case 4's pants with every prism at zero (about
- * 2,850 operations), is risky now, and the largest safe route in a seeded
- * sample of 400 random inputs was about 181 operations. So the warning
+ * No regression case or probe is above it: the route it was chosen for,
+ * case 4's pants with every prism at zero (about 2,850 operations), is
+ * risky now, and the largest safe route in the exactness corpus (300 seeded
+ * random inputs) is about 227 operations. So the warning
  * rarely fires in practice; the tests exercise it through a lowered
  * threshold (`SolveOptions.expensiveRouteOperations`).
  */
@@ -217,11 +217,11 @@ interface Core {
 }
 
 /** The printed route of π* (`policy`, from `plan`) on graph `g` (`selectStrategy`). */
-function select(core: Core, g: ExploredGraph, policy: readonly number[], plan: SelectionPlan): StrategySelection {
+function select(core: Core, g: ExploredGraph, plan: SelectionPlan): StrategySelection {
   const { reporter, strategyBudget } = core;
   return core.time('strategy', () =>
     selectStrategy(
-      { g, policy, plan, concreteStart: core.state },
+      { g, plan, concreteStart: core.state },
       { ...(reporter === undefined ? {} : { reporter }), ...(strategyBudget === undefined ? {} : { budget: strategyBudget }) },
     ),
   );
@@ -240,7 +240,7 @@ function printedRoute(core: Core, sel: StrategySelection): Pick<SolveResult, 'st
 }
 
 function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
-  const sel = select(core, g, plan.ssp.policy, { kind: 'safe', plan });
+  const sel = select(core, g, { kind: 'safe', plan });
   return core.time('safeResult', () => ({ ...emptyResult('safe'), ...printedRoute(core, sel) }));
 }
 
@@ -287,14 +287,14 @@ export function cheaperPrisms(fullSafe: ExploredGraph, base: { g: ExploredGraph;
 /** The printed risky route of `plan` on graph `g`; null when no route reaches the goal. */
 function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult | null {
   if ((plan.success[g.start] ?? 0) <= 0) return null;
-  const sel = select(core, g, plan.policy, { kind: 'risky', plan });
+  const sel = select(core, g, { kind: 'risky', plan });
   return core.time('riskyResult', () => ({ ...emptyResult('risky'), ...printedRoute(core, sel) }));
 }
 
 /** The at-hand risky route of a safe-if-you-farm result, as its own list; null when none reaches the goal. */
 function riskyAlternative(core: Core, g: ExploredGraph, plan: RiskyPlan): RiskyAlternative | null {
   if ((plan.success[g.start] ?? 0) <= 0) return null;
-  const sel = select(core, g, plan.policy, { kind: 'risky', plan });
+  const sel = select(core, g, { kind: 'risky', plan });
   return { strategy: sel.truncated, successChance: sel.successChance, materials: toExpectedMaterials(sel.operations, sel.prisms, sel.materials) };
 }
 
@@ -519,7 +519,7 @@ export function checkDependence(
       dependsOn.push(id);
       continue;
     }
-    if (other.verdict !== main.verdict || !sameShape(other.shape, main.shape)) dependsOn.push(id);
+    if (other.verdict !== main.verdict || !sameArray(other.shape, main.shape)) dependsOn.push(id);
   }
   return dependsOn;
 }

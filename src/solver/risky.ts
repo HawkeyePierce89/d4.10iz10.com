@@ -175,14 +175,14 @@ interface PolicyTotals {
   byKey: ReadonlyMap<string, Float64Array>;
 }
 
-function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], onSweep?: () => void, only?: ReadonlySet<number>): PolicyTotals {
+function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], only?: ReadonlySet<number>): PolicyTotals {
   const costs: PolicyCost[] = [
     { name: 'loss', cost: (a) => (a as RiskyMdpAction).loss },
     { name: 'operations', cost: (a) => a.operations },
     { name: 'prisms', cost: (a) => a.prisms },
     ...keys.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
   ];
-  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, only, onSweep) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
+  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, only) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
   return { loss, operations, prisms, byKey: new Map(keys.map((k, i) => [k, byKey[i] as Float64Array] as const)) };
 }
 
@@ -204,7 +204,7 @@ export interface RiskyPolicyUse {
  * route. A policy that may loop forever gets Infinity operations and chance
  * 0; one whose evaluation does not settle throws `ConvergenceError`.
  */
-export function riskyPolicyUse(plan: RiskyPlan, policy: readonly number[], start: number, onSweep?: () => void): RiskyPolicyUse {
+export function riskyPolicyUse(plan: RiskyPlan, policy: readonly number[], start: number): RiskyPolicyUse {
   const { costMdp } = plan;
   const reachable = policyReachable(costMdp, policy, start);
   const keySet = new Set<string>();
@@ -213,7 +213,7 @@ export function riskyPolicyUse(plan: RiskyPlan, policy: readonly number[], start
     if (a !== undefined) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
   }
   const keys = [...keySet].sort();
-  const totals = policyTotals(costMdp, policy, keys, onSweep, new Set(reachable));
+  const totals = policyTotals(costMdp, policy, keys, new Set(reachable));
   const operations = totals.operations[start] ?? Infinity;
   const materials: Record<string, number> = {};
   for (const [k, values] of totals.byKey) {

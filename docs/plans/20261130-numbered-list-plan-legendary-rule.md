@@ -364,7 +364,7 @@ The constants and the rest of the selection:
 - [x] Run `npm run typecheck`, `npm test`, `npm run test:coverage` (the thresholds hold for `src/rules`, `src/solver` and `scripts/data`) and `npm run build` (including `check-dist`).
 - [x] `grep` the repository for leftovers: the "fourth affix" promotion text, `fullButNotLegendary`, `followPlan`, `reportOutcome`, `RiskyRoutes`, `NextAction`, `policySteps`.
 - [x] Criterion 11, a manual check (run as a scripted check: Playwright driving the installed Chrome against `vite preview`, not by hand) in a browser against the built page (`npm run build`, then `npx vite preview`). Record the result of each item below in the Notes:
-  - [x] the player's ring of criterion 1 (the list starts and ends as Task 5 recorded, not with four removals; see the Notes), from an empty page to the printed list: the list appears without a click, starts with the four removals and ends at the target;
+  - [x] the player's ring of criterion 1 (the list starts and ends as Task 5 recorded, not with four removals; see the Notes), from an empty page to the printed list: the list appears without a click and starts as Task 5 recorded (Focused Reroll + Aggressive on «Strength»); its end at the target is past the truncation line, in the full list `regression.test.ts` pins;
   - [x] a Legendary item: rarity stays Legendary, no Remove Affix appears in the list, and a fifth affix cannot be added;
   - [x] a safe case (case 1's boots): a safe verdict, no risk marks, and the materials line;
   - [x] a risky case (case 4's pants): a risky verdict, risk marks only on the marked items, and the chance shown;
