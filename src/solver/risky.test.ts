@@ -5,7 +5,7 @@ import type { ItemState, Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
 import { explore, restrictGraph, type ExploredGraph } from './explore.ts';
 import { FAIL } from './mdp.ts';
-import { maxSuccessProbability, planRisky, riskyRouteValues } from './risky.ts';
+import { maxSuccessProbability, planRisky, riskyPolicyUse, riskyRouteValues } from './risky.ts';
 import { act, mdp } from './testMdp.ts';
 import { planSafe } from './cost.ts';
 import { policyReachable } from './winning.ts';
@@ -46,6 +46,42 @@ describe('maximal success probability', () => {
     const v = maxSuccessProbability(m);
     expect(v[0]).toBeCloseTo(0.4, 12);
     expect(v[1]).toBeCloseTo(0.5, 12);
+  });
+});
+
+describe('a risky policy evaluated from a start', () => {
+  // 0: a (0.5 fail, 0.5 goal, 3 operations) or b (0.2 fail, 0.8 to 1, a prism);
+  // 1: c (0.5 goal, 0.5 back to 1) or d (only repeats 1).
+  const m = mdp(
+    [false, false, true],
+    [
+      [act([[FAIL, 0.5], [2, 0.5]], { operations: 3 }), act([[FAIL, 0.2], [1, 0.8]], { prisms: 1, materials: { cube: 1, P: 1 } })],
+      [act([[2, 0.5], [1, 0.5]]), act([[1, 1]])],
+      [],
+    ],
+  );
+  const plan = planRisky(m);
+
+  it('gives the plan’s own chance and cost for its own policy', () => {
+    const use = riskyPolicyUse(plan, plan.policy, 0);
+    expect(use.successChance).toBeCloseTo(plan.success[0] as number, 12);
+    expect(use.successChance).toBeCloseTo(0.8, 12);
+    expect(use.operations).toBeCloseTo(plan.ssp.operations[0] as number, 9);
+    // b once, then c twice on average.
+    expect(use.operations).toBeCloseTo(1 + 0.8 * 2, 9);
+    expect(use.prisms).toBeCloseTo(1, 9);
+    expect(Object.keys(use.materials).sort()).toEqual(['P', 'cube']);
+    expect(use.materials['cube']).toBeCloseTo(2.6, 9);
+    expect(use.materials['P']).toBeCloseTo(1, 9);
+  });
+
+  it('evaluates any other policy, and one that never ends has no chance', () => {
+    const other = riskyPolicyUse(plan, [0, -1, -1, -1], 0);
+    expect(other.successChance).toBeCloseTo(0.5, 12);
+    expect(other.operations).toBeCloseTo(3, 12);
+    const stuck = riskyPolicyUse(plan, [1, 1, -1, -1], 0);
+    expect(stuck.operations).toBe(Infinity);
+    expect(stuck.successChance).toBe(0);
   });
 });
 

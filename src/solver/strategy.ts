@@ -49,13 +49,19 @@
 // The per-item figures come from the policy's occupation measure, so they
 // are exact for the policy: the items' operations sum to its expected
 // operations and their loss chances to one minus its success chance.
+//
+// `selectStrategy` chooses the route to print: π*, or a candidate within the
+// player's priorities that a shorter list states (see its section below).
 
 import type { RecipeData } from '../data/schema.ts';
 import { MAX_ROWS, type ItemState } from '../rules/types.ts';
 import { actionKey, type AbstractContext, type AbstractState } from './abstract.ts';
-import { policyOccupation, SELF_LOOP_ONLY } from './cost.ts';
+import { ConvergenceError, policyOccupation, policyUse, SELF_LOOP_ONLY, type SafePlan } from './cost.ts';
 import type { ExploredGraph } from './explore.ts';
 import { FAIL, type MdpAction } from './mdp.ts';
+import type { ProgressReporter } from './progress.ts';
+import { OPTIMAL, riskyPolicyUse, type RiskyPlan } from './risky.ts';
+import { policyReachable, policyReachesGoalSurely } from './winning.ts';
 import type { ListAction, ListCase, ListCondition, ListGroup, ListItem, ListRisk, ListRows, Strategy } from './types.ts';
 
 /** Most top-level items the page prints. */
@@ -1043,4 +1049,427 @@ function itemCounts(g: ExploredGraph, actionAt: (s: number) => MdpAction | undef
     const c = comp[start] as number;
     return lo[c] === hi[c] && (hi[c] as number) >= 1 ? (hi[c] as number) : null;
   });
+}
+
+// --- Choosing the printed route ----------------------------------------------------
+//
+// π* is the unrestricted optimum. The selection spends the freedom the
+// player's priorities leave on simplicity: among the candidates that are
+// admissible (as safe as π* and at most `margin` dearer in expected
+// operations, or as likely to succeed and at most `margin` dearer), it prints
+// the one whose list has the fewest exception cases, then the fewest items,
+// operations and prisms. π* is always admissible.
+//
+// The candidates, in a fixed order, until the budget of evaluations is spent:
+// π*; the rule-order policies of R0 (π*'s rules by first use) and R1 (the same
+// rules by operation, prisms in π*'s first-use order); π* with its ties broken
+// by R0; then local moves on the best rule order so far (insert an unused rule
+// ahead of the first state where the order leaves the admissible actions, drop
+// a rule, swap two neighbours), restarting from every improvement. A
+// candidate whose policy is the same as one evaluated already costs nothing.
+//
+// Every candidate lives in π*'s graph: it holds every action the solve may
+// take (the safe graph for a safe verdict, the graph with the prisms at hand
+// for a risky one), so a policy over it needs no exploration of its own.
+
+/** Candidate evaluations one selection may spend, π* included. */
+export const STRATEGY_SEARCH_BUDGET = 48;
+/** How much more than π*'s expected operations a statable route may cost. */
+export const STATABLE_COST_MARGIN = 0.1;
+
+/** The plan π* comes from: the safe plan or the risky plan on the selection's graph. */
+export type SelectionPlan = { kind: 'safe'; plan: SafePlan } | { kind: 'risky'; plan: RiskyPlan };
+
+export interface SelectionInput {
+  g: ExploredGraph;
+  /** π*: an action index per state of `g` (for a risky plan, of its cost MDP); -1 where the route ends. */
+  policy: readonly number[];
+  plan: SelectionPlan;
+  /** The item `g.start` stands for. */
+  concreteStart: ItemState;
+}
+
+export interface SelectionOptions {
+  /** Candidate evaluations to spend, at least 1 (π*); `STRATEGY_SEARCH_BUDGET` by default. */
+  budget?: number;
+  /** `STATABLE_COST_MARGIN` by default. */
+  margin?: number;
+  reporter?: ProgressReporter;
+}
+
+/** Where the printed route comes from. */
+export type CandidateOrigin = 'optimal' | 'rules' | 'ties';
+
+export interface StrategySelection {
+  origin: CandidateOrigin;
+  /** The printed route's policy, over the same states as π*. */
+  policy: readonly number[];
+  /** Its full compiled list. */
+  strategy: Strategy;
+  /** The list as the page prints it (`truncateStrategy`). */
+  truncated: Strategy;
+  /** Candidates evaluated, π* included; never above the budget. */
+  evaluations: number;
+  /** The route's own figures from the start. */
+  operations: number;
+  prisms: number;
+  successChance: number;
+  materials: Record<string, number>;
+}
+
+/** A rule of the context's vocabulary: an action with its natural condition. */
+interface VocabRule {
+  act: Act;
+  natural: Pred;
+  /** Sort class of R1: removal, add, focused, chaotic, Occultist. */
+  op: number;
+  prism: string | null;
+}
+
+const OPERATION_ORDER = { removeAffix: 0, addAffix: 1, focusedReroll: 2, chaoticReroll: 3 } as const;
+const OCCULTIST_ORDER = 4;
+
+interface RouteFigures {
+  operations: number;
+  prisms: number;
+  successChance: number;
+  materials: Record<string, number>;
+}
+
+/** A rule order tried, with the policy it induces and the states it reaches, breadth-first. */
+interface OrderTrial {
+  order: number[];
+  walk: number[];
+  policy: number[];
+  /** Null when the policy is not admissible (or repeats one evaluated before). */
+  candidate: Candidate | null;
+}
+
+interface Candidate {
+  origin: CandidateOrigin;
+  policy: number[];
+  figures: RouteFigures;
+  strategy: Strategy;
+  exceptions: number;
+}
+
+/**
+ * The printed route of a solve (see the section's header): the admissible
+ * candidate whose list is simplest, within `options.budget` evaluations.
+ * Deterministic: the result depends only on the input and the budget, never
+ * on time, and a progress reporter only watches.
+ */
+export function selectStrategy(input: SelectionInput, options: SelectionOptions = {}): StrategySelection {
+  const { g, plan, concreteStart } = input;
+  const budget = Math.max(1, Math.floor(options.budget ?? STRATEGY_SEARCH_BUDGET));
+  const margin = options.margin ?? STATABLE_COST_MARGIN;
+  const reporter = options.reporter;
+  const actx = g.context;
+  const vocab = new Vocabulary(actx, concreteStart);
+  const start = g.start;
+  const n = g.goal.length;
+  const length = plan.kind === 'risky' ? plan.plan.costMdp.goal.length : n;
+  const optimal = Array.from({ length }, (_, s) => input.policy[s] ?? -1);
+  reporter?.stage('strategy');
+
+  // --- Per-state helpers, built lazily.
+  const viewCache = new Map<number, View>();
+  const view = (s: number): View => {
+    let v = viewCache.get(s);
+    if (v === undefined) {
+      v = viewOf(actx, g.states[s] as AbstractState);
+      viewCache.set(s, v);
+    }
+    return v;
+  };
+  const keyCache = new Map<number, Map<string, number>>();
+  const keyIndex = (s: number): Map<string, number> => {
+    let m = keyCache.get(s);
+    if (m === undefined) {
+      m = new Map();
+      (g.analyses[s] ?? []).forEach((a, k) => (m as Map<string, number>).set(actionKey(a.action), k));
+      keyCache.set(s, m);
+    }
+    return m;
+  };
+  const ends = (s: number): boolean => g.goal[s] === true || (plan.kind === 'risky' && plan.plan.lost[s] === true);
+  /** The actions a candidate should take at a state: the safe plan's allowed ones, or the probability-optimal ones. */
+  const admissibleActs = (s: number): readonly number[] => (plan.kind === 'safe' ? plan.plan.allowed[s] : plan.plan.optimal[s]) ?? [];
+
+  // --- The vocabulary, ordered by π*'s first use.
+  const walk = policyWalk(g, optimal, start).filter((s) => !ends(s) && (optimal[s] ?? -1) >= 0);
+  const used = new Map<string, number[]>();
+  for (const s of walk) {
+    const c = chosen(g, optimal, s);
+    if (c === null || c.token === null) continue;
+    const key = ruleKey(c.rule);
+    const list = used.get(key) ?? [];
+    if (!list.includes(c.token)) list.push(c.token);
+    used.set(key, list);
+  }
+  const ordered = (rule: Rule, group: readonly number[]): number[] => {
+    const first = used.get(ruleKey(rule)) ?? [];
+    return [...first, ...group.filter((t) => !first.includes(t))];
+  };
+  const rules: VocabRule[] = [];
+  const addRule = (rule: Rule, choices: readonly number[], guarded: boolean): void => {
+    const natural = vocab.natural(rule, choices, guarded);
+    if (natural === NEVER) return;
+    const op = rule.kind === 'cube' ? OPERATION_ORDER[rule.recipe.operation] : OCCULTIST_ORDER;
+    rules.push({ act: { rule, choices }, natural, op, prism: rule.kind === 'cube' ? rule.recipe.prism : null });
+  };
+  for (const recipe of actx.recipes) {
+    const rule: Rule = { kind: 'cube', recipe };
+    if (vocab.guardable(rule)) addRule(rule, [], true);
+    addRule(rule, [], false);
+  }
+  const keep: Rule = { kind: 'occultist', locked: false, into: 'keep' };
+  addRule(keep, ordered(keep, vocab.wanted), false);
+  for (const u of vocab.wanted) {
+    const unlocked: Rule = { kind: 'occultist', locked: false, into: u };
+    addRule(unlocked, ordered(unlocked, vocab.junkOf(null)), false);
+    addRule({ kind: 'occultist', locked: true, into: u }, [], false);
+  }
+
+  /** The vocabulary rule an action of π* at a state belongs to: a cube rule guarded where its guarded condition holds. */
+  const ruleOf = (s: number): number => {
+    const c = chosen(g, optimal, s);
+    if (c === null) return -1;
+    const key = ruleKey(c.rule);
+    const v = view(s);
+    let fallback = -1;
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i] as VocabRule;
+      if (ruleKey(r.act.rule) !== key || resolveAct(r.act, v) !== c.key) continue;
+      if (r.natural.test(v)) return i;
+      if (fallback < 0) fallback = i;
+    }
+    return fallback;
+  };
+  const r0: number[] = [];
+  for (const s of walk) {
+    const i = ruleOf(s);
+    if (i >= 0 && !r0.includes(i)) r0.push(i);
+  }
+  const prismOrder: (string | null)[] = [];
+  for (const i of r0) {
+    const p = (rules[i] as VocabRule).prism;
+    if ((rules[i] as VocabRule).op !== OCCULTIST_ORDER && !prismOrder.includes(p)) prismOrder.push(p);
+  }
+  const r1 = [...r0].sort((a, b) => {
+    const x = rules[a] as VocabRule;
+    const y = rules[b] as VocabRule;
+    return x.op - y.op || prismOrder.indexOf(x.prism) - prismOrder.indexOf(y.prism) || r0.indexOf(a) - r0.indexOf(b);
+  });
+
+  // --- Candidate policies.
+  /** The policy that takes, at each state it reaches, the first rule of `order` that holds and is legal (or, with `among`, among those actions). */
+  const orderPolicy = (order: readonly number[], among?: (s: number) => readonly number[] | null): { policy: number[]; walk: number[] } => {
+    const policy = new Array<number>(length).fill(-1);
+    const seen = new Uint8Array(n);
+    const states = [start];
+    seen[start] = 1;
+    for (let i = 0; i < states.length; i++) {
+      const s = states[i] as number;
+      if (ends(s)) continue;
+      const v = view(s);
+      const keys = keyIndex(s);
+      const pool = among?.(s) ?? null;
+      let k = -1;
+      for (const ri of order) {
+        const r = rules[ri] as VocabRule;
+        if (!r.natural.test(v)) continue;
+        const key = resolveAct(r.act, v);
+        const at = key === null ? undefined : keys.get(key);
+        if (at === undefined || (pool !== null && !pool.includes(at))) continue;
+        k = at;
+        break;
+      }
+      if (k < 0 && pool !== null) k = pool.includes(optimal[s] ?? -1) ? (optimal[s] as number) : (pool[0] ?? -1);
+      policy[s] = k;
+      if (k < 0) continue;
+      for (const o of g.actions[s]?.[k]?.outcomes ?? []) {
+        if (o.to === FAIL || o.probability <= 0 || seen[o.to] === 1) continue;
+        seen[o.to] = 1;
+        states.push(o.to);
+      }
+    }
+    return { policy, walk: states };
+  };
+
+  /** π*'s values, for the ties: expected operations per state under the plan. */
+  const values = plan.plan.ssp.operations;
+  const costActions = (s: number): readonly MdpAction[] => (plan.kind === 'safe' ? g.actions[s] : plan.plan.costMdp.actions[s]) ?? [];
+  /** The admissible actions within the margin of the state's optimal value. */
+  const ties = (s: number): readonly number[] => {
+    const best = values[s] ?? Infinity;
+    const limit = (1 + margin) * best * (1 + RELATIVE_TIE) + RELATIVE_TIE;
+    return admissibleActs(s).filter((k) => {
+      const a = costActions(s)[k];
+      if (a === undefined) return false;
+      let q = a.operations;
+      for (const o of a.outcomes) if (o.to !== FAIL && o.probability > 0) q += o.probability * (values[o.to] ?? Infinity);
+      return q <= limit;
+    });
+  };
+
+  // --- Evaluation.
+  const forcedStrip = (s: number): boolean => {
+    if (plan.kind !== 'safe') return false;
+    const allowed = plan.plan.allowed[s] ?? [];
+    return allowed.length > 0 && allowed.every((k) => g.actions[s]?.[k]?.strip === true);
+  };
+  const figuresOf = (policy: readonly number[]): RouteFigures | null => {
+    try {
+      if (plan.kind === 'risky') {
+        const r = riskyPolicyUse(plan.plan, policy, start);
+        return Number.isFinite(r.operations) ? r : null;
+      }
+      for (const s of policyReachable(g, policy, start)) {
+        if (g.goal[s] === true) continue;
+        const a = g.actions[s]?.[policy[s] ?? -1];
+        if (a === undefined || !a.safe || (forcedStrip(s) && !a.strip)) return null;
+      }
+      if (!policyReachesGoalSurely(g, policy, start)) return null;
+      const use = policyUse(g, policy, start).at(start);
+      return Number.isFinite(use.operations) ? { ...use, successChance: 1, materials: { ...use.materials } } : null;
+    } catch (error) {
+      if (error instanceof ConvergenceError) return null;
+      throw error;
+    }
+  };
+
+  let evaluations = 0;
+  const signatures = new Set<string>();
+  const signature = (policy: readonly number[]): string =>
+    policyReachable(g, policy, start)
+      .map((s) => `${s}:${policy[s] ?? -1}`)
+      .join(',');
+  const compiled = (origin: CandidateOrigin, policy: number[], figures: RouteFigures): Candidate => {
+    const strategy = compileStrategy(g, policy, start, concreteStart);
+    const exceptions = strategy.items.reduce((m, it) => m + it.cases.filter((c) => c.exception).length, 0);
+    return { origin, policy, figures, strategy, exceptions };
+  };
+
+  const optimalFigures = figuresOf(optimal);
+  if (optimalFigures === null) throw new Error('the optimal policy is not a route');
+  evaluations++;
+  signatures.add(signature(optimal));
+  reporter?.pass(evaluations);
+  let best = compiled('optimal', optimal, optimalFigures);
+
+  const limit = (1 + margin) * optimalFigures.operations * (1 + RELATIVE_TIE);
+  const floor = optimalFigures.successChance - OPTIMAL * Math.max(1, optimalFigures.successChance);
+  const admissible = (f: RouteFigures): boolean => f.operations <= limit && (plan.kind === 'safe' || f.successChance >= floor);
+  const close = (x: number, y: number): boolean => Math.abs(x - y) <= RELATIVE_TIE * Math.max(1, Math.abs(x), Math.abs(y));
+  /** Negative when `a` is printed before `b`. */
+  const compare = (a: Candidate, b: Candidate): number =>
+    a.exceptions - b.exceptions ||
+    a.strategy.items.length - b.strategy.items.length ||
+    (close(a.figures.operations, b.figures.operations) ? 0 : a.figures.operations - b.figures.operations) ||
+    (close(a.figures.prisms, b.figures.prisms) ? 0 : a.figures.prisms - b.figures.prisms);
+
+  /** Evaluates a candidate: null when the budget is spent; else the compiled candidate, or 'no' when it repeats a policy evaluated before or is not admissible. */
+  const evaluate = (origin: CandidateOrigin, policy: number[]): Candidate | 'no' | null => {
+    if (evaluations >= budget) return null;
+    const sig = signature(policy);
+    if (signatures.has(sig)) return 'no';
+    signatures.add(sig);
+    evaluations++;
+    const figures = figuresOf(policy);
+    reporter?.pass(evaluations);
+    if (figures === null || !admissible(figures)) return 'no';
+    const c = compiled(origin, policy, figures);
+    if (compare(c, best) < 0) best = c;
+    return c;
+  };
+
+  // R0, R1, then π* with its ties broken by R0.
+  /** Evaluates a rule order: null when the budget is spent. */
+  const tryOrder = (order: number[]): OrderTrial | null => {
+    if (evaluations >= budget) return null;
+    const p = orderPolicy(order);
+    const r = evaluate('rules', p.policy);
+    if (r === null) return null;
+    return { order, walk: p.walk, policy: p.policy, candidate: r === 'no' ? null : r };
+  };
+  const better = (t: OrderTrial, than: OrderTrial): boolean => t.candidate !== null && (than.candidate === null || compare(t.candidate, than.candidate) < 0);
+  let current = tryOrder(r0);
+  let open = current !== null;
+  if (current !== null && !sameOrder(r0, r1)) {
+    const t = tryOrder(r1);
+    if (t === null) open = false;
+    else if (better(t, current)) current = t;
+  }
+  if (open) open = evaluate('ties', orderPolicy(r0, (s) => ties(s)).policy) !== null;
+
+  // Local moves on the best rule order, restarting from every improvement.
+  while (open && current !== null) {
+    let next: OrderTrial | null = null;
+    for (const order of moves(current, rules.length)) {
+      const t = tryOrder(order);
+      if (t === null) {
+        open = false;
+        break;
+      }
+      if (better(t, current)) {
+        next = t;
+        break;
+      }
+    }
+    if (next === null) break;
+    current = next;
+  }
+
+  /** Orders one move away from `cur`: insertions ahead of its first failing state, drops, swaps of neighbours. */
+  function moves(cur: OrderTrial, ruleCount: number): number[][] {
+    const out: number[][] = [];
+    const order = cur.order;
+    const failing = cur.walk.find((s) => !ends(s) && !admissibleActs(s).includes(cur.policy[s] ?? -1));
+    if (failing !== undefined) {
+      const v = view(failing);
+      const keys = keyIndex(failing);
+      const acts = admissibleActs(failing);
+      const fired = order.findIndex((ri) => {
+        const r = rules[ri] as VocabRule;
+        const key = r.natural.test(v) ? resolveAct(r.act, v) : null;
+        return key !== null && keys.get(key) === cur.policy[failing];
+      });
+      const at = fired < 0 ? order.length : fired;
+      for (let ri = 0; ri < ruleCount; ri++) {
+        if (order.includes(ri)) continue;
+        const r = rules[ri] as VocabRule;
+        if (!r.natural.test(v)) continue;
+        const key = resolveAct(r.act, v);
+        const k = key === null ? undefined : keys.get(key);
+        if (k === undefined || !acts.includes(k)) continue;
+        out.push([...order.slice(0, at), ri, ...order.slice(at)]);
+      }
+    }
+    for (let i = 0; i < order.length; i++) out.push(order.filter((_, j) => j !== i));
+    for (let i = 0; i + 1 < order.length; i++) {
+      const o = [...order];
+      [o[i], o[i + 1]] = [o[i + 1] as number, o[i] as number];
+      out.push(o);
+    }
+    return out;
+  }
+
+  return {
+    origin: best.origin,
+    policy: best.policy,
+    strategy: best.strategy,
+    truncated: truncateStrategy(best.strategy),
+    evaluations,
+    operations: best.figures.operations,
+    prisms: best.figures.prisms,
+    successChance: best.figures.successChance,
+    materials: best.figures.materials,
+  };
+}
+
+const RELATIVE_TIE = 1e-9;
+
+function sameOrder(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }

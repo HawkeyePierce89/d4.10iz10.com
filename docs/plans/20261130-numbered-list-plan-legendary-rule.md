@@ -238,12 +238,12 @@ The constants and the rest of the selection:
 - Modify: `src/solver/strategy.ts`, `src/solver/strategy.test.ts`
 - Modify: `src/solver/explore.ts` (if `explorePolicy` needs an entry point for rule policies), `src/solver/risky.ts` (export the policy evaluation it already has)
 
-- [ ] The rule vocabulary of a context, generated from its recipes, prism filters, target groups and unwanted classes, with natural conditions and legality per abstract state.
-- [ ] Rule-order policies π_R, and π\* with ties broken by R. Candidate generation (R0, R1, local moves) in a fixed deterministic order, stopping after `STRATEGY_SEARCH_BUDGET` = 48 candidate evaluations. The budget is a parameter of `selectStrategy`, with that default, so that tests and Task 7 can lower it.
-- [ ] Admissibility for safe and risky verdicts, with `STATABLE_COST_MARGIN` = 0.10, the strip rule respected, and π\* always admissible.
-- [ ] `selectStrategy`: the fewest exceptions, then items, then operations, then prisms. It returns the chosen policy, its full compiled list, the truncated list, and the number of evaluations used.
-- [ ] Progress: the `strategy` stage, one pass per candidate evaluated. The results are identical with and without a sink.
-- [ ] Tests:
+- [x] The rule vocabulary of a context, generated from its recipes, prism filters, target groups and unwanted classes, with natural conditions and legality per abstract state.
+- [x] Rule-order policies π_R, and π\* with ties broken by R. Candidate generation (R0, R1, local moves) in a fixed deterministic order, stopping after `STRATEGY_SEARCH_BUDGET` = 48 candidate evaluations. The budget is a parameter of `selectStrategy`, with that default, so that tests and Task 7 can lower it.
+- [x] Admissibility for safe and risky verdicts, with `STATABLE_COST_MARGIN` = 0.10, the strip rule respected, and π\* always admissible.
+- [x] `selectStrategy`: the fewest exceptions, then items, then operations, then prisms. It returns the chosen policy, its full compiled list, the truncated list, and the number of evaluations used.
+- [x] Progress: the `strategy` stage, one pass per candidate evaluated. The results are identical with and without a sink.
+- [x] Tests:
   - a safe π\* always yields a safe printed route;
   - a risky selection's chance equals π\*'s within tolerance;
   - a safe selection's operations are ≤ (1 + margin) × π\*'s;
@@ -251,7 +251,7 @@ The constants and the rest of the selection:
   - beyond the margin, π\* is printed;
   - the evaluations never exceed the budget, and with a budget of 1 the printed route is π\*;
   - the result is identical with and without a progress sink.
-- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 4.
+- [x] Run `npm run typecheck` and `npm test`; both must pass before Task 4.
 
 ### Task 4: The solver result is the printed route
 
@@ -442,3 +442,15 @@ Test changes that follow from the rule:
 - Lines: a top-level item is one line, plus one per exception case. A folded repair, or any other non-exception case, prints on the item's own line. A cut first item keeps its first exception cases up to the cap, plus its non-exception cases.
 - `ListItem.expectedOperations` is the item's expected operations over the whole route, from the start (unconditional), so the items sum to the route's figure. The per-reach tries the page shows are this divided by `reachChance`. `risk.lossChance` counts outcomes to FAIL and to states where the policy ends without the goal (the risky plan's lost states).
 - π\* as compiled (before Task 3's selection): every safe case is plain except case 6 (9 items, 20 lines). The risky ones carry exceptions: case 4 has 19 items and 62 lines, case 5 has 11 and 49, case 8 has 26 and 196, the ring probe 13 and 78, the empty amulet 17 and 50. The pants probe is plain, with 7 items. Compiling takes at most about 170 ms (the ring probe).
+
+### Task 3: selection decisions
+
+- Candidates are policies over π*'s own graph, not explored again through `explorePolicy`: that graph already holds every action the solve may take (the safe graph for a safe verdict, the graph with the prisms at hand for a risky one), so a rule-order policy is read off it directly. `explore.ts` is unchanged.
+- The vocabulary per context: every recipe at hand (guarded first where the guard applies, then unguarded), the Occultist keep over the target group, and per wanted affix the Occultist enchant of an unwanted row and of the locked row. An Occultist rule's rows are π*'s first-use order, then the rest of its group. A rule whose natural condition can never hold is left out.
+- "Within the admissible margin" for the tie-broken π*: the plan's allowed actions (safe: the actions of `planSafe`, so the strip rule holds; risky: the probability-optimal ones) whose one-step cost under π*'s values is within (1 + margin) of the state's value.
+- A rule order "fails" at the first state of its breadth-first walk where its action is not among those admissible actions (or it has none). Insertions put an unused rule that gives an admissible action there just ahead of the rule that fired. Local moves restart from every improvement of the rule-order chain; a candidate whose policy (its actions at the states it reaches) repeats one already evaluated costs nothing.
+- Admissibility (safe): every action safe, the goal certain, a strip wherever the safe plan forces one, operations at most (1 + margin) × π*'s. Risky: `riskyPolicyUse` (exported from `risky.ts`) on the plan's cost MDP; chance at least π*'s minus `OPTIMAL`, operations within the margin. Only admissible candidates are compiled. `selectStrategy` takes `margin` as an option too, for Task 5's measurements.
+- Ranking ties within 1e-9 relative on operations and prisms keep the earlier candidate, so π* wins every full tie.
+- First results at the default budget (time on this machine): boots 6 → 4 plain items (rule order, same 8.738 operations), case 6 17 lines with 8 exceptions → 9 lines with 1 (rule order, 15.80 operations), case 4 62 → 52 lines (π* with ties broken, chance unchanged, 31.18 operations), empty amulet 50 → 45 lines (ties), pants probe 7 → 5 items (ties). Cases 5 and 8 and the ring probe keep π*: no rule order keeps their chance. The selection took at most about 360 ms on the cases and probes (the ring probe, case 8 about 340 ms), and 3.3 s on the general corpus sample with seed 20261134 (a risky route of 359 lines), which Task 7's performance rule must account for.
+- The selection tests are in `strategySelect.test.ts`, a file of their own so they run beside `strategy.test.ts`. They cover every case and probe with a route (each also with a budget of 1, and each with and without a sink), the budgets 1 to 8 on case 4, a sample of 12 + 13 seeded corpus inputs (general seed 20261134 left out: the test helper takes about 17 s to find its π*), and the synthetic case: start J1, J2, target T, recipes strip, Focused + P, Add + Q and Chaotic + Q, where π* (3.16 operations) needs an exception and a rule order (3.34, +5.7 %) does not; at margins 0 and 5 % π* is printed.
+

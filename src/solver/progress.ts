@@ -18,9 +18,11 @@
  * - `riskyCost`: the cost search over the probability-optimal actions, and
  *   the risky routes' values;
  * - `prisms`: the safe graph with every prism, the farming sets and the
- *   cost warning's cheaper prisms.
+ *   cost warning's cheaper prisms;
+ * - `strategy`: choosing the printed route (`selectStrategy`), one pass per
+ *   candidate route evaluated.
  */
-export type SolveStage = 'safeSearch' | 'allRoutes' | 'riskyChance' | 'riskyCost' | 'prisms';
+export type SolveStage = 'safeSearch' | 'allRoutes' | 'riskyChance' | 'riskyCost' | 'prisms' | 'strategy';
 
 export interface SolveProgress {
   stage: SolveStage;

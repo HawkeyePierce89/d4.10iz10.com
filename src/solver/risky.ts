@@ -17,10 +17,11 @@ import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyVa
 import type { ExploredGraph } from './explore.ts';
 import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
 import type { ProgressReporter } from './progress.ts';
-import { almostSureWinning, mdpEdges, reachesGoalByAnyAction } from './winning.ts';
+import { almostSureWinning, mdpEdges, policyReachable, reachesGoalByAnyAction } from './winning.ts';
 
 const TOLERANCE = 1e-13;
-const OPTIMAL = 1e-9;
+/** Relative tolerance under which a success chance counts as optimal. */
+export const OPTIMAL = 1e-9;
 
 /** Success value of the action given the state values, self-loop folded in; null for an action that only repeats its state. */
 function foldedQ(s: number, a: MdpAction, v: Float64Array): number | null {
@@ -207,15 +208,57 @@ interface PolicyTotals {
   byKey: ReadonlyMap<string, Float64Array>;
 }
 
-function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], onSweep?: () => void): PolicyTotals {
+function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], onSweep?: () => void, only?: ReadonlySet<number>): PolicyTotals {
   const costs: PolicyCost[] = [
     { name: 'loss', cost: (a) => (a as RiskyMdpAction).loss },
     { name: 'operations', cost: (a) => a.operations },
     { name: 'prisms', cost: (a) => a.prisms },
     ...keys.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
   ];
-  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, undefined, onSweep) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
+  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, only, onSweep) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
   return { loss, operations, prisms, byKey: new Map(keys.map((k, i) => [k, byKey[i] as Float64Array] as const)) };
+}
+
+/** A stationary policy on a risky plan's cost MDP, evaluated from a start. */
+export interface RiskyPolicyUse {
+  /** The chance the route reaches the goal; 0 when it does not end with certainty. */
+  successChance: number;
+  /** Expected operations to the end of the route (goal, failure or a lost state); Infinity when it may never end. */
+  operations: number;
+  prisms: number;
+  /** Per material key, as in `Materials`; only the materials the policy uses. */
+  materials: Record<string, number>;
+}
+
+/**
+ * Evaluates any stationary policy (an action index per state of the cost
+ * MDP, -1 where the route ends) from `start`, over the states it reaches:
+ * its chance of reaching the goal and its expected use to the end of the
+ * route. A policy that may loop forever gets Infinity operations and chance
+ * 0; one whose evaluation does not settle throws `ConvergenceError`.
+ */
+export function riskyPolicyUse(plan: RiskyPlan, policy: readonly number[], start: number, onSweep?: () => void): RiskyPolicyUse {
+  const { costMdp } = plan;
+  const reachable = policyReachable(costMdp, policy, start);
+  const keySet = new Set<string>();
+  for (const s of reachable) {
+    const a = costMdp.goal[s] === true ? undefined : costMdp.actions[s]?.[policy[s] ?? -1];
+    if (a !== undefined) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
+  }
+  const keys = [...keySet].sort();
+  const totals = policyTotals(costMdp, policy, keys, onSweep, new Set(reachable));
+  const operations = totals.operations[start] ?? Infinity;
+  const materials: Record<string, number> = {};
+  for (const [k, values] of totals.byKey) {
+    const v = values[start] ?? 0;
+    if (v > 0) materials[k] = v;
+  }
+  return {
+    successChance: Number.isFinite(operations) ? Math.min(1, Math.max(0, 1 - (totals.loss[start] ?? 1))) : 0,
+    operations,
+    prisms: totals.prisms[start] ?? Infinity,
+    materials,
+  };
 }
 
 /**
