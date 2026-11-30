@@ -1,4 +1,4 @@
-// The ticket's solver regressions 1–7, built from the project owner's real
+// The ticket's solver regressions 1–8, built from the project owner's real
 // items, under the kept-row model: a row whose affix is in the target is
 // kept, from the start or from the step that rolls it, and a safe step never
 // changes a kept row. Route-wide assertions inspect `policySteps`: the step
@@ -14,6 +14,9 @@
 //   a safe step hit a target affix obtained along the way, with a warning);
 // - case 7: impossible under families, and not rejected on that ground with
 //   the assumption off;
+// - case 8: risky (a non-Legendary ring with four unwanted affixes; the
+//   fourth affix does not make an item Legendary, so Remove Affix works on
+//   it);
 // - the strip test: still safe.
 
 import { describe, expect, it } from 'vitest';
@@ -248,7 +251,7 @@ describe('regression 4: legendary pants', () => {
   // Safe: three rows are kept and only "to Bash" has to change; the
   // Occultist turns it into a junk class first, then into the missing affix.
   it('enchants a junk row into any member of the class the plan accepts, at the class-level cost', () => {
-    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']);
+    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
     const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
     const next = r.next;
     expect(next?.action).toMatchObject({ kind: 'occultist', row: 3 });
@@ -307,14 +310,35 @@ describe('regression 5: rare ring', () => {
     for (const affix of hits.keys()) expect(c.state.rows.some((row) => row.affix === affix)).toBe(false);
   });
 
-  it('does its removals before the fourth affix', () => {
+  // The fourth affix does not make the ring Legendary, so the route can
+  // still remove a wrong fourth roll instead of rerolling it.
+  it('also removes on a ring with four affixes', () => {
     const r = run(c);
     const removals = r.policySteps.filter((s) => cubeOf(s)?.operation === 'removeAffix');
     expect(removals.length).toBeGreaterThan(0);
-    for (const step of removals) {
-      expect(step.legendary).toBe(false);
-      expect(step.rows.length).toBeLessThan(4);
-    }
+    expect(removals.some((step) => step.rows.length === 4)).toBe(true);
+  });
+});
+
+describe('regression 8: rare ring with four affixes', () => {
+  const c = CASES.rareRing;
+
+  // Risky, like case 5: nothing is kept at the start, but every target affix
+  // obtained along the way is kept, and the route cannot finish without a step
+  // that can hit one. The ring stays non-Legendary with four affixes, so
+  // Remove Affix is legal from the start.
+  it('is risky, and Remove Affix is legal on the full ring', () => {
+    expect(c.state.rows).toHaveLength(4);
+    expect(c.state.rarity).toBe('nonLegendary');
+    expect(classifyRows(c.state, c.target).every((k) => !k.kept)).toBe(true);
+    expect(analyzeRecipe(c.state, c.target, 'removeAffix', null).sourceRows).toEqual([0, 1, 2, 3]);
+    const r = run(c);
+    expect(r.verdict).toBe('risky');
+    expect(r.successChance).toBeGreaterThan(0);
+    expect(r.successChance).toBeLessThan(1);
+    expect(r.next?.analysis.keptHits).toEqual([]);
+    expect(r.policySteps.some((step) => cubeOf(step)?.operation === 'removeAffix' && step.rows.length === 4)).toBe(true);
+    expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
   });
 });
 

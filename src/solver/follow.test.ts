@@ -17,11 +17,11 @@ import type { ExpectedMaterials, RouteStep, SolveResult } from './types.ts';
 
 const A = DEFAULT_ASSUMPTIONS;
 /** A Legendary Axe with two kept rows and two to change: no route is safe. */
-const TWO_KEPT = { state: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'), inventory: {} };
+const TWO_KEPT = { state: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'), target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'), inventory: {} };
 /** Case 4's pants with three target affixes already on: safe, through the Occultist. */
 const PANTS_THREE_KEPT: RegressionCase = {
   name: '4 legendary pants, three rows kept',
-  state: item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']),
+  state: item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary'),
   target: CASES.pants.target,
   inventory: {},
 };

@@ -1,0 +1,434 @@
+# The plan as a numbered list; the corrected Legendary rule; strategies a list can state
+
+## Overview
+
+The page stops asking for the outcome of every operation. After a solve, it prints the whole route from the current item to the target as one numbered list, written the way a knowledgeable friend would write it. Each item gives the operation, the prism (or the Occultist), the affixes it applies to, what counts as success and what to do otherwise. Repeats are folded, "any of" is stated, and risky items are marked. Three changes make this possible:
+
+1. **The Legendary rule.** The fourth affix no longer makes an item Legendary. Rarity is whatever the player selects. A non-Legendary item can hold four affixes and Remove Affix works on it, because every recipe follows its data quality range, applied to the selected rarity.
+2. **A route a list can state.** The solver still finds the unrestricted optimum, ranked by the player's priorities: the fastest safe route; if no safe route exists, the highest chance; after that, the number of steps. It then spends the remaining freedom on simplicity. Among routes that are equally good by those priorities (a safe route may cost at most a stated margin more), it prints one that a short list of rules states. When the best route is not that simple, the list still prints it exactly, with sub-lists of conditions. Every figure on the page is computed for the printed route.
+3. **The page.** The outcome buttons, the one-step card, plan following and the ranked risky alternatives are removed. Under "safe if you farm", the at-hand risky route is printed as a second list in a collapsed block (this was the answer to the question asked during planning).
+
+## Context
+
+- Rules: `src/rules/actions.ts` (`withRows` promotes an item to Legendary on the fourth row; `recipeAccepts`; `occultistNotOffered`), `src/rules/state.ts` (`fullButNotLegendary`), `src/rules/types.ts` (`MAX_ROWS`), `src/rules/testUtil.ts` (`item()` defaults four rows to Legendary), `src/test/randomItems.ts` (forces Legendary on four rows and on kept starts).
+- Solver:
+  - the state model and exploration: `src/solver/abstract.ts` (`AbstractState.legendary`, the promotion in Add Affix, the state key and code), `explore.ts` (a comment on tie-breaking), `steps.ts`;
+  - solving and evaluation: `solve.ts` (`solveCore`, `riskyResult`, `rankRoutes`, `checkDependence`, `sameNextAction`), `risky.ts` (`riskyRouteValues`), `cost.ts` (`planSafe`, `policyUse`), `winning.ts` (`policyReachable`, `policyReachesGoalSurely`);
+  - plan following: `follow.ts`, `testFollow.ts`;
+  - result types and the worker: `types.ts`, `protocol.ts`, `client.ts`, `progress.ts`;
+  - test inputs and the exactness corpus: `regressionCases.ts`, `testExactness.ts`, `fixtures/exactness.json`;
+  - tests: `keptWalk.test.ts`, `follow.test.ts`, `exactness*.test.ts`, `perf.test.ts`, `regression.test.ts`, `property.test.ts`, `solve.test.ts`, `risky.test.ts`.
+- UI:
+  - logic: `src/ui/reducer.ts` (promotion in `withRows`, the `setRarity` guard, the `MAX_ROWS` limit in `addRow`, `reportOutcome`), `session.ts` (four-row guard, `SESSION_FORMAT`), `planFlow.ts` (followed step, confirmation, change notice, `outcomeEvent`), `viewModel.ts` (`outcomeViews`, `groupOutcomes`, `actionView`, `stepView`, `routeView`, `resultView`, `affixListsView(...).full`);
+  - components: `App.tsx`, `components/PlanPanel.tsx`, `NextAction.tsx`, `RiskyRoutes.tsx`, `VerdictPanel.tsx`, `ItemEditor.tsx` (the disabled non-Legendary option on a full item, the rarity hint, the "full" hint in place of the add field);
+  - text and styles: `strings.ru.ts` (`rarityHint`, `item.full`), `styles.css`, `styles.test.ts`;
+  - tests: `components.test.ts`, `viewModel.test.ts`, `planFlow.test.ts`, `reducer.test.ts`, `session.test.ts`.
+- Docs: `README.md`, `CLAUDE.md`.
+- Patterns to follow:
+  - pure UI logic in pure modules, smoke-tested with `react-dom/server` and handler tests through `hostElements` walks;
+  - plain structured-clonable results across `protocol.ts`;
+  - progress through `ProgressReporter` stages and passes;
+  - the exactness fixture procedure in `CLAUDE.md`;
+  - `KNOWN_OVER_TARGET` entries with recorded reasons.
+- Dependencies: none new.
+
+## Design
+
+### Part 1: rarity is an input
+
+- `ItemState.rarity` is set by the player, and no operation changes it. `withRows` and `replaceRow` keep the rarity. `checkItemState` loses `fullButNotLegendary`, so a non-Legendary item with four rows is valid.
+- Rarity is fixed for a whole solve, so it moves from `AbstractState` into `AbstractContext` (`rarity`). `stateKey`, `stateCode` and `decodeStateCode` drop the Legendary bit. Recipes are gated with `recipeAccepts(recipe, actx.rarity)`. The data gives Remove Affix quality 0–4, so it stays available on any non-Legendary item and unavailable on a Legendary one. A Legendary item's legal actions are unchanged.
+- The page changes as follows:
+  - the reducer promotes nothing, and `setRarity` always applies;
+  - the rarity select no longer disables "non-Legendary" on an item with four affixes;
+  - the session loses its four-row guard, and `SESSION_FORMAT` becomes 3;
+  - the rarity hint becomes one line: the player sets the rarity themselves, the Cube recipe that makes an item Legendary is not modelled, and the fourth affix does not change the rarity.
+- **The limit of four affixes per item stays, whatever the rarity.** `MAX_ROWS` still caps both lists. The reducer's `addRow` / `addTargetAffix` still refuse a fifth affix. When the list is full, the "На предмете уже четыре свойства." hint (`item.full`) still replaces the add field. Only what tied a full list to Legendary goes: the promotion, the disabled option and the old hint sentence.
+
+### Part 2: the printed route
+
+**The list model.** It is plain data, in `src/solver/types.ts`. A `Strategy` is an ordered list of `ListItem`s, read as a decision list: at any item state, do the first item that is not done yet, and within it the first case whose condition holds. Conditions come from a closed vocabulary, built from the game data, that the player can check at a glance on the item:
+
+- at least n of the named affixes are on unlocked rows;
+- none of the named affixes is on an unlocked row;
+- a named affix is locked (it is on the Occultist row);
+- the Occultist slot is free;
+- the item has fewer than four affixes;
+- conjunctions of these.
+
+A named set is a list of affix names. When the set is "every unwanted affix a prism matches", the condition also carries that prism, so the page can say it in a few words. No condition refers to the full set of leftover affixes, except an *exception* case (described below).
+
+A `ListItem` holds:
+
+- `done`: a condition;
+- `cases`: each case has an optional `when` condition, an action, and `aim`, the acceptable results of a random action ("any of");
+- `appliesTo`: the affixes the item acts on;
+- `count`: how many times the item is done, when that number is fixed;
+- `expectedOperations`: the expected operations on the item each time it is reached;
+- `reachChance`;
+- `risk`: either null, or the kept affixes the item can hit with the chance that the route loses a kept affix on this item (the risks of all items sum to 1 − the success chance);
+- `exception`: whether the item has a case whose condition names a specific set of leftover affixes.
+
+`Strategy` also carries `plain` (no exceptions) and the truncation counts (see Size below).
+
+**The class of statable strategies (the plan's definition).** A statable strategy is a decision list of *rules* with no exceptions. Each rule is an action with its natural condition. The conditions come from the operation semantics and the prism filters in the data, so no game names appear in the logic:
+
+- Remove Affix + p: an unwanted unlocked row matches p.
+- Add Affix + p: the item has fewer than four affixes, and a missing wanted affix is in p's pool.
+- Focused Reroll + p: an unwanted unlocked row matches p, and a missing wanted affix is in p's pool.
+- Chaotic Reroll + p: an unwanted unlocked row matches p.
+- Occultist, keep: lock a wanted affix of a named "any of" group while the slot is free.
+- Occultist, enchant: enchant an unwanted row (named by its affixes, or the row that already holds the slot) into any of a named group of missing wanted affixes.
+
+The page prints rules in the order of their first use. An Add rule and the reroll or removal that repairs a wrong roll fold into one item: "Add Affix + p; needed: any of W; otherwise Focused Reroll + p until it is one of them". Successive Add or lock rules on one "any of" group are told apart by "at least k of W", which the page prints as "the one you got" and "the remaining ones".
+
+The class covers the ticket's form:
+
+- remove by category, through a prism or the prism-free strip;
+- add through a prism, then reroll or remove until a wanted affix comes up;
+- lock at the Occultist;
+- repeat.
+
+It also covers the reroll-in-place forms needed where Remove Affix is unavailable (Legendary items): Focused or Chaotic Reroll + p until the row is one of W, and the Occultist enchant.
+
+**Compiling a policy into a list (`src/solver/strategy.ts`).** `compileStrategy(graph, policy, start, concreteStart)` turns any stationary policy over the abstract states into a `Strategy`:
+
+1. Walk the states the policy reaches in a deterministic order: breadth-first, with outcomes by decreasing probability.
+2. Group the policy's actions into rules. Each item's `done` is the negation of its rule's natural condition. Fold each repair into the item it repairs.
+3. Check that the list induces exactly the policy at every reachable non-goal state.
+4. Where it does not, add a case whose condition separates that state greedily, using the vocabulary: a conjunction of present/absent literals over the unwanted classes, ending at the exact leftover set if nothing shorter separates it. Such a case is marked as an exception.
+5. A list that still mismatches after step 4 is a solver fault, and compilation throws.
+
+Two more rules for compiling:
+
+- Unwanted rows on the starting item are named by the current item's actual affixes; unwanted affixes a later roll brings in are named by their class.
+- The per-item figures come from the policy's occupation measure over the reachable states: expected visits, computed by forward iteration to the tolerance `cost.ts` uses. These give each item's reach chance, expected operations and loss chance. The success chance and the expected materials stay the policy's own values from `policyUse` and the risky evaluation. So every figure is exact for the printed route.
+
+**Choosing the printed route (`selectStrategy` in `strategy.ts`).**
+
+1. Solve the unrestricted optimum π\* as today: from `planSafe` (fewest expected operations, then prisms, with the strip rule kept) or from `planRisky` (highest chance, then operations).
+2. Build candidates deterministically, within a fixed evaluation budget, `STRATEGY_SEARCH_BUDGET`. The budget counts evaluations, not wall-clock time (see below). The candidates are:
+   - π\* itself;
+   - *rule-order policies* π_R: at each state, π_R takes the first rule of an ordered rule list R whose natural condition holds and whose action is legal. R0 orders the rules by their first use under π\*. R1 orders them by operation (remove, add, focused, chaotic, Occultist), with prisms in π\*'s first-use order;
+   - local moves on R: move a rule up or down, drop a rule, or insert an unused rule ahead of a state where π_R fails;
+   - π\* with ties broken by R: at each state, among the actions within the admissible margin, take the first by R.
+
+   Each candidate's reachable states come from `explorePolicy`. Safety and certainty come from `policyReachesGoalSurely`, the success chance from the risky policy evaluation, and the operations and prisms from `policyUse`.
+3. A candidate is admissible when:
+   - **for a safe verdict:** every reachable action is safe; the goal is reached surely; the candidate strips wherever π\* strips; and its expected operations are ≤ (1 + `STATABLE_COST_MARGIN`) × π\*'s;
+   - **for a risky verdict:** its success chance is ≥ π\*'s minus the solver's optimality tolerance (`OPTIMAL` in `risky.ts`), and its expected operations are ≤ (1 + `STATABLE_COST_MARGIN`) × π\*'s.
+
+   π\* is always admissible, so safety is never lost and the chance never drops.
+4. Print the admissible candidate with the fewest exception cases, then the fewest items, then the fewest operations, then the fewest prisms.
+
+The constants and the rest of the selection:
+
+- `STATABLE_COST_MARGIN`: the plan's bound is **10 %** of the fastest safe route's expected operations, with the same bound on operations among routes of maximal chance. Task 5 measures it and the Notes record the figures. The constant changes only with a recorded reason drawn from those measurements.
+- `STRATEGY_SEARCH_BUDGET` = **48 candidate evaluations** per selection: π\*, R0, R1, the tie-broken π\*, and up to 44 local moves, tried in a fixed order. One evaluation is exploring one candidate policy plus evaluating it (safety, chance, operations). The count is the only limit, so the result does not depend on machine speed. The budget may be lowered only by evaluation count, under the performance rule in Task 7. It is never replaced by a time limit.
+- "Safe if you farm": the main list is the safe route with the farmed prisms. `alternative` is the at-hand risky route, selected by the risky rules above and printed as its own list. The risky verdict's ranked alternatives (`routes`, `rankRoutes`, `riskyRouteValues`) are removed.
+- The dependence check compares the verdict and the printed list's shape (per item: actions, prisms, named affixes, aims), not the first step alone. `DependenceMain` becomes `{ verdict, shape }`, where `shape` is a plain string array.
+- Progress: a new stage, `strategy` ("Составляю список шагов"), reports each candidate evaluation as a pass. Results are identical with and without a sink.
+- Size: the page prints at most `MAX_LIST_ITEMS` = **40** top-level items and at most `MAX_LIST_LINES` = **80** printed lines in total, where a top-level item counts as one line and each sub-list case as one more. Truncation keeps whole top-level items in order, cutting before the first item that would break either cap; a single first item longer than the line cap keeps its first cases up to the cap. The result carries `omittedItems` and `omittedLines` (the top-level items and the total lines left out), so the page never truncates silently. When either count is above 0, one line says how many items and lines were left out, and tells the player to follow the printed part, then update the current item and re-plan from there. The full untruncated list stays available to the tests through `compileStrategy`, and the walk test uses it.
+
+### Part 3: the page
+
+- The plan panel shows the verdict line and what belongs to it (reasons, chance, farming, warnings, the dependence badge or the "checking" line), then the numbered list.
+- Below the list:
+  - one compact materials line (expected operations and prisms), with the per-prism detail in a collapsed block;
+  - the truncation line, when anything was left out;
+  - the re-plan line: "If something unexpected drops, edit the current item; the plan is recomputed."
+
+  Under "safe if you farm", a collapsed block holds the at-hand risky list and its chance.
+- The pure module `src/ui/strategyView.ts` turns a `Strategy` into item views: Russian connecting text with English game names. It recognises these shapes:
+  - removal ("Remove Affix + Protector's Tuning Prism: Maximum Life, Life on Kill — 2 раза");
+  - add with "any of" and repair;
+  - repeat-until, with the estimated tries;
+  - lock ("the one you got");
+  - reroll-in-place;
+  - enchant-until-offered;
+  - the generic sub-list "если …: …".
+
+  Only risky items get a risk mark: the kept affixes they can hit and the estimated loss chance on that item.
+- Removed:
+  - the "Что получилось?" block, `NextAction.tsx` and `RiskyRoutes.tsx`;
+  - the outcome views and the `reportOutcome` action;
+  - in `planFlow.ts`: the followed step, the confirmation, the change notice and `outcomeEvent`;
+  - `follow.ts`, `testFollow.ts`, `follow.test.ts` and `keptWalk.test.ts`;
+  - `PlanPolicy`, plus `next`, `steps`, `policySteps`, `policy` and `routes` on `SolveResult`, with `RouteStep` / `StepRow` / `NextStep` if nothing else uses them;
+  - `occultistNotOffered` and `Outcome.offered`;
+  - the "Сравниваю рискованные маршруты" stage, if it only served the alternatives.
+
+## Development Approach
+
+- **Testing approach**: regular (code first, then tests), except the list semantics (the interpreter and the equivalence check), which are written test-first.
+- Complete each task fully before moving to the next.
+- Results change on purpose in Task 1. Task 1 also retires the old fixture's compare suites, keeping the corpus generators and the projection code. The new fixture is recorded once in Task 7, after the last solver change.
+- `src/solver/testReference.ts` is not edited; `winning.test.ts` and `cost.test.ts` keep comparing with it.
+- No game names in rules or solver logic. Russian UI text lives only in `strings.ru.ts`. Colours go only through tokens. No machine-specific paths, and no scratch files left behind. Measurements are either committed tests that log their figures, or run inline and not committed.
+- `npm test` takes minutes. While iterating, run single files with `npx vitest run <file>`. Run the full suite at the end of each task, in the background, with a long timeout.
+- **CRITICAL: every task MUST include new/updated tests**
+- **CRITICAL: all tests must pass before starting next task**
+
+## Implementation Steps
+
+### Task 1: Rarity is what the player selects
+
+**Files:**
+- Modify: `src/rules/actions.ts`, `src/rules/state.ts`, `src/rules/testUtil.ts`, `src/rules/actions.test.ts`, `src/rules/rules.test.ts`
+- Modify: `src/solver/abstract.ts`, `src/solver/explore.ts`, `src/solver/steps.ts`, `src/solver/regressionCases.ts`, `src/test/randomItems.ts`, and the solver tests that build four-row items or depend on promotion (`abstract.test.ts`, `regression.test.ts`, `property.test.ts`, `solve.test.ts`, `risky.test.ts`, `explore.test.ts`, `keptWalk.test.ts`, `follow.test.ts`)
+- Modify: `src/solver/testExactness.ts`, `src/solver/exactness.test.ts`, `src/solver/exactness.named.test.ts`, `src/solver/exactness.split.test.ts`
+- Delete: `src/solver/fixtures/exactness.json`
+- Modify: `src/ui/reducer.ts`, `src/ui/session.ts`, `src/ui/strings.ru.ts`, `src/ui/components/ItemEditor.tsx`, `src/ui/reducer.test.ts`, `src/ui/session.test.ts`, `src/ui/viewModel.test.ts`, `src/ui/components.test.ts`
+
+- [x] Rules: no promotion in `withRows` / `replaceRow`. Remove `fullButNotLegendary` and its text. Update the header comments of `actions.ts`, `state.ts` and `explore.ts` (the old "removals first, while not yet Legendary" reason).
+- [x] Solver state model: move rarity into `AbstractContext`. Drop the Legendary bit from `AbstractState`, `stateKey`, `stateCode` and `decodeStateCode`, and gate recipes on the context's rarity. Drop `RouteStep.legendary`.
+- [x] Test inputs keep the rarity they state. `item()` defaults to non-Legendary; case 4's pants and its probe pass `'legendary'` explicitly. `randomStart` and `randomKeptStart` draw the rarity independently of the row count, so both can produce non-Legendary four-affix items.
+- [x] Add the player's ring as regression case 8, "8 rare ring, four affixes": non-Legendary; Strength, Maximum Life, Life on Kill, Fire Resistance → Critical Strike Chance, Critical Strike Damage Multiplier, Vulnerable Damage Multiplier, Cooldown Reduction; every prism at hand.
+- [x] Page:
+  - the reducer no longer promotes;
+  - `setRarity` always applies;
+  - `ItemBasics` no longer disables the non-Legendary option on a full item;
+  - the session drops its four-row guard, and `SESSION_FORMAT` becomes 3;
+  - the new one-line rarity hint.
+
+  Keep the four-affix limit as it is: `MAX_ROWS`, the reducer's refusal of a fifth affix in `addRow` / `addTargetAffix`, and the `item.full` hint shown instead of the add field when the list is full. Only what tied a full list to Legendary goes.
+- [x] Retire the kept-row fixture: delete `fixtures/exactness.json` and its compare suites. Keep the corpus generators, `project`, `differences` and the record mode for Task 7, and keep the stored-input-definition checks where they do not need the fixture.
+- [x] Tests:
+  - a non-Legendary four-row item has no problem;
+  - its legal actions include Remove Affix;
+  - adding or removing a fourth affix keeps the rarity, in the rules, the abstract model and the reducer;
+  - a Legendary item's legal actions equal the pre-change list (pinned by recipe ids);
+  - a fifth affix cannot be added to the item, nor to the target, for either rarity: the reducer returns the state unchanged, and the `ItemEditor` markup shows the `item.full` hint and no add field for a four-row non-Legendary item and a four-row Legendary one;
+  - the rarity select has no disabled option on a full item;
+  - an old-format session is discarded;
+  - the random corpus contains non-Legendary four-affix items.
+- [x] Update the `regression.test.ts` expectations to the new verdicts. Record each changed verdict of the cases and probes, and its reason, in the Notes.
+- [x] Run `npm run typecheck` and `npm test`; both must pass before Task 2.
+
+### Task 2: The list model, its interpreter and the compiler from a policy
+
+**Files:**
+- Modify: `src/solver/types.ts`
+- Create: `src/solver/strategy.ts`, `src/solver/strategy.test.ts`
+- Modify: `src/solver/cost.ts` (the occupation measure, if it belongs with `policyUse`)
+
+- [ ] Define `Strategy` (with `omittedItems` and `omittedLines`), `ListItem`, `ListCase`, `ListCondition` and `ListAction` as plain data (Design, Part 2).
+- [ ] `evalCondition` on abstract and on concrete states. `listAction(strategy, state)` picks the first item that is not done, then the first case that holds. It returns null at the goal, and "no item applies" as a distinct result.
+- [ ] `compileStrategy(graph, policy, start, concreteStart)`:
+  - deterministic traversal;
+  - rule grouping and repair folding;
+  - the `done` conditions, including "at least k of W" for successive any-of items;
+  - naming: the current affixes for unwanted rows on the starting item, classes for later unwanted affixes;
+  - the equivalence check, with greedy refinement into exception cases; it throws on a remaining mismatch.
+- [ ] `truncateStrategy(strategy)`, applying `MAX_LIST_ITEMS` = 40 and `MAX_LIST_LINES` = 80 (Design, Size), which sets `omittedItems` / `omittedLines`. It never cuts silently: the counts always equal what was removed.
+- [ ] The occupation measure of a policy over its reachable states, and from it each item's `reachChance`, `expectedOperations`, `count` and `risk`. The item risks sum to 1 − the success chance, and the item operations sum to the policy's expected operations, both within tolerance.
+- [ ] Tests:
+  - the interpreter on hand-built items and conditions;
+  - the compiler on π\* of every regression case and probe: the list induces π\* at every reachable state;
+  - the figure identities above;
+  - an exception case appears exactly where a hand-built policy cannot be expressed by rules;
+  - determinism: the same input gives the same list;
+  - the list survives `structuredClone`;
+  - the caps on a deliberately large input: a hand-built policy whose compiled list has more than 80 lines, through many exception cases under few top-level items (so the line cap, not the item cap, binds). The truncated list has at most 80 lines, keeps whole leading items, and reports `omittedItems` / `omittedLines` equal to the difference from the full list. A second input exceeds 40 top-level items.
+- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 3.
+
+### Task 3: Choosing a statable route within the player's priorities
+
+**Files:**
+- Modify: `src/solver/strategy.ts`, `src/solver/strategy.test.ts`
+- Modify: `src/solver/explore.ts` (if `explorePolicy` needs an entry point for rule policies), `src/solver/risky.ts` (export the policy evaluation it already has)
+
+- [ ] The rule vocabulary of a context, generated from its recipes, prism filters, target groups and unwanted classes, with natural conditions and legality per abstract state.
+- [ ] Rule-order policies π_R, and π\* with ties broken by R. Candidate generation (R0, R1, local moves) in a fixed deterministic order, stopping after `STRATEGY_SEARCH_BUDGET` = 48 candidate evaluations. The budget is a parameter of `selectStrategy`, with that default, so that tests and Task 7 can lower it.
+- [ ] Admissibility for safe and risky verdicts, with `STATABLE_COST_MARGIN` = 0.10, the strip rule respected, and π\* always admissible.
+- [ ] `selectStrategy`: the fewest exceptions, then items, then operations, then prisms. It returns the chosen policy, its full compiled list, the truncated list, and the number of evaluations used.
+- [ ] Progress: the `strategy` stage, one pass per candidate evaluated. The results are identical with and without a sink.
+- [ ] Tests:
+  - a safe π\* always yields a safe printed route;
+  - a risky selection's chance equals π\*'s within tolerance;
+  - a safe selection's operations are ≤ (1 + margin) × π\*'s;
+  - on a small hand-built graph where π\* needs an exception and a rule-order policy within the margin does not, the rule-order policy is printed;
+  - beyond the margin, π\* is printed;
+  - the evaluations never exceed the budget, and with a budget of 1 the printed route is π\*;
+  - the result is identical with and without a progress sink.
+- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 4.
+
+### Task 4: The solver result is the printed route
+
+**Files:**
+- Modify: `src/solver/solve.ts`, `src/solver/types.ts`, `src/solver/protocol.ts`, `src/solver/client.ts`, `src/solver/progress.ts`
+- Modify: `src/solver/solve.test.ts`, `src/solver/risky.test.ts`, `src/solver/regression.test.ts`, `src/solver/progress.test.ts`, `src/solver/client.test.ts`, `src/solver/solve.errors.test.ts`
+- Modify: `src/ui/strings.ru.ts` (the stage text), `src/ui/viewModel.ts` (the stage label only)
+
+- [ ] `solveCore` selects the printed route for safe, safe-if-you-farm and risky results. `strategy` (truncated, with its counts), `materials`, `successChance`, `prismShortfalls` and the cost warning all describe it. Safe-if-you-farm also gets `alternative: { strategy, successChance, materials } | null` for the at-hand risky route.
+- [ ] Remove the risky alternatives (`routes`, `rankRoutes`, `riskyRouteValues` and the stage only they used). Keep `next`, `steps` and `policySteps`, derived from the printed route's policy, until Task 6 removes them together with the page.
+- [ ] Dependence check: compare the verdict and the list shape (`strategyShape`, taken from the full compiled list). `DependenceMain` becomes `{ verdict, shape }`; update the protocol and the client.
+- [ ] Tests:
+  - `solve` returns a list for every verdict that has a route, and none for done or impossible;
+  - the figures equal the printed policy's own evaluation;
+  - dependence flips on a changed shape;
+  - the worker round trip keeps the list and its omission counts (structured clone, split path);
+  - progress reaches the `strategy` stage;
+  - the cancel and error paths are unchanged.
+- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 5.
+
+### Task 5: Following the list works; the bound is measured
+
+**Files:**
+- Create: `src/solver/strategyWalk.test.ts`, `src/solver/testStrategyWalk.ts`
+- Create: `src/solver/strategy.bounds.test.ts`
+- Modify: `src/solver/regression.test.ts`, `src/solver/strategy.ts` (the constant, if the measurement justifies a change)
+
+- [ ] `testStrategyWalk.ts` plays a list against the rules layer, not the abstract model. It always uses the full compiled list, never the truncated one:
+  - from the concrete item, it reads the list's own conditions to pick the item and the case;
+  - it applies the action with `analyzeAction` and draws an outcome with the seeded RNG. An Occultist enchant is repeated until the wanted affix is offered, as the solver models it;
+  - it stops at the goal or at a change to a kept row.
+
+  At every state reached, it asserts that the list says what to do, and that a loss happens only on an item marked risky.
+- [ ] Criterion 3: walk the player's ring, every regression case and probe that has a route, and a seeded sample of the corpus (at least 30 inputs, from both random sets). The measured success frequency must match the printed chance within 4 standard errors, and must be exactly 1 for safe routes.
+- [ ] Criterion 1, solver side: the player's ring's list starts by removing the four current affixes and ends at the target. Pin the sequence of (operation, prism) per item and an item count in the 10–15 range. If the solver's best route has a different size, record why in the Notes and pin what it is.
+- [ ] Criterion 4, over the regression cases, the probes and the seeded corpus:
+  - the printed route is safe whenever π\* is safe;
+  - its chance is equal within tolerance when π\* is risky;
+  - the safe overhead is ≤ the margin.
+
+  The test logs, per input, the overhead, whether the list is plain, and its total line count.
+- [ ] Measure with the margin at 0 %, 5 %, 10 % and 25 %: the share of plain lists, the mean and maximum item counts, the mean and maximum line counts, and the mean and maximum overhead. Record them in the Notes, and justify the final `STATABLE_COST_MARGIN` there (10 % unless the figures argue otherwise). Also record how many corpus inputs exceed the item cap or the line cap.
+- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 6.
+
+### Task 6: The page prints the list; outcome reporting and plan following go
+
+**Files:**
+- Create: `src/ui/strategyView.ts`, `src/ui/strategyView.test.ts`, `src/ui/components/StrategyList.tsx`
+- Modify: `src/ui/components/PlanPanel.tsx`, `src/ui/components/VerdictPanel.tsx`, `src/ui/App.tsx`, `src/ui/planFlow.ts`, `src/ui/reducer.ts`, `src/ui/viewModel.ts`, `src/ui/strings.ru.ts`, `src/ui/styles.css`, `src/ui/styles.test.ts`, `src/ui/components.test.ts`, `src/ui/viewModel.test.ts`, `src/ui/planFlow.test.ts`, `src/ui/reducer.test.ts`, `src/ui/session.test.ts`
+- Delete: `src/ui/components/NextAction.tsx`, `src/ui/components/RiskyRoutes.tsx`, `src/solver/follow.ts`, `src/solver/follow.test.ts`, `src/solver/testFollow.ts`, `src/solver/keptWalk.test.ts`
+- Modify: `src/solver/types.ts`, `src/solver/solve.ts`, `src/solver/steps.ts`, `src/rules/actions.ts`, `src/solver/perf.test.ts` (drop the `followPlan` measurement), and the remaining tests that read the removed fields
+
+- [ ] `strategyView.ts` turns a `Strategy` into item views. Each view states, in order, the operation, the prism or Occultist, the affixes, the success condition and what to do otherwise. It recognises these shapes:
+  - removal with count;
+  - add with "any of" and repair-until, with the estimated tries;
+  - "the one you got" / "the remaining ones";
+  - lock;
+  - reroll-in-place;
+  - enchant-until-offered;
+  - the generic sub-list.
+
+  Only risky items get risk marks. When `omittedItems` or `omittedLines` is above 0, the view adds the truncation line: how many items and lines were left out, and that the player should follow the printed part, then update the current item and re-plan.
+- [ ] `StrategyList` (hook-free; an `<ol>` with nested lists for cases) goes in `PlanPanel`, under the verdict. Add the compact materials line (per-prism detail collapsed), the truncation line when present, and the re-plan line. For safe-if-you-farm, add a collapsed block with the at-hand risky list and its chance, with its own truncation line when present. Per-outcome percentages are not shown.
+- [ ] Remove:
+  - the outcome buttons and `ReportOutcomeAction`;
+  - the `reportOutcome` reducer action;
+  - in `planFlow.ts`: the followed step, the confirmation, the change notice and `outcomeEvent`;
+  - the confirming progress in `PlanPanel`.
+
+  Keep cancel, retry, dependence retry and progress.
+- [ ] Remove `next`, `steps`, `policySteps`, `policy`, `PlanPolicy`, `RouteStep`, `StepRow` and `NextStep` from the solver result, and `occultistNotOffered` / `Outcome.offered` from the rules, wherever nothing else uses them.
+- [ ] Update the exactness projection to the list shape: per item, the actions, prisms, named affixes, aims, `done` kinds, and risk marks with loss chances; then the omission counts, the verdict, reasons, chance, materials, farming, the alternative's chance and `dependsOn`.
+- [ ] Styles: the list wraps long names (`overflow-wrap`), so the list causes no horizontal overflow at 320 px. Colours go only through `--color-*` tokens; add any new text/background pair to `styles.test.ts`.
+- [ ] Tests:
+  - shape recognition per kind;
+  - the "any of" and "the one you got" wording;
+  - the risk mark only on risky items;
+  - the truncation line, with its counts and the re-plan instruction, rendered for a result with `omittedLines` > 0 and absent when both counts are 0;
+  - markup of `PlanPanel` for safe, safe if you farm (collapsed alternative), risky, impossible and done;
+  - no outcome buttons, and no "Что получилось" in the markup;
+  - a source grep test (through `node:fs`) that `src/ui` holds no `reportOutcome`, `onOutcome`, `outcomeEvent` or "Что получилось";
+  - `planFlow` without following: edit, cancel, retry and dependence;
+  - the reducer without `reportOutcome`.
+- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 7.
+
+### Task 7: New exactness fixture and the performance figures
+
+**Files:**
+- Modify: `src/solver/testExactness.ts` (`FIXTURE_SOLVER` `staged-list`, and `FIXTURE_NOTE` naming the recording commit), `src/solver/exactness*.test.ts`
+- Create: `src/solver/fixtures/exactness.json`
+- Modify: `src/solver/perf.test.ts`, `src/solver/strategy.ts` (the budget, only under the rule below)
+
+- [ ] Performance: the targets stay (1 s per case main result, 4 s per probe), and the timed solve now includes the selection. Drop the `followPlan` budget. For every regression case and probe, measure the main result twice: once with the selection (the default budget) and once without it (budget 1, π\* compiled only). Log both in the test output.
+- [ ] Apply the selection-cost rule:
+  - an entry that meets its target without the selection must also meet it with the selection. If the selection pushes such an entry over its target × `PERF_MARGIN`, lower `STRATEGY_SEARCH_BUDGET` deterministically (by evaluation count: 48 → 32 → 24 → 16 → 8) until every such entry meets it. Never add such an entry to `KNOWN_OVER_TARGET`. After a budget change, re-run the Task 5 bound tests and record the new figures;
+  - an entry that misses its target even without the selection goes in `KNOWN_OVER_TARGET`, with that reason and the measured figures, as today. No result is approximated.
+- [ ] Keep the progress-gap assertion (the largest raw gap < 1 s) on the slowest main results, including the `strategy` stage.
+- [ ] After the last solver change (including any budget change), record the fixture once with `RECORD_EXACTNESS_FIXTURE=1`: the regression cases (case 8 included) and the probes, with the dependence check, plus 200 `general` and 100 `kept` samples. The note names the commit it was recorded on top of and says never to re-record it from a later solver. Restore the compare suites, through `solve` and the split worker path.
+- [ ] Record in the Notes:
+  - the fixture's verdict counts;
+  - the final `STRATEGY_SEARCH_BUDGET`, and any lowering with the entries that forced it;
+  - per entry, the timing with and without the selection;
+  - every `KNOWN_OVER_TARGET` entry and its reason.
+- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 8.
+
+### Task 8: Verify acceptance criteria
+
+- [ ] Criteria 1–7 are covered by the tests of Tasks 1, 5, 6 and 7. Re-run them, and check that the Notes hold the verdict changes, the bound measurements, the budget and the performance figures.
+- [ ] Criterion 8: the list CSS has no fixed widths, and `styles.test.ts` passes in both themes.
+- [ ] Run `npm run typecheck`, `npm test`, `npm run test:coverage` (the thresholds hold for `src/rules`, `src/solver` and `scripts/data`) and `npm run build` (including `check-dist`).
+- [ ] `grep` the repository for leftovers: the "fourth affix" promotion text, `fullButNotLegendary`, `followPlan`, `reportOutcome`, `RiskyRoutes`, `NextAction`, `policySteps`.
+- [ ] Criterion 11, a manual check in a browser against the built page (`npm run build`, then `npx vite preview`). Record the result of each item below in the Notes:
+  - [ ] the player's ring of criterion 1, from an empty page to the printed list: the list appears without a click, starts with the four removals and ends at the target;
+  - [ ] a Legendary item: rarity stays Legendary, no Remove Affix appears in the list, and a fifth affix cannot be added;
+  - [ ] a safe case (case 1's boots): a safe verdict, no risk marks, and the materials line;
+  - [ ] a risky case (case 4's pants): a risky verdict, risk marks only on the marked items, and the chance shown;
+  - [ ] 320 px in the light and the dark theme: the list does not overflow horizontally and stays readable.
+
+### Task 9: Update documentation
+
+- [ ] README:
+  - the opening paragraph: the list replaces the one-step card and the outcome clicks;
+  - Confirmed rules: the corrected rarity rule, and the note that the Legendary recipe is not modelled; the four-affix limit applies to every rarity;
+  - "How the route is chosen": the priorities, the statable class, the margin with its measured justification, the search budget, and exceptions;
+  - "The page": the list, the folding, "any of", risk marks, materials, the re-plan line, the safe-if-you-farm block, and the item and line caps with their truncation line;
+  - the progress stage list;
+  - remove "How a reported outcome is handled", the prism-count decrement on reports, and the followed-step column of the performance table;
+  - the new performance table, with and without the selection;
+  - the exactness section: the new fixture, and the kept-row fixture retired.
+- [ ] `CLAUDE.md`:
+  - the layering notes for `SolveResult` (the strategy with its omission counts, the alternative, `dependenceChecked`; no `policy`; the `DependenceMain` shape);
+  - `planFlow` without following;
+  - the exactness paragraph: the new fixture and its recording commit; the kept-row fixture retired like v1;
+  - the performance targets without `followPlan`, and the selection-cost rule (lower the budget rather than add a `KNOWN_OVER_TARGET` entry);
+  - the list-model invariants: the equivalence check, the exact figures, the margin and budget constants, and the caps;
+  - the context depends on item type and rarity.
+- [ ] No machine-specific paths in the docs.
+
+## Post-Completion
+
+- Fill the Chrome timing table in the README if it was measured.
+
+## Notes
+
+To be filled in during implementation:
+
+- Task 1: the new verdicts of the regression cases and probes, with the reason for every change.
+- Task 5: the margin measurements and the justification of `STATABLE_COST_MARGIN`; the player's ring's list shape; how many corpus inputs exceed the caps.
+- Task 7: the fixture's verdict counts and the recording commit; the final `STRATEGY_SEARCH_BUDGET` and any lowering; the per-entry timings with and without the selection; the misses with their reasons.
+- Task 8: the result of each item of the manual browser check.
+
+### Task 1: verdicts under the corrected Legendary rule
+
+No verdict of a regression case or probe changed. Compared with the retired kept-row fixture (commit `244c4a8`), with the dependence check on:
+
+| Entry | Verdict | Change |
+|---|---|---|
+| 1 magic boots | safe | none (8.738 operations) |
+| 2 rare axe, Adept's at hand | safe | none |
+| 2 rare axe, no Adept's | safe | none |
+| 2 rare axe, a row enchanted, no Adept's | safe if you farm (Adept's) | none |
+| 3 rare amulet | impossible | none |
+| 4 legendary pants | risky | none (now Legendary explicitly; chance 0.8708, 29.49 operations) |
+| 5 rare ring | risky | same chance 0.8242; expected operations 22.72 → 20.59; `dependsOn` `[families]` → `[]` |
+| 6 rare boots, three unwanted affixes | safe | none |
+| 7 two skill ranks | impossible | none |
+| 8 rare ring, four affixes (new) | risky | chance 0.8242, 21.62 operations; first step Focused Reroll + Aggressive |
+| probe: 5 rare ring, no prisms | risky | chance 0.06980 → 0.06994; operations 14.47 → 14.70 |
+| probe: 4 legendary pants, no prisms | risky | none |
+| probe: empty amulet | risky | same chance 0.8242; operations 25.24 → 23.11 |
+
+The reason for every change: a ring or an amulet with four affixes stays non-Legendary, so Remove Affix stays legal after the fourth Add. The route can remove a wrong fourth roll instead of rerolling it or stripping earlier, and it gets cheaper (case 5, the empty amulet) or slightly more likely to succeed (the ring probe, whose route trades a little cost for it). Case 5 no longer depends on the families assumption: with Remove available on the full ring, switching families off no longer changes the verdict or the first step. Cases 4 and 5 keep their risky verdicts for the same reasons as before. Every target affix obtained along the way is kept, and no route finishes without a step that can hit one.
+
+Test changes that follow from the rule:
+
+- `solve.test.ts`, the farming test with synthetic prisms: the old item (X, J, Y+ench → X, T, Y) needed P2 and P3 only because the fourth affix made it Legendary. Now P2 alone is safe: remove J again after each wrong add until T comes up. The item is now X, J, K, Y+ench → X, T, Z, Y, where both J and K must go, so the pair and the single-prism cases test the same thing again.
+- `regression.test.ts`, case 5: "removals before the fourth affix" became "also removes on a ring with four affixes".
+- `progress.test.ts`: the fast risky samples were read from the retired fixture. They are now regenerated from (set, slot, seed) through `randomInput`. The list was re-chosen under the new generator: 33 risky samples whose main result took under 400 ms.
+- `perf.test.ts`: case 8 is in `KNOWN_OVER_TARGET` (the risky path, like case 5) and among the progress-gap entries.
+- Random corpus with rarity drawn independently of the row count (`randomStart` 30 % Legendary, `randomKeptStart` 50 %). A scan of the corpus walk found general: 131 safe, 23 safe if you farm, 23 risky, 23 impossible; kept: 51 safe, 10 safe if you farm, 15 risky, 24 impossible.

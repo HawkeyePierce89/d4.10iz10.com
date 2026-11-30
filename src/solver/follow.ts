@@ -67,11 +67,11 @@ export function followPlan(prev: FollowedPlan, item: ItemState, inventory: Prism
   const { result, target, assumptions } = prev;
   const { policy } = result;
   if ((result.verdict !== 'safe' && result.verdict !== 'safeNeedsPrisms') || policy === null) return null;
-  if (item.itemType !== policy.origin.itemType) return null;
+  if (item.itemType !== policy.origin.itemType || item.rarity !== policy.origin.rarity) return null;
   const index = options.index ?? gameIndex;
   if (checkItemState(index, item).length > 0) return null;
 
-  // The item has the plan's item type and passed the state check, so it maps
+  // The item has the plan's item type and rarity and passed the state check, so it maps
   // into the plan's context; a throw here is a bug and propagates.
   const actx = buildContext({ index, assumptions }, policy.origin, target, index.prisms.map((p) => p.id));
   const start = toAbstract(actx, item);

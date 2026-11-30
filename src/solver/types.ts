@@ -58,8 +58,6 @@ export type StepAction =
   | { kind: 'occultist'; row: StepRow; into: 'keep' | StepAffix };
 
 export interface RouteStep {
-  /** The item is Legendary before the step. */
-  legendary: boolean;
   /** The item's rows before the step; for the next step, the current item's rows in order. */
   rows: readonly StepRow[];
   action: StepAction;

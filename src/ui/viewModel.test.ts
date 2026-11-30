@@ -74,7 +74,7 @@ interface Case {
 }
 
 // A Legendary Axe with the Occultist slot on a kept row: the only safe route rerolls with Protector's prisms.
-const SLOT_TAKEN = item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill']);
+const SLOT_TAKEN = item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
 const SLOT_TAKEN_TARGET = target('Strength', 'Life On Hit', 'Maximum Life');
 // The ticket's regression 1 boots: the safe route uses about six Adept's prisms.
 const BOOTS = REGRESSION.boots;
@@ -86,7 +86,7 @@ const CASES = {
   safe: { item: item('Axe', ['Strength', 'Life On Hit']), target: target('Strength', 'Weapon Damage', 'Maximum Life'), inventory: {} },
   farm: { item: SLOT_TAKEN, target: SLOT_TAKEN_TARGET, inventory: NO_PRISMS },
   risky: {
-    item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']),
+    item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'),
     target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'),
     inventory: {},
   },
@@ -617,7 +617,7 @@ describe('outcome reporting', () => {
   });
 
   it('offers "not offered" on a non-keep Occultist step, with chances for one enchant (AC6)', () => {
-    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']);
+    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
     const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
     const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
     const next = must(r.next);
@@ -681,7 +681,7 @@ describe('outcome reporting', () => {
   });
 
   it('offers every member of a junk class as an Occultist outcome', () => {
-    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']);
+    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
     const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
     const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
     const next = r.next;

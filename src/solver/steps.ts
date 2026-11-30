@@ -137,7 +137,6 @@ export function routeStep(g: ExploredGraph, s: number, k: number, next: { state:
   const rows =
     next !== null ? next.state.rows.map((_, i) => concreteStepRow(actx, next.state, i)) : abstractRows(actx, abstract).map((r) => stepRow(actx, r.ref, null));
   return {
-    legendary: next !== null ? next.state.rarity === 'legendary' : abstract.legendary,
     rows,
     action,
     keptHits: next !== null && analysis !== null ? concreteHits(actx, next.state, analysis.keptHits) : abstractHits(actx, a.keptHits),

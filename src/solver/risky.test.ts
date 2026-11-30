@@ -159,7 +159,7 @@ describe('risky routes', () => {
 
   it('on a real item: the best route is optimal and every route follows a plan that ends', () => {
     // Two kept rows and two rows to change on a Legendary Axe: no safe route.
-    const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
+    const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const t = target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life');
     const g = graph(state, t);
     expect(planSafe(g).win.win[g.start]).toBe(false);
@@ -186,7 +186,7 @@ describe('risky routes', () => {
 
 describe('restricting a graph to fewer prisms', () => {
   it('gives the same states and verdict as exploring with those prisms', () => {
-    const state = item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill']);
+    const state = item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const t = target('Strength', 'Life On Hit', 'Weapon Damage');
     const full = graph(state, t);
     for (const prisms of [[], [ALL_PRISMS[1] ?? ''], ALL_PRISMS.slice(0, 3)]) {

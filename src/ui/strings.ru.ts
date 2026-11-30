@@ -56,7 +56,7 @@ export const STRINGS = {
     heading: 'Текущий предмет',
     itemType: 'Тип предмета',
     rarity: 'Редкость',
-    rarityHint: 'Магические и редкие предметы куб обрабатывает одинаково. Четвёртое свойство делает предмет легендарным.',
+    rarityHint: 'Редкость вы выбираете сами: рецепт куба, делающий предмет легендарным, не учитывается, и четвёртое свойство редкость не меняет.',
     addRow: 'Добавить свойство',
     removeRowLabel: (affix: string) => `Убрать «${affix}» с предмета`,
     noRows: 'Свойств пока нет.',
@@ -284,8 +284,6 @@ export function stateProblemText(problem: StateProblem): string {
       return `Свойство «${problem.affix}» указано дважды.`;
     case 'severalEnchanted':
       return `Зачаровано несколько свойств (${problem.count}), а у Оккультиста можно изменить только одно.`;
-    case 'fullButNotLegendary':
-      return 'Предмет с четырьмя свойствами — легендарный.';
   }
 }
 

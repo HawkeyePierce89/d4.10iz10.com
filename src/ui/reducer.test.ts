@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
+import type { Rarity } from '../rules/types.ts';
 import { initialState, makeReducer, normalizeCount, type PlannerAction, type PlannerState } from './reducer.ts';
 
 const reduce = makeReducer(gameIndex);
 const run = (state: PlannerState, ...actions: PlannerAction[]): PlannerState => actions.reduce(reduce, state);
 
-function withItem(itemType: string, rows: string[], targetSpecs: string[] = []): PlannerState {
-  return { ...initialState(gameIndex), item: item(itemType, rows), target: target(...targetSpecs) };
+function withItem(itemType: string, rows: string[], targetSpecs: string[] = [], rarity: Rarity = 'nonLegendary'): PlannerState {
+  return { ...initialState(gameIndex), item: item(itemType, rows, rarity), target: target(...targetSpecs) };
 }
+
+const RARITIES: readonly Rarity[] = ['nonLegendary', 'legendary'];
 
 describe('initialState', () => {
   it('starts with the first item type, no rows, no target, default assumptions and blank prisms', () => {
@@ -34,15 +37,32 @@ describe('item rows', () => {
     expect(run(s, { type: 'addRow', affix: 'Fury Regeneration' })).toBe(s);
   });
 
-  it('makes the item Legendary on its fourth row and keeps it so', () => {
-    let s = withItem('Boots', ['Movement Speed', 'Strength', 'Armor']);
+  it('keeps the rarity the player set when the fourth row is added or removed', () => {
+    for (const rarity of RARITIES) {
+      let s = withItem('Boots', ['Movement Speed', 'Strength', 'Armor'], [], rarity);
+      s = run(s, { type: 'addRow', affix: 'Life Regeneration' });
+      expect(s.item.rows).toHaveLength(4);
+      expect(s.item.rarity).toBe(rarity);
+      s = run(s, { type: 'removeRow', index: 0 });
+      expect(s.item.rows).toHaveLength(3);
+      expect(s.item.rarity).toBe(rarity);
+    }
+  });
+
+  it('always applies setRarity, also on a full item', () => {
+    let s = withItem('Boots', ['Movement Speed', 'Strength', 'Armor', 'Life Regeneration'], [], 'legendary');
+    s = run(s, { type: 'setRarity', rarity: 'nonLegendary' });
     expect(s.item.rarity).toBe('nonLegendary');
-    s = run(s, { type: 'addRow', affix: 'Life Regeneration' });
+    expect(s.item.rows).toHaveLength(4);
+    s = run(s, { type: 'setRarity', rarity: 'legendary' });
     expect(s.item.rarity).toBe('legendary');
-    expect(run(s, { type: 'setRarity', rarity: 'nonLegendary' })).toBe(s);
-    s = run(s, { type: 'removeRow', index: 0 });
-    expect(s.item.rarity).toBe('legendary');
-    expect(run(s, { type: 'setRarity', rarity: 'nonLegendary' }).item.rarity).toBe('nonLegendary');
+  });
+
+  it('refuses a fifth row whatever the rarity', () => {
+    for (const rarity of RARITIES) {
+      const s = withItem('Boots', ['Movement Speed', 'Strength', 'Armor', 'Life Regeneration'], [], rarity);
+      expect(run(s, { type: 'addRow', affix: 'Fury Regeneration' })).toBe(s);
+    }
   });
 
   it('changes a row only by removing it and adding another', () => {
@@ -94,6 +114,10 @@ describe('target', () => {
     s = run(s, { type: 'addTargetAffix', affix: 'Fury Regeneration' });
     expect(s.target.affixes).toHaveLength(4);
     expect(run(s, { type: 'addTargetAffix', affix: 'to Kick' })).toBe(s);
+    for (const rarity of RARITIES) {
+      const r = withItem('Boots', [], ['Movement Speed', 'Strength', 'Armor', 'Fury Regeneration'], rarity);
+      expect(run(r, { type: 'addTargetAffix', affix: 'to Kick' })).toBe(r);
+    }
   });
 });
 
@@ -147,7 +171,7 @@ describe('replaceItem, reportOutcome and reset', () => {
     });
     expect(next.item.rows.map((r) => r.affix)).toEqual(['Movement Speed', 'Strength', 'Armor', 'Fire Resistance']);
     expect(next.item.rows.filter((r) => r.enchanted)).toHaveLength(1);
-    expect(next.item.rarity).toBe('legendary');
+    expect(next.item.rarity).toBe('nonLegendary');
     expect(next.target).toEqual(s.target);
     const ring = run(s, { type: 'replaceItem', item: item('Ring', ['Strength']) });
     expect(ring.item.itemType).toBe('Ring');

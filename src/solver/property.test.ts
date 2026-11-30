@@ -244,7 +244,7 @@ describe('property: recommendations never pick a row inside the Cube', () => {
 
   it('holds for risky routes and safe-if-you-farm alternatives', () => {
     // Two kept rows and two rows to change on a Legendary Axe: no safe route.
-    const twoKept = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
+    const twoKept = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const risky = solve(twoKept, target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'), DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
     expect(risky.verdict).toBe('risky');
     const c = CASES.axeEnchantedNoAdept;

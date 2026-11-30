@@ -3,12 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
-import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { STATES_REPORT_EVERY } from './explore.ts';
 import { chanceFloorPercent, createProgressReporter, throttleSink, type SolveProgress, type SolveStage } from './progress.ts';
 import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
 import { checkDependence, profileSolve, solve } from './solve.ts';
-import { readFixture } from './testExactness.ts';
+import { RANDOM_SETS, randomInput, randomName } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
 
 const TIMEOUT_MS = 300_000;
@@ -72,45 +71,45 @@ function expectChanceBound(reports: readonly SolveProgress[], result: SolveResul
 const ALTERNATIVES = POSSIBILITY_ASSUMPTIONS.filter((id) => alternativeValue(id, DEFAULT_ASSUMPTIONS[id]) !== undefined).length;
 
 /**
- * The risky samples of the seeded corpus (`exactness.json`) whose main result
- * took under 400 ms when this list was chosen; the five slower ones are left out.
+ * Risky samples of the seeded corpus, as (random set, slot, seed): the inputs
+ * `randomInput` regenerates, whose main result took under 400 ms when this
+ * list was chosen (under the corrected Legendary rule); the slower risky
+ * samples are left out.
  */
-const FAST_RISKY: readonly string[] = [
-  'general 040 (seed 20261182)',
-  'general 048 (seed 20261192)',
-  'general 071 (seed 20261219)',
-  'general 084 (seed 20261236)',
-  'general 086 (seed 20261238)',
-  'general 089 (seed 20261242)',
-  'general 100 (seed 20261257)',
-  'general 103 (seed 20261261)',
-  'general 141 (seed 20261316)',
-  'general 145 (seed 20261322)',
-  'general 148 (seed 20261330)',
-  'general 173 (seed 20261362)',
-  'general 174 (seed 20261363)',
-  'general 175 (seed 20261365)',
-  'kept 008 (seed 1000008)',
-  'kept 014 (seed 1000014)',
-  'kept 017 (seed 1000017)',
-  'kept 021 (seed 1000021)',
-  'kept 028 (seed 1000028)',
-  'kept 044 (seed 1000044)',
-  'kept 050 (seed 1000050)',
-  'kept 052 (seed 1000052)',
-  'kept 054 (seed 1000054)',
-  'kept 055 (seed 1000055)',
-  'kept 056 (seed 1000056)',
-  'kept 058 (seed 1000058)',
-  'kept 059 (seed 1000059)',
-  'kept 061 (seed 1000061)',
-  'kept 062 (seed 1000062)',
-  'kept 066 (seed 1000066)',
-  'kept 067 (seed 1000067)',
-  'kept 075 (seed 1000075)',
-  'kept 078 (seed 1000078)',
-  'kept 081 (seed 1000081)',
-  'kept 083 (seed 1000083)',
+const FAST_RISKY: readonly (readonly [set: string, slot: number, seed: number])[] = [
+  ['general', 14, 20261149],
+  ['general', 71, 20261219],
+  ['general', 81, 20261229],
+  ['general', 83, 20261232],
+  ['general', 87, 20261238],
+  ['general', 105, 20261259],
+  ['general', 111, 20261266],
+  ['general', 149, 20261309],
+  ['general', 159, 20261322],
+  ['general', 160, 20261323],
+  ['general', 162, 20261330],
+  ['general', 171, 20261343],
+  ['general', 172, 20261345],
+  ['general', 173, 20261347],
+  ['general', 177, 20261352],
+  ['general', 187, 20261365],
+  ['general', 193, 20261371],
+  ['general', 194, 20261372],
+  ['kept', 8, 1000008],
+  ['kept', 11, 1000011],
+  ['kept', 21, 1000021],
+  ['kept', 22, 1000022],
+  ['kept', 42, 1000042],
+  ['kept', 44, 1000044],
+  ['kept', 51, 1000051],
+  ['kept', 52, 1000052],
+  ['kept', 55, 1000055],
+  ['kept', 56, 1000056],
+  ['kept', 59, 1000059],
+  ['kept', 62, 1000062],
+  ['kept', 66, 1000066],
+  ['kept', 78, 1000078],
+  ['kept', 81, 1000081],
 ];
 
 describe('progress reporter', () => {
@@ -257,11 +256,14 @@ describe('progress of a solve', () => {
       const probe = recorder();
       const probeResult = solve(p.state, p.target, DEFAULT_ASSUMPTIONS, p.inventory, { checkDependence: false, progress: probe.sink });
       expect(expectChanceBound(probe.reports, probeResult)).toBeGreaterThan(0);
-      const samples = readFixture().entries.filter((e) => e.set !== null && FAST_RISKY.includes(e.name));
-      expect(samples).toHaveLength(FAST_RISKY.length);
+      const samples = FAST_RISKY.map(([id, slot, seed]) => {
+        const set = RANDOM_SETS.find((r) => r.id === id);
+        if (set === undefined) throw new Error(`no random set ${id}`);
+        return { name: randomName(set, slot, seed), input: randomInput(set, seed, slot) };
+      });
       let bounded = 0;
       for (const e of samples) {
-        const input = e.input as unknown as { state: ItemState; target: Target; assumptions: Assumptions; inventory: PrismInventory; cap: number | null };
+        const { input } = e;
         const { reports, sink } = recorder();
         const result = solve(input.state, input.target, input.assumptions, input.inventory, {
           checkDependence: false,

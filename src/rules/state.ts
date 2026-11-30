@@ -18,13 +18,13 @@ export type StateProblem =
   | { kind: 'tooManyRows'; count: number }
   | { kind: 'illegalAffix'; affix: string }
   | { kind: 'duplicateAffix'; affix: string }
-  | { kind: 'severalEnchanted'; count: number }
-  | { kind: 'fullButNotLegendary' };
+  | { kind: 'severalEnchanted'; count: number };
 
 /**
  * Consistency of a hand-entered item against the confirmed rules: at most
  * four rows, every affix legal on the item type, no affix twice, one
- * Occultist slot at most, and four affixes make the item Legendary.
+ * Occultist slot at most. Rarity is the player's choice, so a
+ * non-Legendary item may hold four affixes.
  */
 export function checkItemState(index: GameIndex, state: ItemState): StateProblem[] {
   const problems: StateProblem[] = [];
@@ -38,7 +38,6 @@ export function checkItemState(index: GameIndex, state: ItemState): StateProblem
   }
   const enchanted = state.rows.filter((r) => r.enchanted).length;
   if (enchanted > 1) problems.push({ kind: 'severalEnchanted', count: enchanted });
-  if (state.rows.length >= MAX_ROWS && state.rarity !== 'legendary') problems.push({ kind: 'fullButNotLegendary' });
   return problems;
 }
 

@@ -4,12 +4,15 @@
 // fixture file and the tolerant comparison. Not imported by app code.
 //
 // Every later solver speed-up must leave fresh-solve results unchanged. The
-// reference is `fixtures/exactness.json`, recorded once from the kept-row
-// model's solver, after every solver change of that model, and never
-// re-recorded from a later optimisation. (The v1 fixture, from commit
-// 95b18af, was retired when the kept-row model changed results on purpose.)
-// If the corpus has to change, record it from the recording solver (see the
-// fixture's `note`) in a separate git worktree:
+// reference is `fixtures/exactness.json`, recorded once from the recording
+// solver, after its last solver change, and never re-recorded from a later
+// optimisation. (The v1 fixture, from commit 95b18af, was retired when the
+// kept-row model changed results on purpose; the kept-row fixture, from
+// commit 244c4a8, when the corrected Legendary rule did. The list model's
+// fixture is recorded once its solver is final; until then there is no
+// fixture and nothing is compared.) If the corpus has to change, record it
+// from the recording solver (see the fixture's `note`) in a separate git
+// worktree:
 //
 //   RECORD_EXACTNESS_FIXTURE=1 npx vitest run src/solver/exactness.test.ts
 //
@@ -21,9 +24,9 @@
 // - seeded random samples without the dependence check
 //   (`exactness.test.ts`), in two sets that both cover every item type:
 //   general random items, targets, prism inventories and assumptions
-//   (`randomStart`), and full Legendary items whose target keeps two or three
-//   of their rows (`randomKeptStart`), which reach the risky and farming
-//   paths. A seed whose solve hits the state cap, or whose item already meets
+//   (`randomStart`), and full four-row items, Legendary or not, whose target
+//   keeps two or three of their rows (`randomKeptStart`), which reach the
+//   risky and farming paths. A seed whose solve hits the state cap, or whose item already meets
 //   its target, is skipped at recording time and the next seed is used, so
 //   every recorded sample is a real comparison.
 //

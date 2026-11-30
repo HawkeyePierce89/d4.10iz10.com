@@ -13,7 +13,10 @@
 // - The Occultist slot is single and permanent: once a row is enchanted, only
 //   that row can be enchanted again.
 // - An Occultist "keep" locks the row (it becomes the enchanted row).
-// - The item becomes Legendary on its fourth affix.
+// - Rarity is what the player selects: no operation changes it. The fourth
+//   affix does not make an item Legendary, and the Cube recipe that does is
+//   not modelled. Every recipe follows its data quality range, applied to
+//   the selected rarity.
 // - A reroll may return the same affix.
 // - An item never holds the same affix twice.
 // - A Cube reroll that hits a row changes it even when the same affix comes
@@ -235,7 +238,7 @@ export function offerChance(weights: readonly number[], target: number, k: numbe
 // --- Applying changes -------------------------------------------------------
 
 function withRows(state: ItemState, rows: Row[]): ItemState {
-  return { itemType: state.itemType, rarity: rows.length >= MAX_ROWS ? 'legendary' : state.rarity, rows };
+  return { itemType: state.itemType, rarity: state.rarity, rows };
 }
 
 function replaceRow(state: ItemState, index: number, row: Row): ItemState {

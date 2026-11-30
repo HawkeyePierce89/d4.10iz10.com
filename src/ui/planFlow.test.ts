@@ -39,7 +39,7 @@ const reducer = makeReducer(gameIndex);
 /** Case 4's pants with three target affixes already on: safe, through the Occultist. */
 const PANTS_THREE_KEPT: RegressionCase = {
   name: '4 legendary pants, three rows kept',
-  state: item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash']),
+  state: item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary'),
   target: CASES.pants.target,
   inventory: {},
 };

@@ -200,7 +200,7 @@ describe('computed policy on real items', () => {
   const cases: [string, ItemState, Target][] = [
     ['Axe with a kept Strength', item('Axe', ['Strength', 'Life On Hit']), target('Strength', 'Weapon Damage', 'Maximum Life')],
     ['Boots with a kept Strength', item('Boots', ['Strength', 'Maximum Life', 'Armor']), target('Strength', 'Movement Speed', 'Maximum Life')],
-    ['full Legendary Axe', item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target('Strength', 'Weapon Damage')],
+    ['full Legendary Axe', item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'), target('Strength', 'Weapon Damage')],
   ];
 
   for (const [name, state, t] of cases) {

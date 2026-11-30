@@ -200,11 +200,38 @@ describe('affix lists', () => {
     }
   });
 
-  it('renders a full item without an add picker, and shows problems', () => {
-    const full = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], 'nonLegendary'), target: target(), dispatch: noop }));
-    expect(full).toContain(STRINGS.item.full);
-    expect(full).not.toContain('role="combobox"');
-    expect(full).toContain('role="alert"');
+  it('renders a full item, of either rarity, without an add picker and with no problem', () => {
+    for (const rarity of ['nonLegendary', 'legendary'] as const) {
+      const full = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], rarity), target: target(), dispatch: noop }));
+      expect(full).toContain(STRINGS.item.full);
+      expect(full).not.toContain('role="combobox"');
+      expect(full).not.toContain('role="alert"');
+    }
+  });
+
+  it('shows the problems of an inconsistent item', () => {
+    const html = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed+ench', 'Strength+ench']), target: target(), dispatch: noop }));
+    expect(html).toContain('role="alert"');
+  });
+
+  it('offers both rarities on a full item, with the one-line rarity hint', () => {
+    for (const rarity of ['nonLegendary', 'legendary'] as const) {
+      const html = renderToStaticMarkup(createElement(ItemBasics, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], rarity), dispatch: noop }));
+      expect(html).not.toContain('disabled');
+      expect(html).toContain(RARITY_LABELS.nonLegendary);
+      expect(html).toContain(RARITY_LABELS.legendary);
+      expect(html).toContain(STRINGS.item.rarityHint);
+    }
+  });
+
+  it('sends the selected rarity, also on a full item', () => {
+    const sent: PlannerAction[] = [];
+    const tree = ItemBasics({ index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength', 'Armor', 'Fire Resistance'], 'legendary'), dispatch: (a) => sent.push(a) });
+    const select = hostElements(tree).find((e) => e.type === 'select' && e.props.id === 'item-rarity');
+    const onChange = select?.props.onChange;
+    if (typeof onChange !== 'function') throw new Error('no onChange');
+    (onChange as (e: { target: { value: string } }) => void)({ target: { value: 'nonLegendary' } });
+    expect(sent).toEqual([{ type: 'setRarity', rarity: 'nonLegendary' }]);
   });
 
   it('dispatches the row of the clicked remove button and enchanted toggle, in both lists', () => {
@@ -414,7 +441,7 @@ describe('the plan panel', () => {
   it('marks kept rows among the rows a step can change, and collapses the risky routes', () => {
     const risky: PlannerState = {
       ...state,
-      item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']),
+      item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'),
       target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'),
     };
     const r = solve(risky.item, risky.target, DEFAULT_ASSUMPTIONS, risky.inventory, { checkDependence: false });

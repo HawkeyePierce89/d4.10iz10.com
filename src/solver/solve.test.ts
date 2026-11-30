@@ -35,11 +35,11 @@ function routeOf(r: SolveResult): unknown {
 // A Legendary Axe with the Occultist slot on a kept row: the only safe
 // route rerolls Life on Kill, the one Protector's row that is not kept or
 // enchanted, with Protector's prisms until Maximum Life comes up.
-const SLOT_TAKEN = item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill']);
+const SLOT_TAKEN = item('Axe', ['Strength', 'Life On Hit+ench', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
 const SLOT_TAKEN_TARGET = target('Strength', 'Life On Hit', 'Maximum Life');
 
 // Two kept rows and two rows to change on a Legendary Axe: no safe route.
-const TWO_KEPT = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
+const TWO_KEPT = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
 const TWO_KEPT_TARGET = target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life');
 
 describe('verdict: done', () => {
@@ -124,7 +124,6 @@ describe('verdict: safe', () => {
     // Every step of the most likely path is a step of the policy.
     for (const step of r.steps) expect(r.policySteps).toContainEqual(step);
     const first = r.policySteps[0];
-    expect(first?.legendary).toBe(true);
     expect(first?.rows.map((row) => [row.index, row.affix, row.enchanted])).toEqual(SLOT_TAKEN.rows.map((row, i) => [i, row.affix, row.enchanted]));
     for (const step of r.policySteps.slice(1)) {
       expect(step.rows.every((row) => row.index === null)).toBe(true);
@@ -156,14 +155,16 @@ describe('verdict: safe if you farm a prism', () => {
     for (const route of r.routes) expect(route.next.action.kind === 'cube' ? route.next.action.prism : null).toBeNull();
   });
 
-  // Remove Affix with P2 is the only safe way to strip J, and with P3 the only one to strip K.
+  // Remove Affix with P2 is the only safe way to strip J, and with P3 the only
+  // one to strip K. Both must go to make room for T and Z, and an add can
+  // bring either back.
   const index = syntheticIndex(
     ['P1', 'P2', 'P3'],
-    [{ name: 'X', prisms: ['P1'] }, { name: 'J', prisms: ['P1', 'P2'] }, { name: 'K', prisms: ['P1', 'P3'] }, { name: 'T' }, { name: 'Y', category: 1 }],
+    [{ name: 'X', prisms: ['P1'] }, { name: 'J', prisms: ['P1', 'P2'] }, { name: 'K', prisms: ['P1', 'P3'] }, { name: 'T' }, { name: 'Z' }, { name: 'Y', category: 1 }],
     [recipe('removeAffix', null, 4), recipe('removeAffix', 'P1', 4), recipe('removeAffix', 'P2', 4), recipe('removeAffix', 'P3', 4), recipe('addAffix', null)],
   );
-  const state = item(THING, ['X', 'J', 'Y+ench']);
-  const t = target('X', 'T', 'Y');
+  const state = item(THING, ['X', 'J', 'K', 'Y+ench']);
+  const t = target('X', 'T', 'Z', 'Y');
 
   it('picks the smallest set of missing prisms: a pair when no single prism works', () => {
     const r = run(state, t, { P2: 0, P3: 0 }, {}, { index });

@@ -22,8 +22,9 @@ export function row(spec: string): Row {
   return makeRow(affix, { enchanted: flags.includes('ench') });
 }
 
-export function item(itemType: string, rows: string[], rarity?: Rarity): ItemState {
-  return { itemType, rarity: rarity ?? (rows.length >= 4 ? 'legendary' : 'nonLegendary'), rows: rows.map(row) };
+/** An item; non-Legendary unless `rarity` says otherwise, whatever its row count. */
+export function item(itemType: string, rows: string[], rarity: Rarity = 'nonLegendary'): ItemState {
+  return { itemType, rarity, rows: rows.map(row) };
 }
 
 /** A target: the wanted affix names. */

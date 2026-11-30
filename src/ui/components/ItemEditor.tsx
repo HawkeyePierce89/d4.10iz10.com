@@ -1,7 +1,7 @@
 import type { Dispatch } from 'react';
 import type { GameIndex } from '../../data/gameData.ts';
 import { checkItemState } from '../../rules/state.ts';
-import { MAX_ROWS, type ItemState, type Rarity, type Target } from '../../rules/types.ts';
+import type { ItemState, Rarity, Target } from '../../rules/types.ts';
 import type { PlannerAction } from '../reducer.ts';
 import { itemTypeLabel, RARITY_LABELS, stateProblemText, STRINGS } from '../strings.ru.ts';
 import { affixListsView } from '../viewModel.ts';
@@ -18,7 +18,6 @@ const RARITIES: readonly Rarity[] = ['nonLegendary', 'legendary'];
 
 /** One line above the lists: the item type and the rarity. */
 export function ItemBasics({ index, item, dispatch }: ItemBasicsProps) {
-  const full = item.rows.length >= MAX_ROWS;
   return (
     <div className="item-line">
       <div className="field">
@@ -40,7 +39,7 @@ export function ItemBasics({ index, item, dispatch }: ItemBasicsProps) {
           onChange={(e) => dispatch({ type: 'setRarity', rarity: e.target.value as Rarity })}
         >
           {RARITIES.map((r) => (
-            <option key={r} value={r} disabled={r === 'nonLegendary' && full}>
+            <option key={r} value={r}>
               {RARITY_LABELS[r]}
             </option>
           ))}

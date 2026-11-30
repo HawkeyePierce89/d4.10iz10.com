@@ -16,7 +16,7 @@
 // asserted. Exactness is never traded for speed: a miss is recorded (in the
 // plan's Notes and this list), not approximated away.
 //
-// The two slowest main results are solved once more with an unthrottled
+// The slowest main results are solved once more with an unthrottled
 // progress sink, and the largest wall-clock gap without a report (from the
 // start of the solve to its end) is held to `REPORT_GAP_TARGET_MS`, so the
 // page never shows frozen progress for long.
@@ -46,8 +46,8 @@ const FOLLOW_TARGET_MS = 50;
 /** Seeded walks per case for the `followPlan` timing, and steps per walk at most. */
 const FOLLOW_SEEDS = [1, 2, 3, 4, 5];
 const FOLLOW_MAX_STEPS = 30;
-/** The entries whose progress-report gaps are measured: the two slowest main results. */
-const GAP_ENTRIES: readonly RegressionCase[] = [CASES.ring, PROBES.emptyAmulet];
+/** The entries whose progress-report gaps are measured: the slowest main results. */
+const GAP_ENTRIES: readonly RegressionCase[] = [CASES.ring, CASES.rareRing, PROBES.emptyAmulet];
 /** Largest wall-clock gap allowed between two raw progress reports of a main result, in milliseconds. */
 const REPORT_GAP_TARGET_MS = 1_000;
 
@@ -57,9 +57,13 @@ const REPORT_GAP_TARGET_MS = 1_000;
  * the graph with every action, and the success-probability iteration over it
  * (`planRisky`), which dominates (measured in Task 4 of the kept-row plan: about
  * 4.9 s and 27 s in all, of which `planRisky` about 4.0 s and 21.7 s).
+ * Case 8's ring, added with the corrected Legendary rule, is the same ring
+ * problem with a fourth unwanted affix: no safe route either, so the same
+ * risky path.
  */
 const KNOWN_OVER_TARGET: Readonly<Record<string, string>> = {
   '5 rare ring': 'risky path under the kept-row model (planRisky)',
+  '8 rare ring, four affixes': 'risky path, like case 5 (planRisky)',
   'probe: empty amulet, four-affix target': 'risky path under the kept-row model (planRisky)',
 };
 
