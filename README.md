@@ -84,9 +84,9 @@ Each item of the list states, in order, the operation, the prism or the Occultis
 - successive items on one "any of" group: the first says "any of", the next ones "one of the remaining ones", and a lock says "keep the one you got";
 - a reroll in place, used where Remove Affix is unavailable (on a Legendary item);
 - an Occultist enchant until the wanted affix is offered;
-- anything else as a generic item with its condition, and a sub-list of cases ("если …: …") that are checked, in order, before the item's main action.
+- anything else as a generic item with its condition, and a sub-list of exception cases ("если …: …") that are checked, in order, before the item's main action. A case that is not an exception is printed on the item's own line, ahead of its action, so every sub-list line is an exception case and the line count below is what the page shows.
 
-A removal or reroll that could hit a wanted affix stops as soon as one sits on an unlocked row its prism matches. The shape does not say that, so such an item (`guarded`) also prints its full condition ("пока не выполнится: …"), and an Add whose repair stops this way is printed as a generic item, with the repair as a case and its condition.
+A removal or reroll that could hit a wanted affix stops as soon as one sits on an unlocked row its prism matches. The shape does not say that, so such an item (`guarded`) also prints its full condition ("пока не выполнится: …"), and an Add whose repair stops this way is printed as a generic item, with the repair and its condition at the head of the item line ("если …: Focused Reroll + …; иначе: Add Affix + …"). So is an Add with exception cases beside its repair, because the list checks the repair before them; the exceptions' note then says they are checked when the condition at the head of the item does not hold.
 
 An item that some outcomes never reach is marked "может не понадобиться". Only risky items carry a risk mark. No per-outcome percentage is shown. Below the list:
 

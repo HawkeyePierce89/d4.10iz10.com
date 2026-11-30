@@ -187,6 +187,10 @@ export const STRINGS = {
     intoAny: (names: string) => `одно из: ${names}`,
     /** The item's other cases, before its main action. */
     casesNote: 'Сначала проверьте условия ниже по порядку; если подходит одно из них, сделайте его действие вместо основного:',
+    /** The item's other cases, when its line starts with a case of its own (`lead`). */
+    casesNoteAfterLead: 'Если условие в начале пункта не выполнено, проверьте условия ниже по порядку; если подходит одно из них, сделайте его действие вместо основного:',
+    /** Between the cases at the head of an item line and its action. */
+    leadElse: 'иначе:',
     caseLine: (when: string, action: string) => `если ${when}: ${action}`,
     caseOtherwise: (action: string) => `иначе: ${action}`,
     until: (condition: string) => `пока не выполнится: ${condition}`,

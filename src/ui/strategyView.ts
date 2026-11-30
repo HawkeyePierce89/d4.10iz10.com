@@ -14,8 +14,11 @@
 // - lock: keep a row at the Occultist ("the one you got" for a group);
 // - enchant: enchant a row at the Occultist until a wanted affix is offered;
 // - generic: anything else, with a "пока не выполнится" condition.
-// Other cases of an item (an exception, or a condition the shape does not
-// fold) form its sub-list "если …: …". Only an item that can lose a kept
+// A case the shape does not fold that comes before every exception (a guarded
+// repair, or a repair beside exceptions) heads the item line ("если …: …;
+// иначе: …"), so a non-exception case never takes a line of its own, as the
+// size caps count it (`itemLines`). The exception cases form the item's
+// sub-list "если …: …", in list order. Only an item that can lose a kept
 // affix carries a risk mark, with the affixes and the loss chance. No
 // per-outcome percentage is shown.
 
@@ -46,10 +49,20 @@ export interface ListItemView {
   aim: string | null;
   /** Add only: the folded repair; null otherwise. */
   otherwise: string | null;
+  /**
+   * Cases checked first, printed at the head of the item line ("если …: …"),
+   * the item's action following "иначе"; null when there are none. These are
+   * the cases that are not exceptions and come before every exception case
+   * (a repair not folded), so the item line and its exception sub-list keep
+   * the list's order and its line count.
+   */
+  lead: string | null;
   /** Generic only: when the item is done; null otherwise. */
   until: string | null;
-  /** The item's other cases, checked before its main action, in order. */
+  /** The item's other cases, checked before its main action (after `lead`), in order. */
   cases: readonly ListCaseView[];
+  /** The note above `cases`: they come first, or right after `lead`. */
+  casesNote: string;
   /** Risky items only: the kept affixes the item can change and its loss chance. */
   risk: string | null;
 }
@@ -155,11 +168,14 @@ function shapeOf(item: ListItem): { kind: ListItemKind; main: ListCase; repair: 
   if (last === undefined) throw new Error('a list item without cases');
   const all = (test: (c: ListCase) => boolean): boolean => base.length > 0 && base.every(test);
   const add = base.find((c) => isCube(c, 'addAffix'));
-  // A guarded repair stops where its shape does not say (a wanted affix on a row it can hit): its condition is printed instead.
+  // A guarded repair stops where its shape does not say (a wanted affix on a row it can hit), and a repair beside
+  // exception cases comes before them in the list, while a folded one reads as after them: either is printed
+  // with its condition at the head of the item line instead. The item's `exception` mark decides, not the cases
+  // it still holds: truncation can cut every exception case and keep the mark, and the item must read as before.
   if (add !== undefined && !item.guarded) {
     const others = base.filter((c) => c !== add);
     const repair = others.length === 1 && others[0] !== undefined && isCube(others[0], 'focusedReroll', 'chaoticReroll', 'removeAffix') ? others[0] : null;
-    if (others.length === 0 || repair !== null) return { kind: 'add', main: add, repair };
+    if (others.length === 0 || (repair !== null && !item.exception)) return { kind: 'add', main: add, repair };
   }
   if (base.length === 1) {
     if (all((c) => isCube(c, 'removeAffix'))) return { kind: 'removal', main: last, repair: null };
@@ -196,6 +212,10 @@ function repeatText(item: ListItem, kind: ListItemKind): string | null {
 function itemView(index: GameIndex, item: ListItem, goal: readonly string[], seen: ReadonlySet<string>): ListItemView {
   const { kind, main, repair } = shapeOf(item);
   const occultist = main.action.kind === 'occultist';
+  const rest = item.cases.filter((c) => c !== main && c !== repair);
+  const firstException = rest.findIndex((c) => c.exception);
+  const lead = rest.slice(0, firstException < 0 ? rest.length : firstException);
+  const cases = rest.slice(lead.length);
   return {
     kind,
     action: actionText(index, main.action, goal),
@@ -205,7 +225,9 @@ function itemView(index: GameIndex, item: ListItem, goal: readonly string[], see
     aim: aimText(main.aim, seen),
     otherwise: repair === null ? null : STRINGS.list.otherwise(actionText(index, repair.action, goal), main.aim.length > 1),
     until: kind === 'generic' || item.guarded ? STRINGS.list.until(conditionText(index, item.done)) : null,
-    cases: item.cases.filter((c) => c !== main && c !== repair).map((c) => ({ text: caseText(index, c, goal), exception: c.exception })),
+    lead: lead.length === 0 ? null : lead.map((c) => caseText(index, c, goal)).join('; '),
+    cases: cases.map((c) => ({ text: caseText(index, c, goal), exception: c.exception })),
+    casesNote: lead.length === 0 ? STRINGS.list.casesNote : STRINGS.list.casesNoteAfterLead,
     risk: item.risk === null ? null : STRINGS.list.risk(namesText(item.risk.affixes), formatChance(item.risk.lossChance)),
   };
 }

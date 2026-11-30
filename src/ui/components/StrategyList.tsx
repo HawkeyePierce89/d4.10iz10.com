@@ -7,6 +7,7 @@ function StrategyItem({ item }: { item: ListItemView }) {
   return (
     <li className={item.risk === null ? 'list-item' : 'list-item list-item-risky'} data-kind={item.kind}>
       <p className="list-item-line">
+        {item.lead !== null && <>{item.lead}; {STRINGS.list.leadElse} </>}
         <strong className="list-action">{item.action}</strong>
         {item.affixes !== null && <>: <span className="list-affixes">{item.affixes}</span></>}
         {details.length > 0 && <span className="hint"> — {details.join(', ')}</span>}
@@ -24,7 +25,7 @@ function StrategyItem({ item }: { item: ListItemView }) {
       )}
       {item.cases.length > 0 && (
         <>
-          <p className="hint list-cases-note">{STRINGS.list.casesNote}</p>
+          <p className="hint list-cases-note">{item.casesNote}</p>
           <ul className="list-cases">
             {item.cases.map((c, i) => (
               <li key={i} className={c.exception ? 'list-case list-case-exception' : 'list-case'}>
