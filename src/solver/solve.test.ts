@@ -4,17 +4,20 @@ import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '
 import { checkItemState } from '../rules/state.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { buildContext, toAbstract } from './abstract.ts';
+import { analyzeAction, type ActionAnalysis } from '../rules/actions.ts';
+import { makeRng } from '../test/prng.ts';
+import { actionKey, buildContext, toAbstract, type AbstractState } from './abstract.ts';
 import { ExplorationCapError, GraphExplorer } from './explore.ts';
 import { ALL_CASES, ALL_PROBES, CASES, PRISM, PROBES } from './regressionCases.ts';
 import { ESTIMATE_ASSUMPTIONS, EXPENSIVE_ROUTE_OPERATIONS, checkDependence, costWarningFor, needsDependenceCheck, prismShortfalls, profileSolve, smallestSets, solve, SOLVE_PHASES, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import { planSafe, policyUse } from './cost.ts';
 import { riskyPolicyUse } from './risky.ts';
-import { nextStep, toExpectedMaterials } from './steps.ts';
-import { compileStrategy, MAX_LIST_ITEMS, MAX_LIST_LINES, selectStrategy, strategyLines, strategyShape, truncateStrategy } from './strategy.ts';
+import { toExpectedMaterials } from './steps.ts';
+import { compileStrategy, listAction, MAX_LIST_ITEMS, MAX_LIST_LINES, resolveAbstractAction, selectStrategy, strategyLines, strategyShape, truncateStrategy } from './strategy.ts';
 import { optimalPolicy } from './testPolicy.ts';
-import type { ExpectedMaterials, SolveResult, Strategy } from './types.ts';
+import { concreteAction } from './testStrategyWalk.ts';
+import type { ExpectedMaterials, ListAction, SolveResult, Strategy } from './types.ts';
 
 const NO_PRISMS: PrismInventory = Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 0]));
 const PROTECTOR = prismId("Protector's Tuning Prism");
@@ -23,12 +26,26 @@ function run(state: ItemState, t: Target, inventory: PrismInventory = {}, overri
   return solve(state, t, { ...DEFAULT_ASSUMPTIONS, ...overrides }, inventory, options);
 }
 
-/** What the route is: verdict, next action, route steps, materials, the list and the alternative. Warnings are left out. */
+/** Every case action of every item of the list. */
+function listActions(list: Strategy | null): ListAction[] {
+  return (list?.items ?? []).flatMap((it) => it.cases.map((c) => c.action));
+}
+
+/** What the list says on the starting item, with the item it comes from and the rules layer's analysis of it on the concrete item. */
+function startAction(r: SolveResult, state: ItemState, t: Target): { action: ListAction; item: number; analysis: ActionAnalysis } {
+  if (r.strategy === null) throw new Error('no list');
+  const choice = listAction(r.strategy, state);
+  if (choice === null || choice.kind !== 'do') throw new Error('the list says nothing on the starting item');
+  const ctx = { index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS };
+  const analysis = analyzeAction(ctx, state, t, concreteAction(ctx, state, choice.action, makeRng(1)));
+  if (analysis === null) throw new Error('the list names an illegal action on the starting item');
+  return { action: choice.action, item: choice.item, analysis };
+}
+
+/** What the route is: verdict, materials, the list and the alternative. Warnings are left out. */
 function routeOf(r: SolveResult): unknown {
   return {
     verdict: r.verdict,
-    next: r.next,
-    steps: r.steps,
     materials: r.materials,
     successChance: r.successChance,
     strategy: r.strategy,
@@ -53,7 +70,7 @@ describe('verdict: done', () => {
   it('is reported when the target is met, with nothing to do', () => {
     const r = run(item('Axe', ['Strength', 'Weapon Damage']), target('Strength', 'Weapon Damage'));
     expect(r.verdict).toBe('done');
-    expect(r.next).toBeNull();
+    expect(r.strategy).toBeNull();
     expect(r.materials).toBeNull();
     expect(r.successChance).toBe(1);
     expect(r.estimates).toBe(false);
@@ -66,7 +83,7 @@ describe('verdict: impossible', () => {
     const r = run(item('Axe', ['Strength', 'Life On Hit']), target('Strength', 'Weapon Damage', 'Weapon Damage'));
     expect(r.verdict).toBe('impossible');
     expect(r.reasons).toEqual([{ kind: 'duplicateTarget', affix: 'Weapon Damage' }]);
-    expect(r.next).toBeNull();
+    expect(r.strategy).toBeNull();
     expect(r.estimates).toBe(false);
   });
 
@@ -97,13 +114,14 @@ describe('verdict: impossible', () => {
 });
 
 describe('verdict: safe', () => {
-  it('recommends a safe next step with materials and estimates', () => {
-    const r = run(item('Axe', ['Strength', 'Life On Hit']), target('Strength', 'Weapon Damage', 'Maximum Life'));
+  it('prints a safe route with materials and estimates', () => {
+    const state = item('Axe', ['Strength', 'Life On Hit']);
+    const t = target('Strength', 'Weapon Damage', 'Maximum Life');
+    const r = run(state, t);
     expect(r.verdict).toBe('safe');
     expect(r.successChance).toBe(1);
-    expect(r.next?.analysis.safe).toBe(true);
-    expect(r.steps.length).toBeGreaterThan(0);
-    expect(r.steps[0]?.keptHits).toEqual([]);
+    expect(startAction(r, state, t).analysis.safe).toBe(true);
+    expect(r.strategy?.items.every((it) => it.risk === null)).toBe(true);
     expect(r.materials?.operations).toBeGreaterThan(0);
     expect((r.materials?.cube ?? 0) + (r.materials?.occultist ?? 0)).toBeCloseTo(r.materials?.operations ?? NaN, 6);
     const prismSum = Object.values(r.materials?.byPrism ?? {}).reduce((n, v) => n + v, 0);
@@ -115,39 +133,23 @@ describe('verdict: safe', () => {
     expect(r.prismsToFarm).toEqual([]);
   });
 
-  it('describes the next step with concrete rows and Cube steps by recipe and prism only', () => {
+  it('names Cube actions by recipe and prism only', () => {
     const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
     expect(r.verdict).toBe('safe');
-    const first = r.steps[0];
-    if (first?.action.kind === 'occultist') expect(first.action.row.index).toBe(r.next?.action.kind === 'occultist' ? r.next.action.row : -1);
-    for (const step of r.steps) {
-      if (step.action.kind === 'cube') expect(Object.keys(step.action).sort()).toEqual(['kind', 'operation', 'prism', 'recipe']);
+    const actions = listActions(r.strategy);
+    expect(actions.length).toBeGreaterThan(0);
+    for (const action of actions) {
+      if (action.kind === 'cube') expect(Object.keys(action).sort()).toEqual(['kind', 'operation', 'prism', 'recipe']);
     }
   });
 
-  it('lists the step of every state the route can reach, the next step first, with the item before each step', () => {
+  it('never lets an item of the route change a kept row', () => {
     const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
-    expect(r.policySteps[0]).toEqual(r.steps[0]);
-    expect(r.policySteps.length).toBeGreaterThanOrEqual(r.steps.length);
-    // Every step of the most likely path is a step of the policy.
-    for (const step of r.steps) expect(r.policySteps).toContainEqual(step);
-    const first = r.policySteps[0];
-    expect(first?.rows.map((row) => [row.index, row.affix, row.enchanted])).toEqual(SLOT_TAKEN.rows.map((row, i) => [i, row.affix, row.enchanted]));
-    for (const step of r.policySteps.slice(1)) {
-      expect(step.rows.every((row) => row.index === null)).toBe(true);
-      expect(step.rows.length).toBeLessThanOrEqual(4);
-    }
-  });
-
-  it('never lets a step of the route change a kept row, and marks the kept rows', () => {
-    const r = run(SLOT_TAKEN, SLOT_TAKEN_TARGET);
-    for (const step of r.policySteps) {
-      expect(step.keptHits).toEqual([]);
-      expect(step.failChance).toBe(0);
-    }
-    expect(r.next?.analysis.keptHits).toEqual([]);
-    // Strength and the enchanted Life On Hit are kept; the other two rows are expendable.
-    expect(r.policySteps[0]?.rows.map((row) => row.kept)).toEqual([true, true, false, false]);
+    for (const it of r.strategy?.items ?? []) expect(it.risk).toBeNull();
+    // Strength and the enchanted Life On Hit are kept: the first action works on the other two rows only.
+    const first = startAction(r, SLOT_TAKEN, SLOT_TAKEN_TARGET).analysis;
+    expect(first.keptHits).toEqual([]);
+    for (const row of first.sourceRows) expect([2, 3]).toContain(row);
   });
 });
 
@@ -157,7 +159,7 @@ describe('verdict: safe if you farm a prism', () => {
     expect(r.verdict).toBe('safeNeedsPrisms');
     expect(r.prismsToFarm).toEqual([PROTECTOR]);
     expect(r.farmOptions).toEqual([[PROTECTOR]]);
-    expect(r.next?.analysis.safe).toBe(true);
+    expect(r.strategy?.items.every((it) => it.risk === null)).toBe(true);
     expect(r.materials?.byPrism[PROTECTOR]).toBeGreaterThan(0);
     // The main list uses the prism to farm; the alternative only what is at hand (no prism at all).
     expect(r.strategy?.items.some((it) => it.cases.some((c) => c.action.kind === 'cube' && c.action.prism === PROTECTOR))).toBe(true);
@@ -316,7 +318,7 @@ describe('ranking of the prism sets to farm', () => {
 });
 
 describe('verdict: risky', () => {
-  it('prints the route as a list with its risks, and expands it with the rows it can hit', () => {
+  it('prints the route as a list with its risks, naming the kept affixes it can hit', () => {
     const r = run(TWO_KEPT, TWO_KEPT_TARGET);
     expect(r.verdict).toBe('risky');
     expect(r.alternative).toBeNull();
@@ -326,19 +328,17 @@ describe('verdict: risky', () => {
     if (list === null) throw new Error('no list');
     // The items' loss chances add up to the route's.
     expect(list.items.reduce((sum, it) => sum + (it.risk?.lossChance ?? 0), 0)).toBeCloseTo(1 - r.successChance, 6);
-    expect(r.policySteps[0]).toEqual(r.steps[0]);
-    expect(r.policySteps.some((step) => step.failChance > 0)).toBe(true);
-    const first = r.steps[0];
-    if (r.next?.action.kind === 'cube' && first?.action.kind === 'cube') expect(first.action.recipe).toBe(r.next.action.recipe);
-    // The next step's hits are the rules layer's, with row indexes.
-    expect(first?.keptHits.map((h) => [h.row.index, h.chance])).toEqual(r.next?.analysis.keptHits.map((h) => [h.row, h.chance]));
-    // Some step can hit a kept row, and reports which and how likely.
-    const hit = r.policySteps.flatMap((s) => s.keptHits);
-    expect(hit.length).toBeGreaterThan(0);
-    for (const h of hit) {
-      expect(h.row.kept).toBe(true);
-      expect(h.chance).toBeGreaterThan(0);
+    // Some item can hit a kept row, and its mark says which and how likely.
+    const risky = list.items.filter((it) => it.risk !== null);
+    expect(risky.length).toBeGreaterThan(0);
+    for (const it of risky) {
+      expect(it.risk?.lossChance).toBeGreaterThan(0);
+      expect(it.risk?.affixes.length).toBeGreaterThan(0);
+      for (const affix of it.risk?.affixes ?? []) expect(TWO_KEPT_TARGET.affixes).toContain(affix);
     }
+    // The first action's hits, from the rules layer, are named by its item's mark.
+    const first = startAction(r, TWO_KEPT, TWO_KEPT_TARGET);
+    for (const h of first.analysis.keptHits) expect(list.items[first.item]?.risk?.affixes).toContain(TWO_KEPT.rows[h.row]?.affix);
   });
 
   it('names the prism a risky route needs when nothing works without it', () => {
@@ -356,7 +356,7 @@ describe('verdict: risky', () => {
     const r = run(state, t, { P1: 0 }, {}, { index });
     expect(r.verdict).toBe('risky');
     expect(r.prismsToFarm).toEqual(['P1']);
-    expect(r.next).toEqual(atHand.next);
+    expect(r.strategy).toEqual(atHand.strategy);
   });
 });
 
@@ -434,10 +434,12 @@ describe('the printed route', () => {
           expect(list.items.reduce((n, it) => n + it.expectedOperations, 0), c.name).toBeCloseTo(own.operations, 6);
           expect(list.items.reduce((n, it) => n + (it.risk?.lossChance ?? 0), 0), c.name).toBeCloseTo(1 - own.successChance, 6);
         }
-        // The next step is the printed policy's first action.
+        // On the starting item the list says the printed policy's first action.
         const first = p.g.analyses[p.g.start]?.[sel.policy[p.g.start] ?? -1];
         if (first === undefined) throw new Error(`${c.name}: no first action`);
-        expect(r.next?.action, c.name).toEqual(nextStep(p.g.context, c.state, first).action);
+        const choice = listAction(list, c.state);
+        if (choice === null || choice.kind !== 'do') throw new Error(`${c.name}: the list says nothing on the start`);
+        expect(resolveAbstractAction(p.g.context, p.g.states[p.g.start] as AbstractState, choice.action), c.name).toBe(actionKey(first.action));
       }
     },
     120_000,

@@ -21,7 +21,7 @@ import { initialState, type PlannerAction, type PlannerState } from './reducer.t
 import { saveSession } from './session.ts';
 import { MemoryStorage } from './testStorage.ts';
 import { BADGE_TEXT, ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.ru.ts';
-import { resultView, type ReportOutcomeAction } from './viewModel.ts';
+import { formatChance, materialsLine, resultView } from './viewModel.ts';
 
 const noop = (): void => {};
 /** The plan panel's controls with no request running. */
@@ -345,126 +345,143 @@ describe('the page layout', () => {
   });
 });
 
+/** A text as `renderToStaticMarkup` escapes it. */
+function escaped(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+}
+
+/** Ready with no dependence request running. */
+const READY = { dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
+
 describe('the plan panel', () => {
-  // The ticket's regression 2 axe without Adept's: a safe route whose first step has several outcomes.
-  const axe = REGRESSION.axeNoAdept;
-  const state: PlannerState = { ...initialState(gameIndex), item: axe.state, target: axe.target, inventory: { ...initialState(gameIndex).inventory, ...axe.inventory } };
-  const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
-  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null, confirmingProgress: null };
-  const panel = (onOutcome: (action: ReportOutcomeAction) => void, f = flags) =>
-    createElement(PlanPanel, { index: gameIndex, state, status: { kind: 'ready', result, ...f }, onOutcome, ...idle });
-  const render = (f = flags) => renderToStaticMarkup(panel(noop, f));
-  const outcomes = resultView(gameIndex, state, result).next?.outcomes ?? [];
+  const solved = (c: { state: PlannerState['item']; target: PlannerState['target']; inventory: PlannerState['inventory'] }): SolveResult =>
+    solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
+  const results = {
+    // Case 1's boots: safe.
+    safe: solved(REGRESSION.boots),
+    // Case 2's axe with a row enchanted and no Adept's: safe if you farm, with an at-hand risky route.
+    farm: solved(REGRESSION.axeEnchantedNoAdept),
+    // Case 4's pants: risky.
+    risky: solved(REGRESSION.pants),
+    // Case 3's amulet: impossible.
+    impossible: solved(REGRESSION.amulet),
+    done: solved({ state: item('Boots', ['Movement Speed', 'Strength']), target: target('Movement Speed', 'Strength'), inventory: {} }),
+  };
+  const render = (result: SolveResult): string => renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result, ...READY }, ...idle }));
+  const html = Object.fromEntries(Object.entries(results).map(([k, r]) => [k, render(r)])) as Record<keyof typeof results, string>;
 
-  it('leads with one verdict line, then the next step', () => {
-    const html = render();
-    expect(html.match(/class="verdict-line/g)).toHaveLength(1);
-    expect(html).toContain(BADGE_TEXT.safe.label);
-    expect(html.indexOf('class="verdict-line')).toBeLessThan(html.indexOf('id="next-heading"'));
-    expect(html).toContain('class="next-action card"');
+  it('solves each verdict the panel is shown for', () => {
+    expect(Object.fromEntries(Object.entries(results).map(([k, r]) => [k, r.verdict]))).toEqual({
+      safe: 'safe',
+      farm: 'safeNeedsPrisms',
+      risky: 'risky',
+      impossible: 'impossible',
+      done: 'done',
+    });
   });
 
-  it('renders one button per outcome, grouped, with its estimated chance, and no select or apply button', () => {
-    expect(outcomes.length).toBeGreaterThan(1);
-    const html = render();
-    expect(html.match(/<button type="button" class="outcome"/g)).toHaveLength(outcomes.length);
-    for (const o of outcomes) {
-      expect(o.chance).toContain(STRINGS.estimate);
-      expect(html).toContain(o.chance);
+  it('leads with one verdict line, then the numbered list, the materials line and the re-plan line (safe)', () => {
+    const page = html.safe;
+    expect(page.match(/class="verdict-line/g)).toHaveLength(1);
+    expect(page).toContain(BADGE_TEXT.safe.label);
+    expect(page.match(/<ol class="strategy-list">/g)).toHaveLength(1);
+    expect(page.indexOf('class="verdict-line')).toBeLessThan(page.indexOf('id="plan-heading"'));
+    expect(page.indexOf('id="plan-heading"')).toBeLessThan(page.indexOf('<ol class="strategy-list">'));
+    expect(page.match(/<li class="list-item/g)).toHaveLength(resultView(gameIndex, results.safe).list?.items.length ?? -1);
+    // A safe route has no risk mark.
+    expect(page).not.toContain('class="warning list-risk"');
+    expect(page).not.toContain('list-item-risky');
+    if (results.safe.materials === null) throw new Error('no materials');
+    const line = materialsLine(results.safe.materials);
+    expect(page).toContain(`<p class="materials-line">${escaped(line)}</p>`);
+    expect(page.indexOf('<ol class="strategy-list">')).toBeLessThan(page.indexOf('class="materials-line"'));
+    expect(page).toContain(escaped(STRINGS.list.replan));
+    // No alternative for a safe result, and no truncation for a short list.
+    expect(page).not.toContain('class="alternative"');
+    expect(page).not.toContain('list-truncated');
+  });
+
+  it('keeps the materials detail collapsed', () => {
+    expect(html.safe).toMatch(/<details class="materials-details"><summary>/);
+    expect(html.safe).not.toMatch(/<details[^>]*\sopen/);
+  });
+
+  it('puts the at-hand risky route of a safe-if-you-farm result in a collapsed block of its own, with its chance', () => {
+    const page = html.farm;
+    const alt = results.farm.alternative;
+    if (alt === null) throw new Error('no at-hand risky route');
+    expect(page).toContain(BADGE_TEXT.safeNeedsPrisms.label);
+    expect(page.match(/<details class="alternative">/g)).toHaveLength(1);
+    expect(page).not.toMatch(/<details[^>]*\sopen/);
+    const block = page.slice(page.indexOf('<details class="alternative">'));
+    expect(block.startsWith(`<details class="alternative"><summary>${escaped(STRINGS.list.alternative(formatChance(alt.successChance)))}</summary><ol class="strategy-list">`)).toBe(true);
+    expect(block).toContain(formatChance(alt.successChance));
+    expect(block).toContain(`<p class="materials-line">${escaped(materialsLine(alt.materials))}</p>`);
+    // The safe list before it, the at-hand list inside it.
+    expect(page.match(/<ol class="strategy-list">/g)).toHaveLength(2);
+    expect(page.indexOf('<ol class="strategy-list">')).toBeLessThan(page.indexOf('<details class="alternative">'));
+  });
+
+  it('marks exactly the risky items of a risky list', () => {
+    const page = html.risky;
+    const items = resultView(gameIndex, results.risky).list?.items ?? [];
+    const risky = items.filter((i) => i.risk !== null);
+    expect(risky.length).toBeGreaterThan(0);
+    expect(page.match(/class="warning list-risk"/g)).toHaveLength(risky.length);
+    // Item by item: the mark sits in the item whose view carries a risk.
+    const segments = page.split('<li class="list-item').slice(1);
+    expect(segments).toHaveLength(items.length);
+    for (const [i, segment] of segments.entries()) {
+      const r = items[i]?.risk ?? null;
+      expect(segment.includes('class="warning list-risk"'), `item ${i + 1}`).toBe(r !== null);
+      expect(segment.startsWith(' list-item-risky"'), `item ${i + 1}`).toBe(r !== null);
+      if (r !== null) expect(segment).toContain(escaped(r));
     }
-    expect(html).toContain('class="outcome-group"');
-    expect(html).not.toContain('<select');
-    expect(html).not.toMatch(/Применить/);
-    expectNoRemovedControls(html);
+    expect(page).not.toContain('class="alternative"');
   });
 
-  it('reports exactly the clicked outcome, once per single click or key press', () => {
-    const reported: ReportOutcomeAction[] = [];
-    const buttons = hostElements(panel((a) => reported.push(a))).filter((e) => e.type === 'button' && e.props.className === 'outcome');
-    expect(buttons).toHaveLength(outcomes.length);
-    const pick = outcomes.length - 1;
-    const onClick = buttons[pick]?.props.onClick;
-    if (typeof onClick !== 'function') throw new Error('no onClick');
-    // A keyboard activation has detail 0, a mouse click 1.
-    (onClick as (e: { detail: number }) => void)({ detail: 0 });
-    (onClick as (e: { detail: number }) => void)({ detail: 1 });
-    expect(reported).toEqual([outcomes[pick]?.action, outcomes[pick]?.action]);
-  });
-
-  it('ignores the second click of a double-click, which would land on the next step', () => {
-    const reported: ReportOutcomeAction[] = [];
-    const buttons = hostElements(panel((a) => reported.push(a))).filter((e) => e.type === 'button' && e.props.className === 'outcome');
-    const onClick = buttons[0]?.props.onClick;
-    if (typeof onClick !== 'function') throw new Error('no onClick');
-    (onClick as (e: { detail: number }) => void)({ detail: 2 });
-    expect(reported).toEqual([]);
-  });
-
-  it('ignores the repeats of a held key, which would land on the next step', () => {
-    const buttons = hostElements(panel(() => {})).filter((e) => e.type === 'button' && e.props.className === 'outcome');
-    const onKeyDown = buttons[0]?.props.onKeyDown;
-    if (typeof onKeyDown !== 'function') throw new Error('no onKeyDown');
-    const prevented: boolean[] = [];
-    for (const repeat of [false, true]) {
-      let p = false;
-      (onKeyDown as (e: { repeat: boolean; preventDefault: () => void }) => void)({ repeat, preventDefault: () => (p = true) });
-      prevented.push(p);
+  it('prints no list for an impossible or a reached target', () => {
+    for (const kind of ['impossible', 'done'] as const) {
+      const page = html[kind];
+      expect(page, kind).toContain(BADGE_TEXT[kind].label);
+      expect(page, kind).not.toContain('strategy-list');
+      expect(page, kind).not.toContain('id="plan-heading"');
+      expect(page, kind).not.toContain(escaped(STRINGS.list.replan));
+      expect(page, kind).not.toContain('class="materials-line"');
     }
-    expect(prevented).toEqual([false, true]);
   });
 
-  it('keeps the route and the expected cost in collapsed details', () => {
-    const html = render();
-    expect(html).toMatch(/<details class="materials-details"><summary>/);
-    expect(html).not.toMatch(/<details[^>]*\sopen/);
+  it('asks for no outcome: no buttons, no select, no "Что получилось"', () => {
+    for (const [kind, page] of Object.entries(html)) {
+      expect(page, kind).not.toContain('<button');
+      expect(page, kind).not.toContain('<select');
+      expect(page, kind).not.toContain('class="outcome');
+      expect(page, kind).not.toContain('Что получилось');
+      expect(page, kind).not.toMatch(/Применить/);
+      expectNoRemovedControls(page);
+    }
   });
 
-  it('renders a followed step being confirmed, with the dependence check pending', () => {
-    const html = render({ ...flags, confirming: true, dependencePending: true });
-    expect(html).toContain(STRINGS.verdict.confirming);
-    expect(html).toContain('<div class="progress plan-confirming"><p class="progress-status" role="status">');
-    expect(html).toContain(STRINGS.verdict.dependencePending);
-    expect(html).toContain(STRINGS.next.heading);
-    expect(html).toContain(STRINGS.next.outcomesHeading);
-    expect(html).not.toContain(STRINGS.verdict.changed);
-    expect(html).not.toContain('role="alert"');
-  });
-
-  it('renders the change notice as an alert once the confirmation differs', () => {
-    const html = render({ ...flags, changed: true });
-    expect(html).toContain(STRINGS.verdict.changed);
-    expect(html).toContain('role="alert"');
-    expect(html).not.toContain(STRINGS.verdict.confirming);
-    expect(html).not.toContain(STRINGS.verdict.dependencePending);
-  });
-
-  it('marks kept rows among the rows a step can change', () => {
-    const risky: PlannerState = {
-      ...state,
-      item: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'),
-      target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'),
-    };
-    const r = solve(risky.item, risky.target, DEFAULT_ASSUMPTIONS, risky.inventory, { checkDependence: false });
-    expect(r.verdict).toBe('risky');
-    const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: risky, status: { kind: 'ready', result: r, ...flags }, onOutcome: noop, ...idle }));
-    expect(html).toMatch(/<ul class="touches"><li class="kept"><span class="kept-mark"/);
-    expect(html).not.toContain('risky-routes');
+  it('prints the truncation line under a cut list, and none under a whole one', () => {
+    const strategy = results.safe.strategy;
+    if (strategy === null) throw new Error('no list');
+    const cut = render({ ...results.safe, strategy: { ...strategy, omittedItems: 0, omittedLines: 3 } });
+    expect(cut).toContain(`<p class="warning list-truncated" role="note">${escaped(STRINGS.list.truncated(0, 3))}</p>`);
+    expect(cut.indexOf('<ol class="strategy-list">')).toBeLessThan(cut.indexOf('list-truncated'));
+    expect(html.safe).not.toContain('list-truncated');
   });
 });
 
 describe('planning progress, Cancel and retry', () => {
   const axe = REGRESSION.axeNoAdept;
-  const state: PlannerState = { ...initialState(gameIndex), item: axe.state, target: axe.target, inventory: { ...initialState(gameIndex).inventory, ...axe.inventory } };
-  const result = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, state.inventory, { checkDependence: false });
-  const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null, confirmingProgress: null };
+  const result = solve(axe.state, axe.target, DEFAULT_ASSUMPTIONS, axe.inventory, { checkDependence: false });
+  const flags = READY;
   const exploring: SolveProgress = { stage: 'allRoutes', states: 123456, pass: null, chanceAtLeast: null, alternative: null };
   const calls: string[] = [];
   const panel = (status: PlanPanelProps['status'], elapsedMs: number) =>
     createElement(PlanPanel, {
       index: gameIndex,
-      state,
       status,
-      onOutcome: noop,
       elapsedMs,
       onCancel: () => calls.push('cancel'),
       onRetry: () => calls.push('retry'),
@@ -526,7 +543,7 @@ describe('planning progress, Cancel and retry', () => {
     const status = { kind: 'ready' as const, result, ...flags, dependencePending: true, dependenceProgress: progress };
     const html = render(status, 1500);
     expect(html).toContain(BADGE_TEXT.safe.label);
-    expect(html).toContain(STRINGS.next.heading);
+    expect(html).toContain(STRINGS.list.heading);
     const live = liveRegions(html).find((t) => t.includes(STRINGS.verdict.dependencePending)) ?? '';
     expect(live).toContain(STRINGS.progress.alternative(2, 2));
     expect(live).toContain(STRINGS.progress.stages.riskyChance);
@@ -547,21 +564,44 @@ describe('planning progress, Cancel and retry', () => {
     expect(html).not.toContain(STRINGS.verdict.dependencePending);
     expect(click(status, 0, 'dependence-retry')).toEqual(['retryDependence']);
   });
+});
 
-  it('offers one Cancel, the confirming solve\'s, with its progress, while a followed step is confirmed', () => {
-    const status = { kind: 'ready' as const, result, ...flags, confirming: true, dependencePending: true, confirmingProgress: exploring };
-    expect(buttons(status, 100, 'progress-cancel')).toHaveLength(0);
-    expect(render(status, 100)).not.toContain(STRINGS.progress.stages.allRoutes);
-    const html = render(status, 2300);
-    expect(html.match(/class="progress-cancel"/g)).toHaveLength(1);
-    const live = liveRegions(html).find((t) => t.includes(STRINGS.verdict.confirming)) ?? '';
-    expect(live).toContain(STRINGS.progress.stages.allRoutes);
-    expect(live).not.toContain('Просмотрено');
-    expect(html).toMatch(/<div class="progress plan-confirming"><p class="progress-status" role="status">[\s\S]*?<\/p><p class="progress-detail">[\s\S]*?<button type="button" class="progress-cancel">/);
-    expect(html).toContain(STRINGS.progress.states(new Intl.NumberFormat('ru-RU').format(123456)));
-    expect(html).toContain(STRINGS.progress.elapsed(2));
-    // The dependence check has not started: its text shows alone, without detail.
-    expect(html).toContain(STRINGS.verdict.dependencePending);
-    expect(click(status, 2300, 'progress-cancel')).toEqual(['cancel']);
+describe('no outcome reporting left in the page sources', () => {
+  // `src` is type-checked without Node's types, so `fs` is reached untyped
+  // (as in `styles.test.ts`).
+  interface Entry {
+    name: string;
+    isDirectory(): boolean;
+  }
+  interface Fs {
+    readdirSync(path: URL, options: { withFileTypes: true }): Entry[];
+    readFileSync(path: URL, encoding: 'utf8'): string;
+  }
+  const FS_MODULE = 'node:fs';
+  const REMOVED: readonly string[] = ['reportOutcome', 'onOutcome', 'outcomeEvent', 'Что получилось'];
+
+  /**
+   * Every page source under a directory, recursively: the .ts and .tsx files
+   * but the tests, which name the removed words to check they are gone.
+   */
+  function sources(fs: Fs, dir: URL): URL[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      if (e.isDirectory()) return sources(fs, new URL(`${e.name}/`, dir));
+      return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [new URL(e.name, dir)] : [];
+    });
+  }
+
+  it('finds no reportOutcome, onOutcome, outcomeEvent or "Что получилось" under src/ui', async () => {
+    const fs = (await import(/* @vite-ignore */ FS_MODULE)) as Fs;
+    const files = sources(fs, new URL('./', import.meta.url));
+    // The walk reaches the components and this directory's modules.
+    expect(files.some((f) => f.pathname.endsWith('/components/PlanPanel.tsx'))).toBe(true);
+    expect(files.some((f) => f.pathname.endsWith('/viewModel.ts'))).toBe(true);
+    expect(files.some((f) => /\.test\.tsx?$/.test(f.pathname))).toBe(false);
+    const found = files.flatMap((f) => {
+      const text = fs.readFileSync(f, 'utf8');
+      return REMOVED.filter((word) => text.includes(word)).map((word) => `${f.pathname.slice(f.pathname.lastIndexOf('/src/ui/') + 1)}: ${word}`);
+    });
+    expect(found).toEqual([]);
   });
 });

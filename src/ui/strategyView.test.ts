@@ -1,0 +1,214 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { gameIndex } from '../data/gameData.ts';
+import type { OperationId } from '../data/schema.ts';
+import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
+import { prismId } from '../rules/testUtil.ts';
+import { CASES, type RegressionCase } from '../solver/regressionCases.ts';
+import { solve } from '../solver/solve.ts';
+import type { ListAction, ListCase, ListCondition, ListItem, Strategy } from '../solver/types.ts';
+import { StrategyList } from './components/StrategyList.tsx';
+import { formatChance, formatEstimate, operationName, prismName, quoted } from './format.ts';
+import { STRINGS } from './strings.ru.ts';
+import { conditionText, namesText, NAMES_SHOWN, strategyView } from './strategyView.ts';
+
+const PROTECTOR = prismId("Protector's Tuning Prism");
+const AGGRESSIVE = prismId('Aggressive Tuning Prism');
+const GOAL = ['Movement Speed', 'Strength', 'to War Cry', 'Fury Regeneration'];
+
+const cube = (operation: OperationId, prism: string | null): ListAction => ({ kind: 'cube', recipe: `${operation}:${prism ?? '-'}`, operation, prism });
+const op = (id: OperationId): string => operationName(gameIndex, id);
+const free: ListCondition = { kind: 'notFull' };
+const wanted = (affixes: readonly string[], min: number): ListCondition => ({ kind: 'count', affixes, rows: 'item', min, max: null, group: 'wanted', prism: null, named: [] });
+
+function listItem(cases: readonly ListCase[], over: Partial<ListItem> = {}): ListItem {
+  return { done: free, cases, appliesTo: [], count: 1, expectedOperations: 1, reachChance: 1, risk: null, exception: cases.some((c) => c.exception), ...over };
+}
+
+function strategy(items: readonly ListItem[], over: Partial<Strategy> = {}): Strategy {
+  return { goal: GOAL, items, plain: items.every((i) => !i.exception), omittedItems: 0, omittedLines: 0, ...over };
+}
+
+const one = (c: ListCase['action'], aim: readonly string[] = [], when: ListCondition | null = null, exception = false): ListCase => ({ when, action: c, aim, exception });
+
+describe('the item shapes', () => {
+  it('a removal names the operation, the prism, the affixes and the count', () => {
+    const v = strategyView(gameIndex, strategy([listItem([one(cube('removeAffix', PROTECTOR))], { appliesTo: ['Maximum Life', 'Life on Kill'], count: 2, expectedOperations: 2 })]));
+    const item = v.items[0];
+    expect(item?.kind).toBe('removal');
+    expect(item?.action).toBe(`${op('removeAffix')} + ${prismName(gameIndex, PROTECTOR)}`);
+    expect(item?.affixes).toBe('«Maximum Life», «Life on Kill»');
+    expect(item?.repeat).toBe(STRINGS.list.times(2));
+    expect(item?.aim).toBeNull();
+    expect(item?.otherwise).toBeNull();
+    expect(item?.cases).toEqual([]);
+    // The prism-free strip.
+    const strip = strategyView(gameIndex, strategy([listItem([one(cube('removeAffix', null))], { appliesTo: ['Armor'] })])).items[0];
+    expect(strip?.action).toBe(`${op('removeAffix')} ${STRINGS.list.noPrism}`);
+    expect(strip?.repeat).toBeNull();
+  });
+
+  it('an add states "any of" and folds the repair that rerolls a wrong roll, with the estimated tries', () => {
+    const aim = ['Strength', 'to War Cry'];
+    const repair = one(cube('focusedReroll', AGGRESSIVE), aim, wanted(aim, 0));
+    const add = one(cube('addAffix', AGGRESSIVE), aim);
+    const v = strategyView(gameIndex, strategy([listItem([repair, add], { count: null, expectedOperations: 2.5, appliesTo: aim })]));
+    const item = v.items[0];
+    expect(item?.kind).toBe('add');
+    expect(item?.action).toBe(`${op('addAffix')} + ${prismName(gameIndex, AGGRESSIVE)}`);
+    expect(item?.aim).toBe(STRINGS.list.aimAny(quoted(aim)));
+    // The aim names the affixes; the item line lists none of its own.
+    expect(item?.affixes).toBeNull();
+    expect(item?.otherwise).toBe(STRINGS.list.otherwise(`${op('focusedReroll')} + ${prismName(gameIndex, AGGRESSIVE)}`, true));
+    expect(item?.repeat).toBe(STRINGS.list.tries(formatEstimate(2.5)));
+    // The repair is folded, not a sub-list case.
+    expect(item?.cases).toEqual([]);
+  });
+
+  it('a later item on the same "any of" group asks for one of the remaining ones', () => {
+    const aim = ['Strength', 'to War Cry'];
+    const first = listItem([one(cube('addAffix', AGGRESSIVE), aim)], { done: wanted(aim, 1) });
+    const second = listItem([one(cube('addAffix', AGGRESSIVE), [...aim].reverse())], { done: wanted(aim, 2) });
+    const v = strategyView(gameIndex, strategy([first, second]));
+    expect(v.items.map((i) => i.aim)).toEqual([STRINGS.list.aimAny(quoted(aim)), STRINGS.list.aimRemaining(quoted([...aim].reverse()))]);
+    // A single wanted affix is named, not "any of".
+    const single = strategyView(gameIndex, strategy([listItem([one(cube('addAffix', AGGRESSIVE), ['Strength'])])])).items[0];
+    expect(single?.aim).toBe(STRINGS.list.aimOne('«Strength»'));
+  });
+
+  it('a reroll in place repeats until the row is one of the aim', () => {
+    const aim = ['Movement Speed'];
+    const v = strategyView(gameIndex, strategy([listItem([one(cube('chaoticReroll', PROTECTOR), aim)], { count: null, expectedOperations: 4, reachChance: 0.5, appliesTo: ['Armor'] })]));
+    const item = v.items[0];
+    expect(item?.kind).toBe('reroll');
+    expect(item?.action).toBe(`${op('chaoticReroll')} + ${prismName(gameIndex, PROTECTOR)}`);
+    expect(item?.aim).toBe(STRINGS.list.aimOne('«Movement Speed»'));
+    // Tries per reach: 4 operations over a reach of 1/2.
+    expect(item?.repeat).toBe(STRINGS.list.tries(formatEstimate(8)));
+    expect(item?.optional).toBe(STRINGS.list.maySkip);
+  });
+
+  it('a lock keeps a row at the Occultist, and "the one you got" of a wanted group', () => {
+    const keep: ListAction = { kind: 'occultist', row: { kind: 'unlocked', choices: [['Strength']] }, into: 'keep' };
+    const got: ListAction = { kind: 'occultist', row: { kind: 'unlocked', choices: [['Strength'], ['to War Cry']] }, into: 'keep' };
+    const v = strategyView(gameIndex, strategy([listItem([one(keep)], { count: null, expectedOperations: 0.7, reachChance: 0.7 }), listItem([one(got)])]));
+    expect(v.items.map((i) => i.kind)).toEqual(['lock', 'lock']);
+    expect(v.items[0]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.keep(STRINGS.list.rowOf('«Strength»'))}`);
+    expect(v.items[1]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.keepGot('«Strength», «to War Cry»')}`);
+    // The Occultist action names its row; no affix list and no tries.
+    expect(v.items[0]?.affixes).toBeNull();
+    expect(v.items[0]?.repeat).toBeNull();
+  });
+
+  it('an enchant repeats until a wanted affix is offered', () => {
+    const into: ListAction = { kind: 'occultist', row: { kind: 'unlocked', choices: [['Armor'], ['Fire Resistance', 'Cold Resistance']] }, into: ['Strength'] };
+    const locked: ListAction = { kind: 'occultist', row: { kind: 'locked' }, into: ['Dodge Chance', 'Maximum Life'] };
+    const v = strategyView(gameIndex, strategy([listItem([one(into, ['Strength'])]), listItem([one(locked, ['Maximum Life'])])]));
+    expect(v.items.map((i) => i.kind)).toEqual(['enchant', 'enchant']);
+    expect(v.items[0]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.enchant(STRINGS.list.rowOfAny('«Armor», «Fire Resistance», «Cold Resistance»'), '«Strength»')}`);
+    expect(v.items[1]?.action).toBe(`${STRINGS.list.occultist}: ${STRINGS.list.enchant(STRINGS.list.lockedRow, STRINGS.list.intoAny('«Dodge Chance», «Maximum Life»'))}`);
+  });
+
+  it('other cases form the "если …: …" sub-list, in order, exceptions marked', () => {
+    const when: ListCondition = { kind: 'count', affixes: ['Life on Kill'], rows: 'unlocked', min: 1, max: null, group: 'specific', prism: null, named: ['Life on Kill'] };
+    const exception = one(cube('focusedReroll', PROTECTOR), [], when, true);
+    const main = one(cube('removeAffix', PROTECTOR));
+    const v = strategyView(gameIndex, strategy([listItem([exception, main], { appliesTo: ['Life on Kill'] })]));
+    const item = v.items[0];
+    expect(item?.kind).toBe('removal');
+    expect(item?.cases).toEqual([
+      { text: STRINGS.list.caseLine(STRINGS.list.cond.atLeastOne(STRINGS.list.cond.unlocked, STRINGS.list.cond.affixes('«Life on Kill»')), `${op('focusedReroll')} + ${prismName(gameIndex, PROTECTOR)}`), exception: true },
+    ]);
+  });
+
+  it('a generic item states when it is done', () => {
+    const done: ListCondition = { kind: 'any', of: [{ kind: 'not', of: { kind: 'slotFree' } }, wanted(['Strength'], 1)] };
+    const v = strategyView(gameIndex, strategy([listItem([one(cube('removeAffix', PROTECTOR), [], free), one(cube('chaoticReroll', PROTECTOR), ['Strength'])], { done })]));
+    const item = v.items[0];
+    expect(item?.kind).toBe('generic');
+    expect(item?.until).toBe(STRINGS.list.until(`${STRINGS.list.cond.slotTaken}${STRINGS.list.cond.or}${STRINGS.list.cond.atLeastOne(STRINGS.list.cond.item, STRINGS.list.cond.affixes('«Strength»'))}`));
+    expect(item?.cases.map((c) => c.text)).toEqual([STRINGS.list.caseLine(STRINGS.list.cond.notFull, `${op('removeAffix')} + ${prismName(gameIndex, PROTECTOR)}`)]);
+  });
+});
+
+describe('conditions and names', () => {
+  it('says each condition kind in words', () => {
+    const t = STRINGS.list.cond;
+    const unwanted: ListCondition = { kind: 'count', affixes: ['Armor', 'Thorns'], rows: 'unlocked', min: 0, max: 0, group: 'unwanted', prism: PROTECTOR, named: ['Armor'] };
+    expect(conditionText(gameIndex, unwanted)).toBe(t.none(t.unlocked, t.unwantedOf(prismName(gameIndex, PROTECTOR))));
+    expect(conditionText(gameIndex, { ...unwanted, prism: null })).toBe(t.none(t.unlocked, t.unwanted));
+    expect(conditionText(gameIndex, wanted(['Strength', 'to War Cry'], 2))).toBe(t.atLeast(t.item, 2, t.affixes('«Strength», «to War Cry»')));
+    expect(conditionText(gameIndex, { ...unwanted, group: 'specific', min: 0, max: 1 })).toBe(t.atMost(t.unlocked, 1, t.affixes('«Armor», «Thorns»')));
+    expect(conditionText(gameIndex, { ...unwanted, group: 'specific', min: 1, max: 2 })).toBe(t.between(t.unlocked, 1, 2, t.affixes('«Armor», «Thorns»')));
+    expect(conditionText(gameIndex, { kind: 'locked', affixes: ['Thorns', 'Armor'], named: ['Armor'] })).toBe(t.locked('«Armor», «Thorns»'));
+    expect(conditionText(gameIndex, { kind: 'not', of: { kind: 'locked', affixes: ['Armor'], named: [] } })).toBe(t.notLocked('«Armor»'));
+    expect(conditionText(gameIndex, { kind: 'not', of: free })).toBe(t.full);
+    expect(conditionText(gameIndex, { kind: 'slotFree' })).toBe(t.slotFree);
+    expect(conditionText(gameIndex, { kind: 'not', of: wanted(['Strength'], 1) })).toBe(t.not(t.atLeastOne(t.item, t.affixes('«Strength»'))));
+    expect(conditionText(gameIndex, { kind: 'all', of: [free, { kind: 'any', of: [{ kind: 'slotFree' }, free] }] })).toBe(`${t.notFull}${t.and}(${t.slotFree}${t.or}${t.notFull})`);
+  });
+
+  it('shows at most a few names, then how many more', () => {
+    const names = ['A', 'B', 'C', 'D', 'E', 'F'];
+    expect(namesText(names)).toBe(`${quoted(names.slice(0, NAMES_SHOWN))} ${STRINGS.list.andMore(names.length - NAMES_SHOWN)}`);
+    expect(namesText(['A', 'A'])).toBe('«A»');
+  });
+});
+
+describe('risk marks and truncation', () => {
+  it('marks only the risky items, with the kept affixes and the loss chance', () => {
+    const risky = listItem([one(cube('chaoticReroll', AGGRESSIVE), ['Strength'])], { risk: { affixes: ['Movement Speed'], lossChance: 0.25 } });
+    const safe = listItem([one(cube('removeAffix', PROTECTOR))]);
+    const v = strategyView(gameIndex, strategy([safe, risky]));
+    expect(v.items.map((i) => i.risk)).toEqual([null, STRINGS.list.risk('«Movement Speed»', formatChance(0.25))]);
+    const html = renderToStaticMarkup(createElement(StrategyList, { view: v }));
+    expect(html.match(/class="warning list-risk"/g)).toHaveLength(1);
+    expect(html.match(/<li class="list-item/g)).toHaveLength(2);
+  });
+
+  it('says how much was left out and to re-plan, only when something was', () => {
+    const items = [listItem([one(cube('removeAffix', PROTECTOR))])];
+    const cut = strategyView(gameIndex, strategy(items, { omittedItems: 3, omittedLines: 17 }));
+    expect(cut.truncated).toBe(STRINGS.list.truncated(3, 17));
+    expect(cut.truncated).toContain('3 пункта');
+    expect(cut.truncated).toContain('17 строк');
+    expect(renderToStaticMarkup(createElement(StrategyList, { view: cut }))).toContain('list-truncated');
+    // A cut first item leaves lines out but no whole item.
+    expect(strategyView(gameIndex, strategy(items, { omittedItems: 0, omittedLines: 5 })).truncated).toBe(STRINGS.list.truncated(0, 5));
+    const whole = strategyView(gameIndex, strategy(items));
+    expect(whole.truncated).toBeNull();
+    expect(renderToStaticMarkup(createElement(StrategyList, { view: whole }))).not.toContain('list-truncated');
+  });
+
+  it('renders an ordered list with a nested list per item with cases', () => {
+    const when: ListCondition = { kind: 'slotFree' };
+    const v = strategyView(gameIndex, strategy([listItem([one(cube('focusedReroll', PROTECTOR), [], when, true), one(cube('removeAffix', PROTECTOR))])]));
+    const html = renderToStaticMarkup(createElement(StrategyList, { view: v }));
+    expect(html).toMatch(/^<ol class="strategy-list">/);
+    expect(html).toContain('<ul class="list-cases"><li class="list-case list-case-exception">');
+    expect(html).toContain(STRINGS.list.casesNote);
+  });
+});
+
+describe('the regression cases', () => {
+  const view = (c: RegressionCase) => {
+    const r = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
+    if (r.strategy === null) throw new Error(`${c.name}: no list`);
+    return strategyView(gameIndex, r.strategy);
+  };
+
+  it('recognises the shapes of real lists', () => {
+    const boots = view(CASES.boots);
+    expect(boots.items.map((i) => i.kind)).toEqual(['removal', 'add', 'add', 'lock']);
+    expect(boots.items[0]?.affixes).toBe('«Life Regeneration»');
+    expect(boots.items[2]?.otherwise).not.toBeNull();
+    expect(boots.items.every((i) => i.risk === null)).toBe(true);
+    const junk = view(CASES.junkBoots);
+    expect(junk.items[0]?.kind).toBe('removal');
+    expect(junk.items[0]?.repeat).toBe(STRINGS.list.times(3));
+    expect(junk.items[2]?.aim).toBe(STRINGS.list.aimAny('«Strength», «to War Cry»'));
+    expect(junk.items[3]?.aim).toBe(STRINGS.list.aimRemaining('«Strength», «to War Cry»'));
+    expect(view(CASES.axeNoAdept).items.map((i) => i.kind)).toEqual(['add', 'enchant']);
+  }, 60_000);
+});

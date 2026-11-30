@@ -162,7 +162,7 @@ describe('assumptions and inventory', () => {
   });
 });
 
-describe('replaceItem, reportOutcome and reset', () => {
+describe('replaceItem and reset', () => {
   it('replaces the item, sanitising it and the target against the new item type', () => {
     const s = withItem('Boots', ['Movement Speed'], ['Movement Speed', 'to War Cry']);
     const next = run(s, {
@@ -179,27 +179,16 @@ describe('replaceItem, reportOutcome and reset', () => {
     expect(run(s, { type: 'replaceItem', item: item('NoSuchType', []) })).toBe(s);
   });
 
-  it('reports an outcome: replaces the item and uses one of the step’s prism (AC5)', () => {
+  it('has no outcome report: replacing the item leaves the prism counts alone', () => {
     const adept = prismId("Adept's Tuning Prism");
-    const other = prismId('Aggressive Tuning Prism');
-    const s = { ...withItem('Boots', ['Movement Speed'], ['Movement Speed', 'Strength']), inventory: { ...initialState(gameIndex).inventory, [adept]: 2, [other]: 5 } };
+    const s = { ...withItem('Boots', ['Movement Speed'], ['Movement Speed', 'Strength']), inventory: { ...initialState(gameIndex).inventory, [adept]: 2 } };
     const after = item('Boots', ['Movement Speed', 'Strength']);
-    const one = run(s, { type: 'reportOutcome', item: after, prism: adept });
-    expect(one.item).toEqual(after);
-    expect(one.target).toEqual(s.target);
-    expect(one.inventory[adept]).toBe(1);
-    expect(one.inventory[other]).toBe(5);
-    // Never below zero.
-    const zero = run(one, { type: 'reportOutcome', item: after, prism: adept }, { type: 'reportOutcome', item: after, prism: adept });
-    expect(zero.inventory[adept]).toBe(0);
-    // A blank count stays blank; no prism, or an unknown one, leaves the counts alone.
-    const blank = run({ ...s, inventory: { ...s.inventory, [adept]: null } }, { type: 'reportOutcome', item: after, prism: adept });
-    expect(blank.inventory[adept]).toBeNull();
-    expect(blank.item).toEqual(after);
-    expect(run(s, { type: 'reportOutcome', item: after, prism: null }).inventory).toEqual(s.inventory);
-    expect(run(s, { type: 'reportOutcome', item: after, prism: 'no such prism' }).inventory).toEqual(s.inventory);
-    // An unknown item type changes nothing, the count included.
-    expect(run(s, { type: 'reportOutcome', item: item('NoSuchType', []), prism: adept })).toBe(s);
+    const next = run(s, { type: 'replaceItem', item: after });
+    expect(next.item).toEqual(after);
+    expect(next.inventory).toEqual(s.inventory);
+    // @ts-expect-error The reducer has no `reportOutcome` action any more.
+    const removed: PlannerAction = { type: 'reportOutcome', item: after, prism: adept };
+    expect(removed.type).toBe('reportOutcome');
   });
 
   it('resets to the initial state', () => {

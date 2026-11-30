@@ -390,7 +390,7 @@ describe('dependence requests', () => {
     );
   });
 
-  it('gives the same verdict and next step for a solve with the check off as with it on', async () => {
+  it('gives the same verdict and list shape for a solve with the check off as with it on', async () => {
     const client = makeClient(() => fakePort());
     for (const k of [c, CASES.axe, CASES.amulet, CASES.axeEnchantedNoAdept]) {
       const off = await client.solve(k.state, k.target, DEFAULT_ASSUMPTIONS, k.inventory, noDependence);
@@ -676,7 +676,7 @@ describe('worker protocol', () => {
     expect(seen).toEqual([options]);
   });
 
-  it('round-trips both requests and their answers through structured cloning, with no plan origin', () => {
+  it('round-trips both requests and their answers through structured cloning', () => {
     const base = { state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: c.inventory };
     const solveRequest: SolveRequest = { ...base, id: 8, kind: 'solve', options: noDependence };
     const solved = handleSolveRequest(structuredClone(solveRequest));
@@ -687,18 +687,6 @@ describe('worker protocol', () => {
     const checked = handleSolveRequest(structuredClone(dependenceRequest));
     expect(structuredClone(solved)).toEqual(solved);
     expect(structuredClone(checked)).toEqual(checked);
-  });
-
-  it('confirms a followed step through a worker with a plain solve of the new item', async () => {
-    const boots = CASES.boots;
-    const first = solve(boots.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence);
-    const o = first.next?.analysis.outcomes[0];
-    if (o === undefined) throw new Error('no outcome');
-    const client = makeClient(() => fakePort());
-    const confirmed = await client.solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence);
-    expect(confirmed.policy?.origin).toEqual(o.state);
-    expect(confirmed).toEqual(solve(o.state, boots.target, DEFAULT_ASSUMPTIONS, boots.inventory, noDependence));
-    client.dispose();
   });
 
   it('passes only the cap to a dependence check', () => {

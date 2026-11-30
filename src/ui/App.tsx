@@ -9,8 +9,8 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer, runningRequest } from './planFlow.ts';
-import { errorMessage, PROGRESS_DETAIL_DELAY_MS, type ReportOutcomeAction } from './viewModel.ts';
+import { editEvent, flowStatus, initialFlow, planFlowReducer, runningRequest } from './planFlow.ts';
+import { errorMessage, PROGRESS_DETAIL_DELAY_MS } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -74,7 +74,7 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   const inputs = useMemo(() => ({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
   const [flow, send] = useReducer(planFlowReducer, inputs, initialFlow);
 
-  // Every edit but a reported outcome (which sends its own event) plans afresh.
+  // Every edit plans afresh.
   useEffect(() => {
     const event = editEvent(flow, inputs);
     if (event !== null) send(event);
@@ -117,14 +117,6 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     return () => controller.abort();
   }, [client, dependenceRequest]);
 
-  // A reported outcome follows the shown plan at once when it can, and the
-  // confirming solve runs behind it.
-  const onOutcome = (action: ReportOutcomeAction): void => {
-    const event = outcomeEvent(flow, inputs, reducer(state, action), index);
-    dispatch(action);
-    send(event);
-  };
-
   const elapsedMs = useElapsed(runningRequest(flow));
 
   const status = flowStatus(flow, inputs);
@@ -147,9 +139,7 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
       </div>
       <PlanPanel
         index={index}
-        state={state}
         status={status}
-        onOutcome={onOutcome}
         elapsedMs={elapsedMs}
         onCancel={() => send({ type: 'cancel' })}
         onRetry={() => send({ type: 'retry' })}

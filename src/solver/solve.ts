@@ -34,15 +34,10 @@
 //
 // The possibility assumptions (`families`, `chaoticDestination`) are
 // re-solved with their alternative value (`checkDependence`); when the
-// verdict or the printed list's shape (`strategyShape`) changes, or the re-solve hits the state cap, the
-// result depends on them. Any other error of the re-solve is a bug and
+// verdict or the printed list's shape (`strategyShape`) changes, or the
+// re-solve hits the state cap, the result depends on them. Any other error of the re-solve is a bug and
 // propagates. `solve` runs the check by default; the page runs it as a
 // separate request after the main result is shown.
-//
-// A safe result carries its policy as plain data (`policy`), so the page can
-// follow it after an anticipated outcome (`followPlan`). The context depends
-// on the item only through its item type, so the solve that confirms a
-// followed step is a plain fresh solve from the new item.
 //
 // A safe route whose estimated operations exceed `EXPENSIVE_ROUTE_OPERATIONS`
 // carries a cost warning: the verdict stays safe, and the warning names the
@@ -50,19 +45,19 @@
 // cheaper than the one at hand.
 
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
-import type { Action, RulesContext } from '../rules/actions.ts';
+import type { RulesContext } from '../rules/actions.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
 import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { actionKey, buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
-import { planSafe, policyUse, safeOperationsFrom, type SafePlan } from './cost.ts';
+import { buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext } from './abstract.ts';
+import { planSafe, safeOperationsFrom, type SafePlan } from './cost.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { createProgressReporter, type ProgressReporter, type ProgressSink, type SolveStage } from './progress.ts';
 import { planRisky, type RiskyPlan } from './risky.ts';
-import { expandRoute, nextStep, policySteps, toExpectedMaterials } from './steps.ts';
+import { toExpectedMaterials } from './steps.ts';
 import { sameShape, selectStrategy, strategyShape, type SelectionPlan, type StrategySelection } from './strategy.ts';
-import type { CheaperPrism, CostWarning, ExpectedMaterials, PlanPolicy, PrismShortfall, RiskyAlternative, SolveReason, SolveResult, VerdictKind } from './types.ts';
+import type { CheaperPrism, CostWarning, ExpectedMaterials, PrismShortfall, RiskyAlternative, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
   /** Game data; the committed Barbarian data by default. */
@@ -131,10 +126,6 @@ export const ESTIMATE_ASSUMPTIONS: readonly AssumptionId[] = ASSUMPTION_IDS.filt
 function emptyResult(verdict: SolveResult['verdict'], reasons: readonly SolveReason[] = []): SolveResult {
   return {
     verdict,
-    next: null,
-    steps: [],
-    policySteps: [],
-    policy: null,
     strategy: null,
     shape: [],
     alternative: null,
@@ -225,26 +216,6 @@ interface Core {
   strategyBudget: number | undefined;
 }
 
-/**
- * The policy table of a safe plan: its action and expected use at every
- * non-goal state it can reach, from one evaluation of the policy.
- */
-function planPolicy(g: ExploredGraph, policy: readonly number[], origin: ItemState, prisms: readonly string[]): PlanPolicy {
-  const use = policyUse(g, policy, g.start);
-  const entries: Record<string, string> = {};
-  const materials: Record<string, ExpectedMaterials> = {};
-  for (const s of use.reachable) {
-    if (g.goal[s] === true) continue;
-    const a = g.analyses[s]?.[policy[s] ?? -1];
-    const key = g.keys[s];
-    if (a === undefined || key === undefined) continue;
-    entries[key] = actionKey(a.action);
-    const u = use.at(s);
-    materials[key] = toExpectedMaterials(u.operations, u.prisms, u.materials);
-  }
-  return { origin, prisms: [...prisms].sort(), entries, materials };
-}
-
 /** The printed route of π* (`policy`, from `plan`) on graph `g` (`selectStrategy`). */
 function select(core: Core, g: ExploredGraph, policy: readonly number[], plan: SelectionPlan): StrategySelection {
   const { reporter, strategyBudget } = core;
@@ -268,46 +239,9 @@ function printedRoute(core: Core, sel: StrategySelection): Pick<SolveResult, 'st
   };
 }
 
-function safeResult(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readonly string[]): SolveResult {
+function safeResult(core: Core, g: ExploredGraph, plan: SafePlan): SolveResult {
   const sel = select(core, g, plan.ssp.policy, { kind: 'safe', plan });
-  return core.time('safeResult', () => ({
-    ...buildSafeResult(core.actx, core.state, core.inventory, g, sel.policy, planPolicy(g, sel.policy, core.state, prisms)),
-    ...printedRoute(core, sel),
-  }));
-}
-
-/**
- * The safe result of a stationary safe `policy` on graph `g`, explored from
- * `state` under `actx`, with the plan's policy table: the next step, the
- * route, every policy step, the materials from the table at the start, and
- * the warnings. The verdict is `safe`; a caller that needs prisms sets the
- * rest. A fresh solve and a followed step both build their result here.
- */
-export function buildSafeResult(
-  actx: AbstractContext,
-  state: ItemState,
-  inventory: PrismInventory,
-  g: ExploredGraph,
-  policy: readonly number[],
-  table: PlanPolicy,
-): SolveResult {
-  const a = g.analyses[g.start]?.[policy[g.start] ?? -1];
-  if (a === undefined) throw new Error('the safe plan has no action at the start');
-  const materials = table.materials[g.keys[g.start] ?? ''];
-  if (materials === undefined) throw new Error('the plan has no expected use at the start');
-  const next = nextStep(actx, state, a);
-  const ctx = { state, step: next };
-  const all = policySteps(g, policy, ctx);
-  return {
-    ...emptyResult('safe'),
-    next,
-    steps: expandRoute(g, policy, { next: ctx }),
-    policySteps: all,
-    policy: table,
-    materials,
-    successChance: 1,
-    prismShortfalls: prismShortfalls(inventory, materials),
-  };
+  return core.time('safeResult', () => ({ ...emptyResult('safe'), ...printedRoute(core, sel) }));
 }
 
 /**
@@ -354,19 +288,7 @@ export function cheaperPrisms(fullSafe: ExploredGraph, base: { g: ExploredGraph;
 function riskyResult(core: Core, g: ExploredGraph, plan: RiskyPlan): SolveResult | null {
   if ((plan.success[g.start] ?? 0) <= 0) return null;
   const sel = select(core, g, plan.policy, { kind: 'risky', plan });
-  return core.time('riskyResult', () => {
-    const a = g.analyses[g.start]?.[sel.policy[g.start] ?? -1];
-    if (a === undefined) throw new Error('the risky route has no action at the start');
-    const next = nextStep(core.actx, core.state, a);
-    const ctx = { state: core.state, step: next };
-    return {
-      ...emptyResult('risky'),
-      next,
-      steps: expandRoute(g, sel.policy, { lost: (s) => plan.lost[s] === true, next: ctx }),
-      policySteps: policySteps(g, sel.policy, ctx),
-      ...printedRoute(core, sel),
-    };
-  });
+  return core.time('riskyResult', () => ({ ...emptyResult('risky'), ...printedRoute(core, sel) }));
 }
 
 /** The at-hand risky route of a safe-if-you-farm result, as its own list; null when none reaches the goal. */
@@ -443,7 +365,7 @@ function solveCore(
   };
 
   if (safeAtHand.win.win[safeAtHandGraph.start] === true) {
-    return withWarning(safeResult(core, safeAtHandGraph, safeAtHand, available), safeAtHand, safeAtHandGraph, available);
+    return withWarning(safeResult(core, safeAtHandGraph, safeAtHand), safeAtHand, safeAtHandGraph, available);
   }
 
   // Not safe with the prisms at hand: the risky search needs the unsafe
@@ -475,7 +397,7 @@ function solveCore(
     if (best !== undefined) {
       const prisms = [...available, ...best.set];
       return {
-        ...withWarning(safeResult(core, best.value.g, best.value.plan, prisms), best.value.plan, best.value.g, prisms),
+        ...withWarning(safeResult(core, best.value.g, best.value.plan), best.value.plan, best.value.g, prisms),
         verdict: 'safeNeedsPrisms',
         prismsToFarm: best.set,
         farmOptions: ranked.map((o) => o.set),
@@ -538,11 +460,6 @@ export function profileSolve(
 function estimatesOf(result: SolveResult): Pick<SolveResult, 'estimates' | 'estimateAssumptions'> {
   const estimates = result.verdict !== 'done' && result.verdict !== 'impossible';
   return { estimates, estimateAssumptions: estimates ? ESTIMATE_ASSUMPTIONS : [] };
-}
-
-/** The two next actions are the same, or both absent (the page's followed step). */
-export function sameNextAction(a: Action | null, b: Action | null): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** The part of a main result the dependence check compares against. */

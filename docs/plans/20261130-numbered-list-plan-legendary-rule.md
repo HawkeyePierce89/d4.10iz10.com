@@ -304,7 +304,7 @@ The constants and the rest of the selection:
 - Delete: `src/ui/components/NextAction.tsx`, `src/ui/components/RiskyRoutes.tsx`, `src/solver/follow.ts`, `src/solver/follow.test.ts`, `src/solver/testFollow.ts`, `src/solver/keptWalk.test.ts`
 - Modify: `src/solver/types.ts`, `src/solver/solve.ts`, `src/solver/steps.ts`, `src/rules/actions.ts`, `src/solver/perf.test.ts` (drop the `followPlan` measurement), and the remaining tests that read the removed fields
 
-- [ ] `strategyView.ts` turns a `Strategy` into item views. Each view states, in order, the operation, the prism or Occultist, the affixes, the success condition and what to do otherwise. It recognises these shapes:
+- [x] `strategyView.ts` turns a `Strategy` into item views. Each view states, in order, the operation, the prism or Occultist, the affixes, the success condition and what to do otherwise. It recognises these shapes:
   - removal with count;
   - add with "any of" and repair-until, with the estimated tries;
   - "the one you got" / "the remaining ones";
@@ -314,18 +314,18 @@ The constants and the rest of the selection:
   - the generic sub-list.
 
   Only risky items get risk marks. When `omittedItems` or `omittedLines` is above 0, the view adds the truncation line: how many items and lines were left out, and that the player should follow the printed part, then update the current item and re-plan.
-- [ ] `StrategyList` (hook-free; an `<ol>` with nested lists for cases) goes in `PlanPanel`, under the verdict. Add the compact materials line (per-prism detail collapsed), the truncation line when present, and the re-plan line. For safe-if-you-farm, add a collapsed block with the at-hand risky list and its chance, with its own truncation line when present. Per-outcome percentages are not shown.
-- [ ] Remove:
+- [x] `StrategyList` (hook-free; an `<ol>` with nested lists for cases) goes in `PlanPanel`, under the verdict. Add the compact materials line (per-prism detail collapsed), the truncation line when present, and the re-plan line. For safe-if-you-farm, add a collapsed block with the at-hand risky list and its chance, with its own truncation line when present. Per-outcome percentages are not shown.
+- [x] Remove:
   - the outcome buttons and `ReportOutcomeAction`;
   - the `reportOutcome` reducer action;
   - in `planFlow.ts`: the followed step, the confirmation, the change notice and `outcomeEvent`;
   - the confirming progress in `PlanPanel`.
 
   Keep cancel, retry, dependence retry and progress.
-- [ ] Remove `next`, `steps`, `policySteps`, `policy`, `PlanPolicy`, `RouteStep`, `StepRow` and `NextStep` from the solver result, and `occultistNotOffered` / `Outcome.offered` from the rules, wherever nothing else uses them.
-- [ ] Update the exactness projection to the list shape: per item, the actions, prisms, named affixes, aims, `done` kinds, and risk marks with loss chances; then the omission counts, the verdict, reasons, chance, materials, farming, the alternative's chance and `dependsOn`.
-- [ ] Styles: the list wraps long names (`overflow-wrap`), so the list causes no horizontal overflow at 320 px. Colours go only through `--color-*` tokens; add any new text/background pair to `styles.test.ts`.
-- [ ] Tests:
+- [x] Remove `next`, `steps`, `policySteps`, `policy`, `PlanPolicy`, `RouteStep`, `StepRow` and `NextStep` from the solver result, and `occultistNotOffered` / `Outcome.offered` from the rules, wherever nothing else uses them.
+- [x] Update the exactness projection to the list shape: per item, the actions, prisms, named affixes, aims, `done` kinds, and risk marks with loss chances; then the omission counts, the verdict, reasons, chance, materials, farming, the alternative's chance and `dependsOn`.
+- [x] Styles: the list wraps long names (`overflow-wrap`), so the list causes no horizontal overflow at 320 px. Colours go only through `--color-*` tokens; add any new text/background pair to `styles.test.ts`.
+- [x] Tests:
   - shape recognition per kind;
   - the "any of" and "the one you got" wording;
   - the risk mark only on risky items;
@@ -335,7 +335,7 @@ The constants and the rest of the selection:
   - a source grep test (through `node:fs`) that `src/ui` holds no `reportOutcome`, `onOutcome`, `outcomeEvent` or "Что получилось";
   - `planFlow` without following: edit, cancel, retry and dependence;
   - the reducer without `reportOutcome`.
-- [ ] Run `npm run typecheck` and `npm test`; both must pass before Task 7.
+- [x] Run `npm run typecheck` and `npm test`; both must pass before Task 7.
 
 ### Task 7: New exactness fixture and the performance figures
 
@@ -486,3 +486,13 @@ Test changes that follow from the rule:
 
   `STATABLE_COST_MARGIN` stays at 10 %. It gets most of the simplification that a margin buys (plain lists 56.8 % → 61.7 %, mean items 5.37 → 5.14) for a mean overhead under 1 %. Going to 25 % adds 1.3 points of plain lists at twice the mean overhead and a worst case of +20.6 %. It also does not turn the player's ring into a short list. Line counts do not fall monotonically with the margin (the 5 % row's maximum is above the 0 % one): the search follows a different path under each margin.
 - The caps over the whole exactness corpus (300 entries regenerated as the recorder does, `solve` without the dependence check, measured inline): 253 results print a list; no list exceeds 40 items, and 6 exceed 80 lines, each truncated with its counts. They are general slots 107 (160 lines), 137 (719), 140 (870, a safe route of 10 items), 165 (107), 177 (82) and 187 (103). In the test's sample, 4 lists exceed the line cap at every margin: case 8 and general slots 19, 177 and 187. The main solve of general slot 140 took about 25 s on this machine, and slot 137 about 8 s, which matters for Task 7.
+
+### Task 6: the page prints the list
+
+- `strategyView.ts` classifies an item by its cases that are not exceptions: an Add case with at most one Focused/Chaotic Reroll or Remove case beside it is an add with its repair folded ("если выпало другое — …, пока не выпадет одно из них"); otherwise a single Remove case is a removal, a single reroll a reroll in place, a single Occultist keep a lock, a single Occultist enchant an enchant; anything else is generic and states its `done` condition ("пока не выполнится: …"). Every other case (an exception, or a condition the shape does not fold) goes in the item's sub-list "если …: …", in list order, under a note that they are checked before the main action.
+- "Any of" and "the remaining ones": an aim of two or more affixes reads "нужно любое из" the first time its set appears in the list and "нужно одно из оставшихся" after that. A keep whose row choices are all wanted affixes reads "сохранить то из …, что получилось".
+- Repeats: a fixed `count` above 1 prints "N раз(а)"; a step without a fixed count prints its estimated operations per reach (`expectedOperations / reachChance`) when above 1, except a lock. An item some routes never reach is marked "может не понадобиться"; no per-outcome percentage is shown. An Add line lists no affixes of its own (its aim names them; `appliesTo` also holds the repair's targets). Names are capped at four, then "и ещё N".
+- Number and name formatting moved to `src/ui/format.ts`, re-exported by `viewModel.ts`, so `strategyView.ts` and `viewModel.ts` do not import each other. `resultView` no longer takes the planner state: nothing it shows depends on the current item any more.
+- `steps.ts` keeps only `toExpectedMaterials`. `SESSION_FORMAT` stays 3: `PlannerState` did not change (only the `reportOutcome` action went).
+- The exactness projection (`project` in `testExactness.ts`) records the printed list: per item its case actions, `appliesTo`, aims, the nested kinds of `done` and the risk mark; then the omission counts, verdict, reasons, chance, materials (operations and prisms), farming, the alternative's chance and, with the check, `dependsOn`. `shape` is no longer recorded on its own: the items cover the printed part and `dependsOn` reflects the full list's shape.
+- The source grep test (`components.test.ts`) walks the page sources under `src/ui` and skips test files, which name the removed words to check they are gone.

@@ -63,12 +63,6 @@ export interface Outcome {
   affix: string | null;
   /** The item after this outcome. */
   state: ItemState;
-  /**
-   * False for the Occultist's "not offered" outcome: the wanted affix was not
-   * among the options, the player kept the row, and the row took the slot.
-   * Absent on every other outcome.
-   */
-  offered?: false;
 }
 
 export interface RowHit {
@@ -354,28 +348,14 @@ export function occultistOfferChance(ctx: RulesContext, state: ItemState, row: n
 }
 
 /**
- * The item after an Occultist enchant of a row that kept its affix: the row
- * keeps its affix and takes the Occultist slot. This
- * is both a "keep" and a non-keep enchant whose wanted affix was not offered.
- * Null when the Occultist cannot enchant the row.
+ * The item after an Occultist enchant of a row that kept its affix (a
+ * "keep"): the row keeps its affix and takes the Occultist slot. Null when
+ * the Occultist cannot enchant the row.
  */
 export function occultistKeptRow(state: ItemState, row: number): ItemState | null {
   const r = state.rows[row];
   if (r === undefined || !occultistRowAllowed(state, row)) return null;
   return replaceRow(state, row, { ...r, enchanted: true });
-}
-
-/**
- * The "not offered" outcome of a non-keep enchant of a row, with the given
- * probability. The solver never explores it: it models the enchant as
- * repeated until the wanted affix is offered. The outcome exists so the
- * player can report it. Null when the Occultist cannot enchant the row.
- */
-export function occultistNotOffered(state: ItemState, row: number, probability: number): Outcome | null {
-  const next = occultistKeptRow(state, row);
-  const affix = state.rows[row]?.affix;
-  if (next === null || affix === undefined) return null;
-  return { probability, sourceRow: row, affix, state: next, offered: false };
 }
 
 function analyzeOccultist(ctx: RulesContext, state: ItemState, target: Target, action: OccultistAction, candidates?: DrawPool): ActionAnalysis | null {

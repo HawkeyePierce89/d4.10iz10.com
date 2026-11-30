@@ -97,7 +97,7 @@ export const STRINGS = {
 
   verdict: {
     heading: 'Вердикт',
-    noTarget: 'Добавьте свойства цели, и планировщик предложит следующий шаг.',
+    noTarget: 'Добавьте свойства цели, и планировщик составит план.',
     solving: 'Планирую…',
     cancelled: 'Расчёт отменён.',
     retry: 'Рассчитать снова',
@@ -113,12 +113,10 @@ export const STRINGS = {
     riskyFarm: 'Лучшему рискованному маршруту нужны призмы, которых у вас нет:',
     successChance: 'Шанс дойти до цели без потерь',
     reasonsHeading: 'Почему:',
-    dependsHeading: 'Вердикт или следующий шаг зависят от непроверенного правила:',
+    dependsHeading: 'Вердикт или план зависят от непроверенного правила:',
     dependencePending: 'Проверяю зависимость от непроверенных правил…',
-    confirming: 'Шаг взят из прежнего плана. План подтверждается…',
     dependenceCancelled: 'Проверка зависимости от непроверенных правил отменена: план на них не проверен.',
     retryDependence: 'Проверить снова',
-    changed: 'Пересчитанный план отличается от показанного: изменился следующий шаг или вердикт. Сверьтесь с шагом ниже.',
     estimatesNote: 'Шансы и расход — оценки. Они опираются на допущения:',
     shortfallHeading: 'Призм может не хватить (это не мешает маршруту):',
     shortfall: (prism: string, expected: string, count: number) => `${prism}: ожидаемый расход ${expected}, у вас ${count}.`,
@@ -151,57 +149,77 @@ export const STRINGS = {
     cancel: 'Отмена',
   },
 
-  next: {
-    heading: 'Следующий шаг',
-    cube: 'Хорадрический куб',
-    noPrism: 'без призмы',
-    occultist: 'Оккультист',
-    occultistInto: (row: string, affix: string) => `зачаровать ${row} в «${affix}»`,
-    occultistIntoAny: (row: string, affixes: string) => `зачаровать ${row} в любое из свойств: ${affixes}`,
-    occultistKeep: (row: string) => `сохранить ${row} (строка закрепится)`,
-    occultistAnyOf: (row: string, count: number) => `зачаровать ${row} в одно из ${count} свойств`,
-    enchantsExpected: 'Ожидаемое число зачарований',
-    touchesHeading: 'Какие строки может изменить',
-    touchesNone: 'Ни одну: свойство добавится в свободную строку.',
-    touchesNoneKeep: 'Ни одну: строка только закрепится.',
-    outcomesHeading: 'Что получилось?',
-    outcomesHint: 'Нажмите исход, который выпал в игре: предмет обновится и план пересчитается. Если вышло что-то другое, исправьте списки свойств вручную.',
-    /** The group of outcomes that add a row rather than change one. */
-    outcomesAdded: 'новая строка',
-    safe: 'Безопасно: шаг не может изменить ни одну нужную строку.',
-    safeKeep: 'Безопасно: сохранение у Оккультиста строку не меняет.',
-    unsafe: 'Небезопасно: шаг может изменить нужную строку.',
-    materialsHeading: 'Ожидаемый расход на весь маршрут',
+  /** Expected material use of the printed route. */
+  materials: {
+    /** The compact line under the list; both counts are already formatted. */
+    line: (operations: string, prisms: string) => `Ожидаемый расход: операций ${operations}, призм ${prisms}.`,
+    detailHeading: 'Подробнее о расходе',
     operations: 'Операций всего',
     cubeCrafts: 'Крафтов в кубе',
     occultistEnchants: 'Зачарований у Оккультиста',
     prismsTotal: 'Призм всего',
-    routeHeading: 'Дальше по наиболее вероятному пути',
-    repeat: 'повторять, пока не выпадет нужное',
   },
 
-  row: {
-    indexed: (n: number, affix: string) => `строка ${n} «${affix}»`,
-    known: (affix: string) => `«${affix}»`,
-    anyOf: (names: string, total: number) => `одно из свойств: ${names}${total > 3 ? '…' : ''} (всего ${total})`,
-    kept: 'нужная',
-    enchanted: 'зачарована',
-  },
-
-  outcome: {
-    added: (affix: string) => `Добавилось «${affix}»`,
-    removed: (row: string) => `Убрана ${row}`,
-    rerolled: (row: string, affix: string) => `${row} → «${affix}»`,
-    rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились)`,
-    enchanted: (row: string, affix: string) => `${row} стала «${affix}» (зачарована)`,
-    kept: (row: string) => `${row} сохранена и закреплена`,
-    notOffered: (row: string) => `Нужное свойство не предложено: ${row} осталась прежней и теперь зачарована`,
-    /** Appended to the chance of an Occultist outcome: the chance is for one enchant. */
-    perEnchant: 'за одно зачарование',
-  },
-
-  routes: {
-    hits: 'может задеть',
+  /** The printed route: a numbered list of steps. */
+  list: {
+    heading: 'План',
+    noPrism: 'без призмы',
+    occultist: 'Оккультист',
+    /** `rest` more names are not shown. */
+    andMore: (rest: number) => `и ещё ${rest}`,
+    /** Fixed repeats of a step. */
+    times: (n: number) => `${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
+    /** `operations` is already formatted. */
+    tries: (operations: string) => `повторять, пока не получится: в среднем ${operations} операций`,
+    maySkip: 'может не понадобиться',
+    /** `names` are already quoted. */
+    aimOne: (names: string) => `нужно ${names}`,
+    aimAny: (names: string) => `нужно любое из: ${names}`,
+    aimRemaining: (names: string) => `нужно одно из оставшихся: ${names}`,
+    /** The repair folded into an Add item; `action` is already formatted. */
+    otherwise: (action: string, many: boolean) => `если выпало другое — ${action}, пока не выпадет ${many ? 'одно из них' : 'нужное'}`,
+    keep: (row: string) => `сохранить ${row} (строка закрепится)`,
+    keepGot: (names: string) => `сохранить то из ${names}, что получилось (строка закрепится)`,
+    enchant: (row: string, into: string) => `зачаровывать ${row}, пока не предложат ${into}, и выбрать его`,
+    lockedRow: 'закреплённую строку',
+    rowOf: (names: string) => `строку ${names}`,
+    rowOfAny: (names: string) => `строку с одним из: ${names}`,
+    intoAny: (names: string) => `одно из: ${names}`,
+    /** The item's other cases, before its main action. */
+    casesNote: 'Сначала проверьте условия ниже по порядку; если подходит одно из них, сделайте его действие вместо основного:',
+    caseLine: (when: string, action: string) => `если ${when}: ${action}`,
+    caseOtherwise: (action: string) => `иначе: ${action}`,
+    until: (condition: string) => `пока не выполнится: ${condition}`,
+    /** `names` are already quoted; `chance` is already formatted. */
+    risk: (names: string, chance: string) => `Риск: этот шаг может изменить ${names}; шанс потери на этом шаге ${chance}`,
+    riskLabel: 'Рискованный шаг',
+    truncated: (items: number, lines: number) =>
+      `План длинный: не показано ${items} ${ruPlural(items, 'пункт', 'пункта', 'пунктов')} (${lines} ${ruPlural(lines, 'строка', 'строки', 'строк')}). Выполните показанную часть, затем обновите текущий предмет — план будет пересчитан от него.`,
+    replan: 'Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
+    /** `chance` is already formatted. */
+    alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас (шанс без потерь ${chance})`,
+    cond: {
+      unlocked: 'на незакреплённых строках',
+      item: 'на предмете',
+      /** `set` names what is counted: a list of affixes or a group. */
+      none: (rows: string, set: string) => `${rows} нет ${set}`,
+      atLeastOne: (rows: string, set: string) => `${rows} есть хотя бы одно из ${set}`,
+      atLeast: (rows: string, min: number, set: string) => `${rows} есть хотя бы ${min} из ${set}`,
+      atMost: (rows: string, max: number, set: string) => `${rows} не больше ${max} из ${set}`,
+      between: (rows: string, min: number, max: number, set: string) => `${rows} от ${min} до ${max} из ${set}`,
+      affixes: (names: string) => `свойств ${names}`,
+      unwanted: 'ненужных свойств',
+      unwantedOf: (prism: string) => `ненужных свойств, которые берёт ${prism}`,
+      locked: (names: string) => `закреплено одно из свойств ${names}`,
+      notLocked: (names: string) => `не закреплено ни одно из свойств ${names}`,
+      slotFree: 'слот Оккультиста свободен',
+      slotTaken: 'слот Оккультиста занят',
+      notFull: 'на предмете меньше четырёх свойств',
+      full: 'на предмете четыре свойства',
+      and: ' и ',
+      or: ' или ',
+      not: (inner: string) => `неверно, что ${inner}`,
+    },
   },
 
   advanced: {

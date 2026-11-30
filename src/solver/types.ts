@@ -2,10 +2,9 @@
 // its view model, the solver never imports anything from the UI.
 
 import type { OperationId } from '../data/schema.ts';
-import type { Action, ActionAnalysis } from '../rules/actions.ts';
 import type { StateProblem } from '../rules/state.ts';
 import type { ImpossibilityReason } from '../rules/target.ts';
-import type { AssumptionId, ItemState } from '../rules/types.ts';
+import type { AssumptionId } from '../rules/types.ts';
 
 export type VerdictKind = 'done' | 'safe' | 'safeNeedsPrisms' | 'risky' | 'impossible';
 
@@ -21,67 +20,6 @@ export interface ExpectedMaterials {
   occultist: number;
   /** Prisms consumed, per prism id; prisms the route never uses are left out. */
   byPrism: Readonly<Record<string, number>>;
-}
-
-/**
- * A row as a route step sees it. For the next step every field is known;
- * for later steps a non-target row is known only up to its class.
- */
-export interface StepRow {
-  /** Index into the current item; known for the next step only. */
-  index: number | null;
-  /** The row's affix, or null when only its class is known. */
-  affix: string | null;
-  /** Affixes the row may hold: the affix itself when known, else every member of its class. */
-  candidates: readonly string[];
-  /** The row is kept: its affix is in the target, so no safe step may change it. */
-  kept: boolean;
-  enchanted: boolean;
-}
-
-export interface StepRowHit {
-  row: StepRow;
-  /** Estimated chance the step changes the row. */
-  chance: number;
-}
-
-/** What an Occultist step turns its row into. */
-export interface StepAffix {
-  /** The affix, or null when the step aims at any member of a class. */
-  affix: string | null;
-  candidates: readonly string[];
-}
-
-/** A Cube step names only its recipe and prism: the player never picks a row in the Cube. */
-export type StepAction =
-  | { kind: 'cube'; recipe: string; operation: OperationId; prism: string | null }
-  | { kind: 'occultist'; row: StepRow; into: 'keep' | StepAffix };
-
-export interface RouteStep {
-  /** The item's rows before the step; for the next step, the current item's rows in order. */
-  rows: readonly StepRow[];
-  action: StepAction;
-  /** Kept rows the step can change; non-empty only on a risky route. */
-  keptHits: readonly StepRowHit[];
-  /** Estimated chance the step changes a kept row (the route fails). */
-  failChance: number;
-  /** Estimated chance the step leaves the item as it was, so it is repeated. */
-  repeatChance: number;
-  /** Estimated crafting operations per use (the expected number of enchants for the Occultist). */
-  expectedOperations: number;
-}
-
-/**
- * The recommended next action on the concrete item, with every outcome the
- * rules layer enumerates. An Occultist enchant into a class of
- * interchangeable affixes takes any member the offer shows: `action` names
- * one of them, `anyOf` lists them all (two or more), and the analysis has
- * one outcome per member and the class-level expected enchants.
- */
-export interface NextStep {
-  action: Action;
-  analysis: ActionAnalysis;
-  anyOf?: readonly string[];
 }
 
 /** A prism whose entered count is below the estimated expected consumption on the recommended route. */
@@ -131,43 +69,11 @@ export type SolveReason =
   /** No sequence of legal actions reaches the goal, even with every prism. */
   | { kind: 'unreachable' };
 
-/**
- * The recommended safe policy as plain data, so the page can follow it after
- * an anticipated outcome without solving again (`followPlan`). The keys and
- * actions are `stateKey` and `actionKey` in the context built from `origin`.
- */
-export interface PlanPolicy {
-  /** The item the context was built on. */
-  origin: ItemState;
-  /** The prisms the policy may use: the prisms at hand plus `prismsToFarm`. */
-  prisms: readonly string[];
-  /** The policy's action (`actionKey`) at every non-goal state it can reach (`stateKey`). */
-  entries: Readonly<Record<string, string>>;
-  /**
-   * Estimated expected material use of the policy from each state of
-   * `entries` until the goal, from the solve's own evaluation of the policy;
-   * a followed step reads its materials here instead of evaluating again.
-   */
-  materials: Readonly<Record<string, ExpectedMaterials>>;
-}
-
 export interface SolveResult {
   verdict: VerdictKind;
-  /** The recommended next action; null for done and impossible. */
-  next: NextStep | null;
-  /** The recommended route along its most likely path, next step first. */
-  steps: readonly RouteStep[];
-  /**
-   * Every step the recommended policy can take, one per state it can reach
-   * whatever the outcomes, next step first. `steps` follows only the most
-   * likely path; this covers every branch.
-   */
-  policySteps: readonly RouteStep[];
-  /** The recommended policy, for following it; set for safe and safeNeedsPrisms, null otherwise. */
-  policy: PlanPolicy | null;
-  /** Estimated expected material use of the recommended route; null for done and impossible. */
+  /** Estimated expected material use of the printed route; null for done and impossible. */
   materials: ExpectedMaterials | null;
-  /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */
+  /** Estimated chance the printed route reaches the goal: 1 for a safe route. */
   successChance: number;
   /** Non-blocking: prisms whose entered count is below the route's estimated consumption. */
   prismShortfalls: readonly PrismShortfall[];

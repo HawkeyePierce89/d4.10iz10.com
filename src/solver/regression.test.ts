@@ -1,8 +1,9 @@
 // The ticket's solver regressions 1–8, built from the project owner's real
 // items, under the kept-row model: a row whose affix is in the target is
 // kept, from the start or from the step that rolls it, and a safe step never
-// changes a kept row. Route-wide assertions inspect `policySteps`: the step
-// the recommended policy takes at every state it can reach, whatever the
+// changes a kept row. Route-wide assertions inspect the printed list: every
+// case of every item (the full list), its risk marks, or what the list says
+// at every state the printed route can reach (`listStates`), whatever the
 // outcomes, not just the most likely path.
 //
 // Expected verdicts, each justified where the case is tested:
@@ -22,15 +23,21 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import type { OperationId } from '../data/schema.ts';
-import { analyzeAction, occultistCandidates, type ActionAnalysis } from '../rules/actions.ts';
+import { analyzeAction, occultistCandidates, occultistOfferChance, type ActionAnalysis, type RulesContext } from '../rules/actions.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { classifyRows } from '../rules/classify.ts';
 import { item, target } from '../rules/testUtil.ts';
 import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
+import { makeRng } from '../test/prng.ts';
+import type { AbstractState } from './abstract.ts';
 import { CASES, NO_PRISMS, PRISM, type RegressionCase } from './regressionCases.ts';
 import { solve } from './solve.ts';
-import { STATABLE_COST_MARGIN } from './strategy.ts';
-import type { ListAction, RouteStep, SolveResult } from './types.ts';
+import { abstractItem, listAction, policyWalk, selectStrategy, STATABLE_COST_MARGIN, strategyShape, type ListChoice, type ListItemLike } from './strategy.ts';
+import { optimalPolicy, selectionInput } from './testPolicy.ts';
+import { concreteAction } from './testStrategyWalk.ts';
+import type { ListAction, SolveResult, Strategy } from './types.ts';
+
+const CTX: RulesContext = { index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS };
 
 const memo = new Map<string, SolveResult>();
 
@@ -54,39 +61,82 @@ function analyzeRecipe(state: ItemState, t: Target, operation: OperationId, pris
   return a;
 }
 
-function cubeOf(step: RouteStep): { operation: OperationId; prism: string | null } | null {
-  return step.action.kind === 'cube' ? { operation: step.action.operation, prism: step.action.prism } : null;
+function cubeOf(action: ListAction): { operation: OperationId; prism: string | null } | null {
+  return action.kind === 'cube' ? { operation: action.operation, prism: action.prism } : null;
 }
 
-/** Every kept row a step can change. */
-function hitAffixes(step: RouteStep): string[] {
-  return step.keptHits.flatMap((h) => h.row.candidates);
+/** The printed list, which must be whole (nothing left out by the caps). */
+function fullList(r: SolveResult): Strategy {
+  const list = r.strategy;
+  if (list === null) throw new Error('no list');
+  expect(list.omittedItems).toBe(0);
+  return list;
+}
+
+/** Every case action of the list, item by item. */
+function listActions(list: Strategy): ListAction[] {
+  return list.items.flatMap((it) => it.cases.map((c) => c.action));
 }
 
 /**
- * Criterion 2: the printed route of a risky result (whose every branch is
- * `policySteps`) has steps that can change a kept row; returns, per affix of
- * such a row, the step's estimated chance of changing it. Each hit names a
- * kept row whose affix is in the target, with a positive chance, and the
- * step's `failChance` is positive and covers it. The list marks the same
- * risk: its items' loss chances add up to the route's.
+ * What the list says on the starting item: the action, the item it comes
+ * from and its rules-layer analysis on the concrete item (an Occultist
+ * enchant into a class takes a member drawn by weight).
+ */
+function startAction(r: SolveResult, state: ItemState, t: Target): { action: ListAction; item: number; analysis: ActionAnalysis } {
+  const list = r.strategy;
+  if (list === null) throw new Error('no list');
+  const choice = listAction(list, state);
+  if (choice === null || choice.kind !== 'do') throw new Error('the list says nothing on the starting item');
+  const analysis = analyzeAction(CTX, state, t, concreteAction(CTX, state, choice.action, makeRng(1)));
+  if (analysis === null) throw new Error('the list names an illegal action on the starting item');
+  return { action: choice.action, item: choice.item, analysis };
+}
+
+/**
+ * The printed route's full list, and what it says at every state its policy
+ * reaches where the route goes on (not the goal, not a lost state), read on
+ * the abstract item. The route is selected afresh from π*, and its shape is
+ * checked against the solve's.
+ */
+function listStates(c: RegressionCase, r: SolveResult): { strategy: Strategy; states: { item: ListItemLike; choice: ListChoice | null }[] } {
+  const p = optimalPolicy(c);
+  if (p === null) throw new Error(`${c.name}: no route`);
+  const sel = selectStrategy(selectionInput(p));
+  expect(strategyShape(sel.strategy)).toEqual(r.shape);
+  const states = policyWalk(p.g, sel.policy, p.g.start)
+    .filter((s) => p.g.goal[s] !== true && (sel.policy[s] ?? -1) >= 0)
+    .map((s) => {
+      const it = abstractItem(p.g.context, p.g.states[s] as AbstractState);
+      return { item: it, choice: listAction(sel.strategy, it) };
+    });
+  return { strategy: sel.strategy, states };
+}
+
+/** The Cube action the list says to do, or null. */
+function cubeChoice(choice: ListChoice | null): { operation: OperationId; prism: string | null } | null {
+  return choice?.kind === 'do' ? cubeOf(choice.action) : null;
+}
+
+/**
+ * Criterion 2: the printed route of a risky result marks the items that can
+ * change a kept row; returns, per affix such an item can hit, the summed loss
+ * chance of the items naming it. Each mark names target affixes, with a
+ * positive loss chance, and the items' loss chances add up to the route's.
  */
 function keptRowHits(r: SolveResult, t: Target): Map<string, number> {
-  const list = r.strategy;
-  if (list === null) throw new Error('no risky route');
+  const list = fullList(r);
   const loss = list.items.reduce((sum, it) => sum + (it.risk?.lossChance ?? 0), 0);
   expect(loss).toBeGreaterThan(0);
-  if (list.omittedItems === 0) expect(loss).toBeCloseTo(1 - r.successChance, 6);
+  expect(loss).toBeCloseTo(1 - r.successChance, 6);
   const hits = new Map<string, number>();
-  for (const step of r.policySteps) {
-    for (const h of step.keptHits) {
-      expect(h.row.kept).toBe(true);
-      expect(h.row.affix).not.toBeNull();
-      expect(t.affixes).toContain(h.row.affix);
-      expect(h.chance).toBeGreaterThan(0);
-      expect(step.failChance).toBeGreaterThanOrEqual(h.chance - 1e-12);
-      const affix = h.row.affix ?? '';
-      hits.set(affix, Math.max(hits.get(affix) ?? 0, h.chance));
+  for (const it of list.items) {
+    if (it.risk === null) continue;
+    expect(it.risk.affixes.length).toBeGreaterThan(0);
+    expect(it.risk.lossChance).toBeGreaterThan(0);
+    for (const affix of it.risk.affixes) {
+      expect(t.affixes).toContain(affix);
+      hits.set(affix, (hits.get(affix) ?? 0) + it.risk.lossChance);
     }
   }
   return hits;
@@ -101,9 +151,11 @@ describe('regression 1: magic boots, Movement Speed (kept) and Life Regeneration
   it('is safe and starts with Remove Affix with Protector’s', () => {
     const r = run(c);
     expect(r.verdict).toBe('safe');
-    expect(r.next?.action).toMatchObject({ kind: 'cube', operation: 'removeAffix', prism: PRISM.protector });
-    expect(r.next?.analysis.safe).toBe(true);
-    expect(r.next?.analysis.sourceRows).toEqual([1]);
+    const first = startAction(r, c.state, c.target);
+    expect(first.item).toBe(0);
+    expect(first.action).toMatchObject({ kind: 'cube', operation: 'removeAffix', prism: PRISM.protector });
+    expect(first.analysis.safe).toBe(true);
+    expect(first.analysis.sourceRows).toEqual([1]);
   });
 
   it('reports Remove Affix with Pragmatic as able to hit the kept row', () => {
@@ -114,12 +166,10 @@ describe('regression 1: magic boots, Movement Speed (kept) and Life Regeneration
   });
 
   it('never uses the Pragmatic prism anywhere on the route', () => {
-    const r = run(c);
-    expect(r.policySteps.length).toBeGreaterThan(1);
-    for (const step of r.policySteps) {
-      expect(cubeOf(step)?.prism ?? null).not.toBe(PRISM.pragmatic);
-      expect(step.keptHits).toEqual([]);
-    }
+    const list = fullList(run(c));
+    expect(list.items.length).toBeGreaterThan(1);
+    for (const action of listActions(list)) expect(cubeOf(action)?.prism ?? null).not.toBe(PRISM.pragmatic);
+    for (const it of list.items) expect(it.risk).toBeNull();
   });
 });
 
@@ -130,36 +180,33 @@ describe('regression 2: rare two-handed axe with three kept rows, plus Strength'
   it('adds Strength with Adept’s when Adept’s prisms are at hand', () => {
     const r = run(CASES.axe);
     expect(r.verdict).toBe('safe');
-    expect(r.next?.action).toMatchObject({ kind: 'cube', operation: 'addAffix', prism: PRISM.adept });
-    expect(r.policySteps.map(cubeOf)).toEqual([{ operation: 'addAffix', prism: PRISM.adept }]);
+    expect(listActions(fullList(r)).map(cubeOf)).toEqual([{ operation: 'addAffix', prism: PRISM.adept }]);
     expect(r.materials?.byPrism).toEqual({ [PRISM.adept]: 1 });
   });
 
   it('with zero Adept’s prisms, is still safe: add an affix, then reroll that new row at the Occultist until it is Strength', () => {
     const r = run(CASES.axeNoAdept);
     expect(r.verdict).toBe('safe');
-    expect(r.next?.action).toMatchObject({ kind: 'cube', operation: 'addAffix' });
-    const [first, ...rest] = r.policySteps;
+    expect(startAction(r, CASES.axeNoAdept.state, CASES.axeNoAdept.target).action).toMatchObject({ kind: 'cube', operation: 'addAffix' });
+    const [first, ...rest] = listActions(fullList(r));
     expect(first !== undefined && cubeOf(first)?.operation).toBe('addAffix');
     expect(first !== undefined && cubeOf(first)?.prism).not.toBe(PRISM.adept);
     expect(rest.length).toBeGreaterThan(0);
-    for (const step of rest) {
-      expect(step.action.kind).toBe('occultist');
-      if (step.action.kind !== 'occultist') continue;
+    for (const action of rest) {
+      expect(action.kind).toBe('occultist');
+      if (action.kind !== 'occultist') continue;
       // The new row: not kept and not yet enchanted, turned into Strength.
-      expect(step.action.row.kept).toBe(false);
-      expect(step.action.row.enchanted).toBe(false);
-      expect(step.action.into).not.toBe('keep');
-      if (step.action.into !== 'keep') expect(step.action.into.affix).toBe('Strength');
+      expect(action.row.kind).toBe('unlocked');
+      if (action.row.kind === 'unlocked') for (const choice of action.row.choices) for (const affix of choice) expect(CASES.axeNoAdept.target.affixes).not.toContain(affix);
+      expect(action.into).toEqual(['Strength']);
     }
   });
 
   for (const c of [CASES.axe, CASES.axeNoAdept]) {
     it(`never recommends a reroll or a removal (${c.name})`, () => {
-      for (const step of run(c).policySteps) {
-        expect(['focusedReroll', 'chaoticReroll', 'removeAffix']).not.toContain(cubeOf(step)?.operation);
-        expect(step.keptHits).toEqual([]);
-      }
+      const list = fullList(run(c));
+      for (const action of listActions(list)) expect(['focusedReroll', 'chaoticReroll', 'removeAffix']).not.toContain(cubeOf(action)?.operation);
+      for (const it of list.items) expect(it.risk).toBeNull();
     });
   }
 
@@ -197,7 +244,7 @@ describe('regression 3: rare amulet with Resource Generation in the target', () 
     const r = run(CASES.amulet);
     expect(r.verdict).toBe('impossible');
     expect(r.reasons).toEqual([{ kind: 'notLegal', affix: 'Resource Generation', itemType: 'Amulet' }]);
-    expect(r.next).toBeNull();
+    expect(r.strategy).toBeNull();
   });
 });
 
@@ -214,13 +261,12 @@ describe('regression 4: legendary pants', () => {
     expect(r.verdict).toBe('risky');
     expect(r.successChance).toBeGreaterThan(0);
     expect(r.successChance).toBeLessThan(1);
-    expect(r.strategy?.items.some((it) => it.risk !== null)).toBe(true);
-    // The risk is a kept row being changed somewhere on the policy.
-    expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
+    // The risk is a kept row being changed somewhere on the route: a risk mark names it.
+    expect(r.strategy?.items.some((it) => it.risk !== null && it.risk.lossChance > 0 && it.risk.affixes.length > 0)).toBe(true);
   });
 
   // Criterion 2: the previous model called this safe; its best route now has
-  // steps that can change Strength, kept from the start, and steps that can
+  // items that can change Strength, kept from the start, and items that can
   // change a target affix the route rolled earlier (also kept).
   it('has a best route with steps that can change Strength and target affixes obtained earlier', () => {
     const r = run(c);
@@ -231,8 +277,7 @@ describe('regression 4: legendary pants', () => {
   });
 
   it('never proposes Remove Affix or Add Affix', () => {
-    const r = run(c);
-    for (const step of [...r.policySteps, ...r.steps]) expect(['removeAffix', 'addAffix']).not.toContain(cubeOf(step)?.operation);
+    for (const action of listActions(fullList(run(c)))) expect(['removeAffix', 'addAffix']).not.toContain(cubeOf(action)?.operation);
   });
 
   it('reports Focused Reroll with Protector’s as able to hit either of the two Protector’s rows', () => {
@@ -247,9 +292,10 @@ describe('regression 4: legendary pants', () => {
 
   it('recommends a first step that cannot hit the Strength row', () => {
     const r = run(c);
-    expect(r.next?.analysis.sourceRows).not.toContain(0);
-    expect(r.next?.analysis.keptHits).toEqual([]);
-    expect(hitAffixes(r.policySteps[0] as RouteStep)).not.toContain('Strength');
+    const first = startAction(r, c.state, c.target);
+    expect(first.analysis.sourceRows).not.toContain(0);
+    expect(first.analysis.keptHits).toEqual([]);
+    expect(r.strategy?.items[first.item]?.risk?.affixes ?? []).not.toContain('Strength');
   });
 
   // Safe: three rows are kept and only "to Bash" has to change. π* (the
@@ -258,32 +304,29 @@ describe('regression 4: legendary pants', () => {
   it('enchants a junk row into any member of the class the plan accepts, at the class-level cost', () => {
     const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
     const r = solve(state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false, strategyBudget: 1 });
-    const next = r.next;
-    expect(next?.action).toMatchObject({ kind: 'occultist', row: 3 });
-    expect(next?.anyOf).toEqual(['Dodge Chance', 'Maximum Life']);
-    // One outcome per member, and the same expected enchants as the route step.
-    const outcomes = next?.analysis.outcomes ?? [];
-    const offered = outcomes.filter((o) => o.offered !== false);
-    expect(offered.map((o) => o.affix).sort()).toEqual(['Dodge Chance', 'Maximum Life']);
-    expect(outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1, 12);
-    expect(next?.analysis.expectedOperations).toBeCloseTo(r.steps[0]?.expectedOperations ?? 0, 12);
-    // One enchant offers a member with the class chance; otherwise the row keeps "to Bash" and takes the slot.
-    const pClass = 1 / (next?.analysis.expectedOperations ?? NaN);
+    expect(r.verdict).toBe('safe');
+    const list = fullList(r);
+    expect(list.items).toHaveLength(2);
+    const first = startAction(r, state, c.target);
+    expect(first.item).toBe(0);
+    expect(first.action).toEqual({ kind: 'occultist', row: { kind: 'unlocked', choices: [['to Bash', 'to Basic Skills', 'to Flay', 'to Frenzy', 'to Lunging Strike']] }, into: ['Dodge Chance', 'Maximum Life'] });
+    expect(list.items[0]?.cases[0]?.aim).toEqual(['Dodge Chance', 'Maximum Life']);
+    // The concrete enchant works on "to Bash", the fourth row.
+    expect(first.analysis.action).toMatchObject({ kind: 'occultist', row: 3 });
+    // The item is reached once and repeated until a member of the class is
+    // offered: its expected enchants are one over the class's offer chance,
+    // which is at least each member's and at most their sum.
+    const it0 = list.items[0];
+    expect(it0?.reachChance).toBeCloseTo(1, 9);
+    const pClass = 1 / (it0?.expectedOperations ?? NaN);
     expect(pClass).toBeGreaterThan(0);
     expect(pClass).toBeLessThan(1);
-    expect(offered.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(pClass, 12);
-    const missed = outcomes.filter((o) => o.offered === false);
-    expect(missed).toHaveLength(1);
-    expect(missed[0]?.probability).toBeCloseTo(1 - pClass, 12);
-    expect(missed[0]?.affix).toBe('to Bash');
-    expect(missed[0]?.state.rows[3]).toEqual({ ...state.rows[3], enchanted: true });
-    // The members share the class chance by weight.
-    const pool = occultistCandidates({ index: gameIndex, assumptions: DEFAULT_ASSUMPTIONS }, state, 3).members.filter((m) => m.name === 'Dodge Chance' || m.name === 'Maximum Life');
-    const total = pool.reduce((n, m) => n + m.weight, 0);
-    for (const m of pool) expect(offered.find((o) => o.affix === m.name)?.probability).toBeCloseTo((m.weight / total) * pClass, 12);
-    const step = r.steps[0]?.action;
-    expect(step?.kind === 'occultist' && step.into !== 'keep' ? step.into : null).toEqual({ affix: null, candidates: ['Dodge Chance', 'Maximum Life'] });
-    expect(r.strategy?.items).toHaveLength(2);
+    const members = ['Dodge Chance', 'Maximum Life'].map((m) => occultistOfferChance(CTX, state, 3, m) ?? NaN);
+    for (const p of members) expect(p).toBeLessThanOrEqual(pClass + 1e-12);
+    expect(pClass).toBeLessThanOrEqual(members.reduce((n, p) => n + p, 0) + 1e-12);
+    // Both members are in the Occultist's pool for the row.
+    const pool = occultistCandidates(CTX, state, 3).members.map((m) => m.name);
+    expect(pool).toEqual(expect.arrayContaining(['Dodge Chance', 'Maximum Life']));
   });
 
   // The printed route spends the margin on a shorter list: one item that
@@ -296,7 +339,6 @@ describe('regression 4: legendary pants', () => {
     expect(r.strategy?.items.map((it) => it.cases.map((k) => k.action))).toEqual([
       [{ kind: 'occultist', row: { kind: 'unlocked', choices: [['to Bash', 'to Basic Skills', 'to Flay', 'to Frenzy', 'to Lunging Strike']] }, into: ['Resistance to All Elements'] }],
     ]);
-    expect(r.next?.action).toEqual({ kind: 'occultist', row: 3, affix: 'Resistance to All Elements' });
     const ops = r.materials?.operations ?? NaN;
     expect(ops).toBeGreaterThan(star.materials?.operations ?? NaN);
     expect(ops).toBeLessThanOrEqual((1 + STATABLE_COST_MARGIN) * (star.materials?.operations ?? NaN));
@@ -317,13 +359,13 @@ describe('regression 5: rare ring', () => {
     expect(r.successChance).toBeGreaterThan(0);
     expect(r.successChance).toBeLessThan(1);
     expect(classifyRows(c.state, c.target).every((k) => !k.kept)).toBe(true);
-    // The first step is safe; the loss comes from a later step that can hit a target affix obtained earlier.
-    expect(r.next?.analysis.keptHits).toEqual([]);
-    expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
+    // The first step is safe; the loss comes from a later item that can hit a target affix obtained earlier.
+    expect(startAction(r, c.state, c.target).analysis.keptHits).toEqual([]);
+    expect(fullList(r).items.some((it) => it.risk !== null && it.risk.affixes.length > 0)).toBe(true);
   });
 
   // Criterion 2: the previous model called this safe; its best route now has
-  // steps that can change a target affix obtained earlier on the ring, the
+  // items that can change a target affix obtained earlier on the ring, the
   // rows the old route only warned about.
   it('has a best route with steps that can change a target affix obtained earlier', () => {
     const r = run(c);
@@ -336,9 +378,9 @@ describe('regression 5: rare ring', () => {
   // still remove a wrong fourth roll instead of rerolling it.
   it('also removes on a ring with four affixes', () => {
     const r = run(c);
-    const removals = r.policySteps.filter((s) => cubeOf(s)?.operation === 'removeAffix');
+    const removals = listStates(c, r).states.filter((s) => cubeChoice(s.choice)?.operation === 'removeAffix');
     expect(removals.length).toBeGreaterThan(0);
-    expect(removals.some((step) => step.rows.length === 4)).toBe(true);
+    expect(removals.some((s) => s.item.rows.length === 4)).toBe(true);
   });
 });
 
@@ -358,9 +400,10 @@ describe('regression 8: rare ring with four affixes', () => {
     expect(r.verdict).toBe('risky');
     expect(r.successChance).toBeGreaterThan(0);
     expect(r.successChance).toBeLessThan(1);
-    expect(r.next?.analysis.keptHits).toEqual([]);
-    expect(r.policySteps.some((step) => cubeOf(step)?.operation === 'removeAffix' && step.rows.length === 4)).toBe(true);
-    expect(r.policySteps.some((step) => step.failChance > 0 && step.keptHits.length > 0)).toBe(true);
+    expect(startAction(r, c.state, c.target).analysis.keptHits).toEqual([]);
+    const { strategy, states } = listStates(c, r);
+    expect(states.some((s) => cubeChoice(s.choice)?.operation === 'removeAffix' && s.item.rows.length === 4)).toBe(true);
+    expect(strategy.items.some((it) => it.risk !== null && it.risk.affixes.length > 0)).toBe(true);
   });
 
   /** The actions an item of the full list prints, as "operation prism" (the prism's name without "Tuning Prism"), in order, each once. */
@@ -424,18 +467,16 @@ describe('regression 6: rare boots with three unwanted affixes', () => {
     const r = run(c);
     expect(r.verdict).toBe('safe');
     expect(classifyRows(c.state, c.target).every((k) => !k.kept)).toBe(true);
-    expect(r.next?.action).toMatchObject({ kind: 'cube', operation: 'removeAffix', prism: null });
-    expect(r.steps.slice(0, 3).map(cubeOf)).toEqual([
-      { operation: 'removeAffix', prism: null },
-      { operation: 'removeAffix', prism: null },
-      { operation: 'removeAffix', prism: null },
-    ]);
+    // The first item: Remove Affix without a prism, three times.
+    const first = fullList(r).items[0];
+    expect(first?.cases.map((k) => cubeOf(k.action))).toEqual([{ operation: 'removeAffix', prism: null }]);
+    expect(first?.count).toBe(3);
     // Wherever the item has no kept row (the start, every partly stripped
     // item, and an item whose only added row missed), the route strips
     // without a prism.
-    const strip = r.policySteps.filter((s) => s.rows.length > 0 && s.rows.every((row) => !row.kept));
+    const strip = listStates(c, r).states.filter((s) => s.item.rows.length > 0 && s.item.rows.every((row) => !c.target.affixes.includes(row.affix)));
     expect(strip.length).toBeGreaterThanOrEqual(3);
-    for (const step of strip) expect(cubeOf(step)).toEqual({ operation: 'removeAffix', prism: null });
+    for (const s of strip) expect(cubeChoice(s.choice)).toEqual({ operation: 'removeAffix', prism: null });
   });
 });
 
@@ -470,7 +511,8 @@ describe('stripping never cuts the safe route off', () => {
   it('still finds a safe route with a finite expected cost', () => {
     const r = solve(state, goal, DEFAULT_ASSUMPTIONS, inventory, { checkDependence: true });
     expect(r.verdict).toBe('safe');
-    expect(r.next).not.toBeNull();
+    expect(r.strategy?.items.length).toBeGreaterThan(0);
+    expect(r.strategy?.items.every((it) => it.risk === null)).toBe(true);
     expect(Number.isFinite(r.materials?.operations ?? Infinity)).toBe(true);
   });
 });

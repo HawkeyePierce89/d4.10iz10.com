@@ -43,10 +43,11 @@ describe('session persistence', () => {
     expect(loadSession(storage, gameIndex)).toEqual(sample());
   });
 
-  it('keeps a prism count decremented by a reported outcome', () => {
+  it('keeps an edited prism count and item', () => {
     const adept = prismId("Adept's Tuning Prism");
     const reduce = makeReducer(gameIndex);
-    const after = reduce(sample(), { type: 'reportOutcome', item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor', 'Maximum Life']), prism: adept });
+    const edited = reduce(sample(), { type: 'replaceItem', item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor', 'Maximum Life']) });
+    const after = reduce(edited, { type: 'setPrismCount', prism: adept, count: 3 });
     expect(after.inventory[adept]).toBe(3);
     const storage = new MemoryStorage();
     saveSession(storage, gameIndex, after);

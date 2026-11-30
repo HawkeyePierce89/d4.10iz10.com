@@ -1,0 +1,219 @@
+// The printed route as the page shows it: a `Strategy` (the solver's
+// decision list) turned into numbered item views with Russian connecting
+// text and English game names. Pure: the list component only lays it out.
+//
+// Each item view states, in order, what to do (the operation with its prism,
+// or the Occultist), the affixes it applies to, how often, what counts as
+// success, and what to do otherwise. The shapes it recognises:
+// - removal: Remove Affix on the named affixes, with a fixed count;
+// - add: Add Affix with "any of" the aim, and the folded repair ("if
+//   something else came up, Focused Reroll until it is one of them");
+//   a later item on the same "any of" group asks for "one of the remaining
+//   ones";
+// - reroll in place: Focused or Chaotic Reroll until the row is one of the aim;
+// - lock: keep a row at the Occultist ("the one you got" for a group);
+// - enchant: enchant a row at the Occultist until a wanted affix is offered;
+// - generic: anything else, with a "пока не выполнится" condition.
+// Other cases of an item (an exception, or a condition the shape does not
+// fold) form its sub-list "если …: …". Only an item that can lose a kept
+// affix carries a risk mark, with the affixes and the loss chance. No
+// per-outcome percentage is shown.
+
+import type { GameIndex } from '../data/gameData.ts';
+import type { ListAction, ListCase, ListCondition, ListItem, ListRow, Strategy } from '../solver/types.ts';
+import { formatChance, formatEstimate, operationName, prismName, quoted } from './format.ts';
+import { STRINGS } from './strings.ru.ts';
+
+/** How many names a list of affixes shows before "и ещё N". */
+export const NAMES_SHOWN = 4;
+
+export type ListItemKind = 'removal' | 'add' | 'reroll' | 'lock' | 'enchant' | 'generic';
+
+export interface ListCaseView {
+  /** "если …: …", or "иначе: …" for a case without a condition. */
+  text: string;
+  exception: boolean;
+}
+
+export interface ListItemView {
+  kind: ListItemKind;
+  /** What to do: the operation and prism, or the Occultist and what to do there. */
+  action: string;
+  /** The affixes the item works on; null when the action or the aim already names them (the Occultist, Add Affix). */
+  affixes: string | null;
+  /** "2 раза", or the estimated operations of a step repeated until it works; null for a single step. */
+  repeat: string | null;
+  /** "может не понадобиться" when some routes never reach the item; null otherwise. */
+  optional: string | null;
+  /** What counts as success: "нужно любое из: …"; null when the action draws nothing wanted. */
+  aim: string | null;
+  /** Add only: the folded repair; null otherwise. */
+  otherwise: string | null;
+  /** Generic only: when the item is done; null otherwise. */
+  until: string | null;
+  /** The item's other cases, checked before its main action, in order. */
+  cases: readonly ListCaseView[];
+  /** Risky items only: the kept affixes the item can change and its loss chance. */
+  risk: string | null;
+}
+
+export interface StrategyView {
+  items: readonly ListItemView[];
+  /** The line saying how much was left out, and to re-plan after the printed part; null when nothing was. */
+  truncated: string | null;
+}
+
+/** Names in guillemets, at most `NAMES_SHOWN`, then "и ещё N". */
+export function namesText(names: readonly string[]): string {
+  const unique = [...new Set(names)];
+  const shown = unique.slice(0, NAMES_SHOWN);
+  const rest = unique.length - shown.length;
+  return rest > 0 ? `${quoted(shown)} ${STRINGS.list.andMore(rest)}` : quoted(shown);
+}
+
+/** The starting item's own names first, then the other members. */
+function namedFirst(named: readonly string[], affixes: readonly string[]): string[] {
+  return [...named, ...affixes.filter((a) => !named.includes(a))];
+}
+
+function rowText(row: ListRow): string {
+  if (row.kind === 'locked') return STRINGS.list.lockedRow;
+  const names = row.choices.flat();
+  return names.length === 1 ? STRINGS.list.rowOf(namesText(names)) : STRINGS.list.rowOfAny(namesText(names));
+}
+
+/** One action as a phrase: "Remove Affix + Protector's Tuning Prism", or what to do at the Occultist. */
+export function actionText(index: GameIndex, action: ListAction, goal: readonly string[]): string {
+  if (action.kind === 'cube') {
+    const op = operationName(index, action.operation);
+    return action.prism === null ? `${op} ${STRINGS.list.noPrism}` : `${op} + ${prismName(index, action.prism)}`;
+  }
+  const into = action.into;
+  if (into === 'keep') {
+    const names = action.row.kind === 'unlocked' ? action.row.choices.flat() : [];
+    const got = names.length > 1 && names.every((n) => goal.includes(n));
+    return `${STRINGS.list.occultist}: ${got ? STRINGS.list.keepGot(namesText(names)) : STRINGS.list.keep(rowText(action.row))}`;
+  }
+  const target = into.length === 1 ? namesText(into) : STRINGS.list.intoAny(namesText(into));
+  return `${STRINGS.list.occultist}: ${STRINGS.list.enchant(rowText(action.row), target)}`;
+}
+
+function countSet(c: Extract<ListCondition, { kind: 'count' }>, index: GameIndex): string {
+  if (c.group === 'unwanted') return c.prism === null ? STRINGS.list.cond.unwanted : STRINGS.list.cond.unwantedOf(prismName(index, c.prism));
+  return STRINGS.list.cond.affixes(namesText(namedFirst(c.named, c.affixes)));
+}
+
+function grouped(c: ListCondition, index: GameIndex): string {
+  const text = conditionText(index, c);
+  return c.kind === 'all' || c.kind === 'any' ? `(${text})` : text;
+}
+
+/** A condition as the player checks it on the item. */
+export function conditionText(index: GameIndex, c: ListCondition): string {
+  const t = STRINGS.list.cond;
+  switch (c.kind) {
+    case 'count': {
+      const rows = c.rows === 'unlocked' ? t.unlocked : t.item;
+      const set = countSet(c, index);
+      if (c.max === 0) return t.none(rows, set);
+      if (c.max === null) return c.min <= 1 ? t.atLeastOne(rows, set) : t.atLeast(rows, c.min, set);
+      if (c.min === 0) return t.atMost(rows, c.max, set);
+      return t.between(rows, c.min, c.max, set);
+    }
+    case 'locked':
+      return t.locked(namesText(namedFirst(c.named, c.affixes)));
+    case 'slotFree':
+      return t.slotFree;
+    case 'notFull':
+      return t.notFull;
+    case 'all':
+      return c.of.map((x) => grouped(x, index)).join(t.and);
+    case 'any':
+      return c.of.map((x) => grouped(x, index)).join(t.or);
+    case 'not': {
+      const inner = c.of;
+      if (inner.kind === 'notFull') return t.full;
+      if (inner.kind === 'slotFree') return t.slotTaken;
+      if (inner.kind === 'locked') return t.notLocked(namesText(namedFirst(inner.named, inner.affixes)));
+      return t.not(grouped(inner, index));
+    }
+  }
+}
+
+function isCube(c: ListCase, ...ops: string[]): boolean {
+  return c.action.kind === 'cube' && ops.includes(c.action.operation);
+}
+
+/** The item's shape, and its main case (the action the item line states), from the cases that are not exceptions. */
+function shapeOf(item: ListItem): { kind: ListItemKind; main: ListCase; repair: ListCase | null } {
+  const cases = item.cases;
+  const base = cases.filter((c) => !c.exception);
+  const last = base[base.length - 1] ?? cases[cases.length - 1];
+  if (last === undefined) throw new Error('a list item without cases');
+  const all = (test: (c: ListCase) => boolean): boolean => base.length > 0 && base.every(test);
+  const add = base.find((c) => isCube(c, 'addAffix'));
+  if (add !== undefined) {
+    const others = base.filter((c) => c !== add);
+    const repair = others.length === 1 && others[0] !== undefined && isCube(others[0], 'focusedReroll', 'chaoticReroll', 'removeAffix') ? others[0] : null;
+    if (others.length === 0 || repair !== null) return { kind: 'add', main: add, repair };
+  }
+  if (base.length === 1) {
+    if (all((c) => isCube(c, 'removeAffix'))) return { kind: 'removal', main: last, repair: null };
+    if (all((c) => isCube(c, 'focusedReroll', 'chaoticReroll'))) return { kind: 'reroll', main: last, repair: null };
+    if (all((c) => c.action.kind === 'occultist' && c.action.into === 'keep')) return { kind: 'lock', main: last, repair: null };
+    if (all((c) => c.action.kind === 'occultist' && c.action.into !== 'keep')) return { kind: 'enchant', main: last, repair: null };
+  }
+  return { kind: 'generic', main: last, repair: null };
+}
+
+function aimKey(aim: readonly string[]): string {
+  return JSON.stringify([...aim].sort());
+}
+
+function aimText(aim: readonly string[], seen: ReadonlySet<string>): string | null {
+  if (aim.length === 0) return null;
+  if (aim.length === 1) return STRINGS.list.aimOne(namesText(aim));
+  return seen.has(aimKey(aim)) ? STRINGS.list.aimRemaining(namesText(aim)) : STRINGS.list.aimAny(namesText(aim));
+}
+
+function caseText(index: GameIndex, c: ListCase, goal: readonly string[]): string {
+  const aim = c.aim.length === 0 ? '' : `; ${aimText(c.aim, new Set())}`;
+  const action = `${actionText(index, c.action, goal)}${aim}`;
+  return c.when === null ? STRINGS.list.caseOtherwise(action) : STRINGS.list.caseLine(conditionText(index, c.when), action);
+}
+
+function repeatText(item: ListItem, kind: ListItemKind): string | null {
+  if (item.count !== null) return item.count > 1 ? STRINGS.list.times(item.count) : null;
+  if (kind === 'lock' || !(item.reachChance > 0)) return null;
+  const tries = item.expectedOperations / item.reachChance;
+  return tries > 1 + 1e-9 ? STRINGS.list.tries(formatEstimate(tries)) : null;
+}
+
+function itemView(index: GameIndex, item: ListItem, goal: readonly string[], seen: ReadonlySet<string>): ListItemView {
+  const { kind, main, repair } = shapeOf(item);
+  const occultist = main.action.kind === 'occultist';
+  return {
+    kind,
+    action: actionText(index, main.action, goal),
+    affixes: occultist || kind === 'add' || item.appliesTo.length === 0 ? null : namesText(item.appliesTo),
+    repeat: repeatText(item, kind),
+    optional: item.reachChance < 1 - 1e-9 ? STRINGS.list.maySkip : null,
+    aim: aimText(main.aim, seen),
+    otherwise: repair === null ? null : STRINGS.list.otherwise(actionText(index, repair.action, goal), main.aim.length > 1),
+    until: kind === 'generic' ? STRINGS.list.until(conditionText(index, item.done)) : null,
+    cases: item.cases.filter((c) => c !== main && c !== repair).map((c) => ({ text: caseText(index, c, goal), exception: c.exception })),
+    risk: item.risk === null ? null : STRINGS.list.risk(namesText(item.risk.affixes), formatChance(item.risk.lossChance)),
+  };
+}
+
+/** The list as the page prints it, with the truncation line when the caps left anything out. */
+export function strategyView(index: GameIndex, strategy: Strategy): StrategyView {
+  const seen = new Set<string>();
+  const items = strategy.items.map((item) => {
+    const view = itemView(index, item, strategy.goal, seen);
+    for (const c of item.cases) if (c.aim.length > 1) seen.add(aimKey(c.aim));
+    return view;
+  });
+  const left = strategy.omittedItems > 0 || strategy.omittedLines > 0;
+  return { items, truncated: left ? STRINGS.list.truncated(strategy.omittedItems, strategy.omittedLines) : null };
+}

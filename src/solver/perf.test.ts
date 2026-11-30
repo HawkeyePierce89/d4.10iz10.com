@@ -1,10 +1,7 @@
 // The performance test: the main result of every regression case and probe
 // (the dependence check off), timed in Node on the page's path (reporting
 // progress to a no-op sink behind the worker's throttle) and held to the
-// plan's targets,
-// and `followPlan`, which runs on the page's main thread, along seeded walks
-// of every case and probe with a followable verdict. The deferred
-// dependence check is timed for every case and probe and logged only.
+// plan's targets. The deferred dependence check is timed for every case and probe and logged only.
 // Timings vary by machine and load, so a figure fails only when it exceeds
 // its target by more than PERF_MARGIN, and each figure is the best of
 // RUNS solves. Under PERF=off (set by `test:coverage`, whose v8
@@ -23,14 +20,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
-import { isGoalMet } from '../rules/target.ts';
-import { makeRng } from '../test/prng.ts';
-import { followPlan, type FollowedPlan } from './follow.ts';
 import { ALL_CASES, ALL_PROBES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
 import { throttleSink } from './progress.ts';
 import { defaultClock } from './protocol.ts';
 import { checkDependence, profileSolve, SOLVE_PHASES, type PhaseTimes } from './solve.ts';
-import { drawOutcome } from './testFollow.ts';
 import type { SolveResult } from './types.ts';
 
 /** Target for the main result of each regression case, in milliseconds. */
@@ -41,11 +34,6 @@ const PROBE_TARGET_MS = 4_000;
 const PERF_MARGIN = 1.5;
 /** Solves per figure; the fastest counts. */
 const RUNS = 3;
-/** Target for one `followPlan` call, in milliseconds: it runs in the page's outcome handler. */
-const FOLLOW_TARGET_MS = 50;
-/** Seeded walks per case for the `followPlan` timing, and steps per walk at most. */
-const FOLLOW_SEEDS = [1, 2, 3, 4, 5];
-const FOLLOW_MAX_STEPS = 30;
 /** The entries whose progress-report gaps are measured: the slowest main results. */
 const GAP_ENTRIES: readonly RegressionCase[] = [CASES.ring, CASES.rareRing, PROBES.emptyAmulet];
 /** Largest wall-clock gap allowed between two raw progress reports of a main result, in milliseconds. */
@@ -76,7 +64,7 @@ interface Figure {
   phases: PhaseTimes;
 }
 
-/** Main results by case name, kept for the `followPlan` walks. */
+/** Main results by case name, kept for the dependence-check timing. */
 const mainResults = new Map<string, SolveResult>();
 
 function measure(c: RegressionCase): Figure {
@@ -99,37 +87,6 @@ function mainResult(c: RegressionCase): SolveResult {
   const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory);
   mainResults.set(c.name, result);
   return result;
-}
-
-interface FollowFigure {
-  calls: number;
-  maxMs: number;
-}
-
-/** Every `followPlan` call along seeded walks that chain followed results, each timed as the best of RUNS. */
-function measureFollow(c: RegressionCase, result: SolveResult): FollowFigure {
-  let calls = 0;
-  let maxMs = 0;
-  for (const seed of FOLLOW_SEEDS) {
-    const rng = makeRng(seed);
-    let prev: FollowedPlan = { target: c.target, assumptions: DEFAULT_ASSUMPTIONS, result };
-    for (let step = 0; step < FOLLOW_MAX_STEPS; step++) {
-      const o = drawOutcome(prev.result, rng);
-      if (o === null || isGoalMet(o.state, c.target)) break;
-      let best = Infinity;
-      let next: SolveResult | null = null;
-      for (let run = 0; run < RUNS; run++) {
-        const t0 = performance.now();
-        next = followPlan(prev, o.state, c.inventory);
-        best = Math.min(best, performance.now() - t0);
-      }
-      calls++;
-      maxMs = Math.max(maxMs, best);
-      if (next === null) break;
-      prev = { ...prev, result: next };
-    }
-  }
-  return { calls, maxMs };
 }
 
 describe('solve performance', () => {
@@ -198,27 +155,5 @@ describe('time of the deferred dependence check', () => {
       rows.push(`${c.name.padEnd(44)} ${result.verdict.padEnd(16)} ${ms.toFixed(0).padStart(6)} ms  depends on: ${dependsOn.join(', ') || 'nothing'}`);
     }
     console.log(['dependence check time per case and probe (the separate request the page sends after the main result):', ...rows].join('\n'));
-  }, 600_000);
-});
-
-describe('followPlan performance', () => {
-  it(`stays within ${FOLLOW_TARGET_MS} ms per call along seeded walks of every case and followable probe`, () => {
-    const rows: string[] = [];
-    const over: string[] = [];
-    let walked = 0;
-    for (const c of [...ALL_CASES, ...ALL_PROBES]) {
-      const result = mainResult(c);
-      if (result.verdict !== 'safe' && result.verdict !== 'safeNeedsPrisms') {
-        rows.push(`${c.name.padEnd(44)} ${result.verdict.padEnd(16)} not followed`);
-        continue;
-      }
-      const f = measureFollow(c, result);
-      walked++;
-      rows.push(`${c.name.padEnd(44)} ${result.verdict.padEnd(16)} ${String(f.calls).padStart(4)} calls, max ${f.maxMs.toFixed(1).padStart(6)} ms`);
-      if (f.maxMs > FOLLOW_TARGET_MS * PERF_MARGIN) over.push(`${c.name}: ${f.maxMs.toFixed(1)} ms > ${FOLLOW_TARGET_MS} ms × ${PERF_MARGIN}`);
-    }
-    console.log([`followPlan time per call, best of ${RUNS}, maximum per case${ASSERT ? '' : ' (PERF=off, not asserted)'}:`, ...rows].join('\n'));
-    expect(walked).toBeGreaterThan(0);
-    if (ASSERT) expect(over).toEqual([]);
   }, 600_000);
 });

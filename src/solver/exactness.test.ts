@@ -76,7 +76,11 @@ describe('exactness corpus definition', () => {
     if (named === undefined) throw new Error('no first regression case');
     const direct = project(run(named.input), true);
     expect(differences(direct, project(runSplit(named.input), true))).toEqual([]);
-    expect(direct).toHaveProperty('next.keptHits');
+    // The projection records the printed list, item by item, with its omission counts.
+    expect(direct).toHaveProperty('strategy.items.0.actions');
+    expect(direct).toHaveProperty('strategy.items.0.done');
+    expect(direct).toHaveProperty('strategy.items.0.risk');
+    expect(direct).toHaveProperty('strategy.omittedLines', 0);
   });
 });
 

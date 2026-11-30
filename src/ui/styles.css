@@ -237,7 +237,8 @@ summary:focus-visible {
 
 .column,
 .card,
-.verdict {
+.verdict,
+.route-plan {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -265,8 +266,7 @@ summary:focus-visible {
   background: var(--color-bg);
 }
 
-.affix-row.kept,
-.touches .kept {
+.affix-row.kept {
   background: var(--color-kept-bg);
   color: var(--color-kept-text);
 }
@@ -417,42 +417,13 @@ summary:focus-visible {
   font-weight: 600;
 }
 
-.next-action {
-  border-width: 2px;
-  border-color: var(--color-accent);
-}
-
-.action-title {
-  font-size: var(--text-lg);
-}
-
-.touches {
-  list-style: none;
-  padding: 0;
-}
-
-.touches li {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-}
-
-.safety {
-  margin-top: var(--space-3);
-}
-
-.safety.safe {
-  color: var(--color-safe);
-}
-
-.warning,
-.safety.unsafe {
+.warning {
   border-left: 3px solid var(--color-risky);
   padding: var(--space-2) var(--space-3);
   background: var(--color-warning-bg);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.plan-confirming .progress-status,
 .dependence-pending .progress-status {
   font-style: italic;
 }
@@ -474,48 +445,56 @@ summary:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.plan-changed {
-  font-weight: 600;
-}
+/* --- The printed route ------------------------------------------------------ */
 
-.outcomes {
+.route-plan {
   margin-top: var(--space-4);
 }
 
-.outcomes h3 {
+.route-plan h2 {
   margin-top: 0;
 }
 
-.outcome-group {
+/* Long affix and prism names wrap, so the list never scrolls sideways. */
+.strategy-list,
+.list-cases,
+.materials-line,
+.list-truncated {
+  overflow-wrap: anywhere;
+}
+
+.strategy-list {
+  padding-left: var(--space-5);
+  margin: 0;
+}
+
+.list-item + .list-item {
   margin-top: var(--space-3);
 }
 
-.outcome-group-label {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  margin-bottom: var(--space-1);
+.list-item-line {
+  margin: 0;
 }
 
-.outcome-buttons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-  gap: var(--space-2);
+.list-risk {
+  margin: var(--space-1) 0 0;
 }
 
-.outcome {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-}
-
-.outcome-chance {
+.list-cases-note {
+  margin: var(--space-1) 0 0;
   font-size: var(--text-sm);
 }
 
-.next-action details {
+.list-cases {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.list-truncated,
+.materials-line,
+.replan,
+.route-plan details {
   margin-top: var(--space-3);
 }
 

@@ -2,20 +2,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
-import { analyzeAction, enumerateActions, type ActionAnalysis } from '../rules/actions.ts';
 import { ASSUMPTION_IDS, ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { checkItemState } from '../rules/state.ts';
-import { isGoalMet } from '../rules/target.ts';
-import { ctxWith, item, prismId, target } from '../rules/testUtil.ts';
+import { item, prismId, target } from '../rules/testUtil.ts';
 import { isPrismAvailable, type AssumptionId, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
 import type { SolveProgress } from '../solver/progress.ts';
 import { CASES as REGRESSION } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
 import { recipe, syntheticIndex, THING } from '../solver/testData.ts';
-import type { CheaperPrism, NextStep, SolveResult } from '../solver/types.ts';
+import type { CheaperPrism, SolveResult } from '../solver/types.ts';
 import { App } from './App.tsx';
-import { NextAction } from './components/NextAction.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Settings } from './components/Settings.tsx';
 import { VerdictPanel } from './components/VerdictPanel.tsx';
@@ -25,7 +22,6 @@ import { ASSUMPTION_TEXT, BADGE_TEXT, ruPlural, STRINGS, type BadgeKind } from '
 import { serializeSession } from './session.ts';
 import { MemoryStorage } from './testStorage.ts';
 import {
-  actionView,
   advancedView,
   affixListsView,
   COST_WARNING_PRISMS,
@@ -33,9 +29,8 @@ import {
   footerView,
   formatChance,
   formatEstimate,
-  itemRowText,
-  groupOutcomes,
-  outcomeViews,
+  materialLines,
+  materialsLine,
   parseCountInput,
   prismCountsView,
   prismName,
@@ -44,8 +39,6 @@ import {
   reasonText,
   resultView,
   settingsView,
-  stepRowText,
-  stepView,
   verdictLine,
   type ResultView,
 } from './viewModel.ts';
@@ -62,9 +55,6 @@ function must<T>(value: T | null | undefined): T {
 const noop = (): void => {};
 /** The plan panel's controls with no request running. */
 const idle = { elapsedMs: 0, onCancel: noop, onRetry: noop, onRetryDependence: noop };
-
-/** An analysed action as the next step it would be. */
-const asNext = (analysis: ActionAnalysis): NextStep => ({ action: analysis.action, analysis });
 
 interface Case {
   item: ItemState;
@@ -108,7 +98,7 @@ function result(name: CaseName): SolveResult {
 }
 
 function view(name: CaseName): ResultView {
-  return resultView(gameIndex, CASES[name], result(name));
+  return resultView(gameIndex, result(name));
 }
 
 function plannerState(name: CaseName): PlannerState {
@@ -145,8 +135,12 @@ describe('number formatting', () => {
       for (const s of all.filter((s) => s.includes('%') || s.includes('≈'))) expect(s, `${name}: ${s}`).toContain(EST);
     }
     // The checks above are not vacuous.
-    expect(strings(view('risky')).filter((s) => s.includes('%')).length).toBeGreaterThan(5);
-    expect(strings(view('safe')).filter((s) => s.includes('%')).length).toBeGreaterThan(0);
+    // The risky verdict's chance and each risk mark of its list.
+    const risks = must(view('risky').list).items.filter((i) => i.risk !== null).length;
+    expect(risks).toBeGreaterThan(0);
+    expect(strings(view('risky')).filter((s) => s.includes('%')).length).toBeGreaterThanOrEqual(1 + risks);
+    // A safe result's estimates are counts: the materials line and its detail.
+    expect(strings(view('safe')).filter((s) => s.includes('≈')).length).toBeGreaterThan(1);
   });
 });
 
@@ -205,7 +199,7 @@ describe('dependence on an assumption', () => {
 
 describe('a cancelled or unchecked dependence check', () => {
   it('shows the not-checked notice, with no depends list and no badge, when the check was cancelled', () => {
-    const v = resultView(gameIndex, CASES.family, { ...result('family'), dependenceChecked: false }, { dependenceCancelled: true });
+    const v = resultView(gameIndex, { ...result('family'), dependenceChecked: false }, { dependenceCancelled: true });
     expect(result('family').dependsOn.length).toBeGreaterThan(0);
     expect(v.dependenceCancelled).toBe(STRINGS.verdict.dependenceCancelled);
     expect(v.dependsOnBadge).toBeNull();
@@ -219,7 +213,7 @@ describe('a cancelled or unchecked dependence check', () => {
   });
 
   it('never reads the dependence list of an unchecked result', () => {
-    const v = resultView(gameIndex, CASES.family, { ...result('family'), dependenceChecked: false });
+    const v = resultView(gameIndex, { ...result('family'), dependenceChecked: false });
     expect(v.dependsOnBadge).toBeNull();
     expect(v.dependsOn).toEqual([]);
     expect(v.dependenceCancelled).toBeNull();
@@ -332,119 +326,57 @@ describe('verdict details', () => {
   });
 });
 
-describe('next action', () => {
-  it('names the Cube recipe and prism, the rows it can touch, outcomes, safety and materials', () => {
+describe('the printed list', () => {
+  it('prints a list, with the materials line and the re-plan line, exactly when there is a route', () => {
+    for (const name of ALL_CASES) {
+      const r = result(name);
+      const v = view(name);
+      const routed = r.verdict !== 'done' && r.verdict !== 'impossible';
+      expect(v.list !== null, name).toBe(routed);
+      expect(v.replan !== null, name).toBe(v.list !== null);
+      if (v.replan !== null) expect(v.replan).toBe(STRINGS.list.replan);
+      expect(v.materialsLine, name).toBe(r.materials === null ? null : materialsLine(r.materials));
+      expect(v.materials, name).toEqual(r.materials === null ? null : materialLines(gameIndex, r.materials));
+      if (v.list !== null) expect(v.list.items.length, name).toBeGreaterThan(0);
+    }
+    // Every routed verdict is covered.
+    expect(new Set(ALL_CASES.filter((n) => view(n).list !== null).map((n) => result(n).verdict))).toEqual(new Set(['safe', 'safeNeedsPrisms', 'risky']));
+  });
+
+  it('states the expected operations and prisms in one line, both as estimates', () => {
+    const m = must(result('safe').materials);
+    const line = materialsLine(m);
+    expect(line).toBe(STRINGS.materials.line(formatEstimate(m.operations), formatEstimate(m.prisms)));
+    expect(line.split(EST)).toHaveLength(3);
+  });
+
+  it('keeps the materials in detail: operations, crafts, enchants, prisms in total and by kind', () => {
     const v = view('safe');
-    const next = v.next;
-    const op = result('safe').next?.action;
-    expect(op?.kind).toBe('cube');
-    expect(next?.kind).toBe('cube');
-    expect(next?.detail).toBe("Protector's Tuning Prism");
-    expect(op?.kind === 'cube' && next?.title.includes(gameIndex.data.operations.find((o) => o.id === op.operation)?.name ?? '?')).toBe(true);
-    // Add Affix touches no existing row.
-    expect(next?.touches).toEqual([]);
-    expect(next?.outcomes.length).toBe(result('safe').next?.analysis.outcomes.length);
-    expect(next?.outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1, 9);
-    expect(next?.safe).toBe(true);
-    expect(next?.safety).toEqual([STRINGS.next.safe]);
-    expect(next?.expectedEnchants).toBeNull();
     expect(v.materials?.map((m) => m.label)).toEqual([
-      STRINGS.next.operations,
-      STRINGS.next.cubeCrafts,
-      STRINGS.next.occultistEnchants,
-      STRINGS.next.prismsTotal,
+      STRINGS.materials.operations,
+      STRINGS.materials.cubeCrafts,
+      STRINGS.materials.occultistEnchants,
+      STRINGS.materials.prismsTotal,
       "Protector's Tuning Prism",
     ]);
     for (const m of v.materials ?? []) expect(m.value).toContain(EST);
-
-    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop, onCancel: noop }));
-    expect(html).toContain(STRINGS.next.heading);
-    expect(html).toContain(STRINGS.next.touchesNone);
-    expect(html).toContain(STRINGS.next.outcomesHeading);
-    expect(html).toContain(STRINGS.next.materialsHeading);
-    expect(html).toContain(STRINGS.next.safe);
-    expect(renderToStaticMarkup(createElement(NextAction, { view: view('done'), onOutcome: noop, onCancel: noop }))).toBe('');
   });
 
-  it('lists the rows a Cube step can touch, each with its chance', () => {
-    const r = result('risky');
-    const next = view('risky').next;
-    expect(next?.kind).toBe('cube');
-    expect(next?.touches).toHaveLength(r.next?.analysis.sourceRows.length ?? -1);
-    for (const t of next?.touches ?? []) expect(t.text).toContain(EST);
-    expect(renderToStaticMarkup(createElement(NextAction, { view: view('risky'), onOutcome: noop, onCancel: noop }))).toContain(STRINGS.next.touchesHeading);
-  });
-
-  it('gives touched rows the same chance as the kept-row hits, under either source-row assumption', () => {
-    const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier']);
-    const t = target('Strength', 'Life On Hit');
-    const action = { kind: 'cube' as const, operation: 'removeAffix' as const, recipe: '', prism: null };
-    const removal = gameIndex.data.recipes.find((r) => r.operation === 'removeAffix' && r.prism === null);
-    if (removal === undefined) throw new Error('no Remove Affix recipe without a prism');
-    for (const [sourceRowProbability, chance] of [['uniform', 1 / 3], ['worstCase', 1]] as const) {
-      const analysis = analyzeAction(ctxWith({ sourceRowProbability }), state, t, { ...action, recipe: removal.id });
-      if (analysis === null) throw new Error('Remove Affix not legal');
-      const v = actionView(gameIndex, state, t, { action: analysis.action, analysis });
-      expect(v.touches.map((x) => x.text)).toEqual([0, 1, 2].map((i) => `${itemRowText(state, t, i)}: ${formatChance(chance)}`));
-      expect(v.touches.map((x) => x.kept)).toEqual([true, true, false]);
-      // Strength and Life On Hit are kept; both can be hit, with the chance the touches carry.
-      expect(v.safety.slice(1)).toEqual([0, 1].map((i) => `${itemRowText(state, t, i)}: ${formatChance(chance)}`));
+  it('adds the at-hand risky route only to a safe-if-you-farm result that has one', () => {
+    for (const name of ALL_CASES) {
+      const r = result(name);
+      expect(view(name).alternative !== null, name).toBe(r.verdict === 'safeNeedsPrisms' && r.alternative !== null);
     }
-  });
-
-  it('explains why a risky next step is unsafe, with the kept rows it can hit', () => {
-    const next = view('risky').next;
-    expect(next?.safe).toBe(false);
-    expect(next?.safety[0]).toBe(STRINGS.next.unsafe);
-    expect(next?.safety.length).toBe(1 + (result('risky').next?.analysis.keptHits.length ?? 0));
-    for (const line of next?.safety.slice(1) ?? []) {
-      expect(line).toContain(STRINGS.row.kept);
-      expect(line).toContain(EST);
-    }
-  });
-
-  it('describes an Occultist enchant and a keep', () => {
-    const state = item('Axe', ['Strength', 'Life On Hit']);
-    const t = target('Strength', 'Weapon Damage');
-    const step = (affix: string): NextStep => {
-      const action = { kind: 'occultist' as const, row: 1, affix };
-      const analysis = analyzeAction(ctxWith(), state, t, action);
-      if (analysis === null) throw new Error('illegal');
-      return { action, analysis };
-    };
-    const into = actionView(gameIndex, state, t, step('Weapon Damage'));
-    expect(into.kind).toBe('occultist');
-    expect(into.detail).toBe(STRINGS.next.occultistInto(STRINGS.row.indexed(2, 'Life On Hit'), 'Weapon Damage'));
-    expect(into.expectedEnchants).toContain(EST);
-    expect(into.outcomes).toHaveLength(1);
-    expect(into.outcomes[0]?.text).toContain(STRINGS.row.enchanted);
-    expect(into.outcomes[0]?.chance).toBe(`≈ 100 % ${EST}, ${STRINGS.outcome.perEnchant}`);
-
-    expect(into.touchesNone).toBe(STRINGS.next.touchesNone);
-
-    const keep = actionView(gameIndex, state, t, step('Life On Hit'));
-    expect(keep.safety).toEqual([STRINGS.next.safeKeep]);
-    expect(keep.expectedEnchants).toBeNull();
-    expect(keep.touches).toEqual([]);
-    expect(keep.touchesNone).toBe(STRINGS.next.touchesNoneKeep);
-
-    // Keeping a kept row locks it and changes nothing: it is not listed as a row the step can change.
-    const lockAction = { kind: 'occultist' as const, row: 0, affix: 'Strength' };
-    const lockAnalysis = analyzeAction(ctxWith(), state, t, lockAction);
-    if (lockAnalysis === null) throw new Error('illegal');
-    const lock = actionView(gameIndex, state, t, { action: lockAction, analysis: lockAnalysis });
-    expect(lock.safe).toBe(true);
-    expect(lock.touches).toEqual([]);
-    expect(lock.touchesNone).toBe(STRINGS.next.touchesNoneKeep);
-  });
-
-  it('describes rows known only up to their class', () => {
-    expect(stepRowText({ index: null, affix: null, candidates: ['A', 'B', 'C', 'D'], kept: false, enchanted: false })).toBe(
-      STRINGS.row.anyOf('«A», «B», «C»', 4),
-    );
-    expect(stepRowText({ index: null, affix: 'A', candidates: ['A'], kept: true, enchanted: true })).toBe(
-      `«A» (${STRINGS.row.kept}, ${STRINGS.row.enchanted})`,
-    );
+    const r = solve(REGRESSION.axeEnchantedNoAdept.state, REGRESSION.axeEnchantedNoAdept.target, DEFAULT_ASSUMPTIONS, REGRESSION.axeEnchantedNoAdept.inventory, { checkDependence: false });
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    const alt = must(r.alternative);
+    const v = must(resultView(gameIndex, r).alternative);
+    expect(v.heading).toBe(STRINGS.list.alternative(formatChance(alt.successChance)));
+    expect(v.list.items.length).toBeGreaterThan(0);
+    expect(v.materialsLine).toBe(materialsLine(alt.materials));
+    // The same alternative on another verdict is not shown.
+    expect(resultView(gameIndex, { ...r, verdict: 'safe' }).alternative).toBeNull();
+    expect(resultView(gameIndex, { ...r, alternative: null }).alternative).toBeNull();
   });
 });
 
@@ -477,7 +409,7 @@ describe('prism over-consumption warning', () => {
       expect(v.shortfalls, name).toEqual([]);
       expect(renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }))).not.toContain(STRINGS.verdict.shortfallHeading);
     }
-    expect(view('shortBlank').next).toEqual(view('shortOne').next);
+    expect(view('shortBlank').list).toEqual(view('shortOne').list);
   });
 });
 
@@ -489,7 +421,7 @@ describe('cost warning', () => {
     { prism: prismId('Pragmatic Tuning Prism'), operations: 2354.8 },
   ];
   function expensive(name: CaseName, cheaperWith: readonly CheaperPrism[] | null): ResultView {
-    return resultView(gameIndex, CASES[name], { ...result(name), costWarning: { operations: 2849.27, cheaperWith } });
+    return resultView(gameIndex, { ...result(name), costWarning: { operations: 2849.27, cheaperWith } });
   }
 
   it('states the estimate as an estimate and the best prisms to obtain, and the verdict stays safe', () => {
@@ -539,192 +471,6 @@ describe('cost warning', () => {
   });
 });
 
-describe('outcome reporting', () => {
-  it('applies a reported outcome to the item, and the solver plans from the new item', () => {
-    const reducer = makeReducer(gameIndex);
-    const state = plannerState('safe');
-    const r = result('safe');
-    const outcomes = view('safe').next?.outcomes ?? [];
-    expect(outcomes.length).toBeGreaterThan(0);
-    const states = new Set(r.next?.analysis.outcomes.map((o) => JSON.stringify(o.state)));
-    for (const o of outcomes) expect(states.has(JSON.stringify(o.item))).toBe(true);
-
-    const picked = outcomes[0];
-    if (picked === undefined) throw new Error('no outcome');
-    const after = reducer(state, picked.action);
-    expect(after.item).toEqual(picked.item);
-    expect(after.item).not.toEqual(state.item);
-    expect(after.target).toEqual(state.target);
-    const again = solve(after.item, after.target, after.assumptions, after.inventory);
-    expect(['done', 'safe']).toContain(again.verdict);
-  });
-
-  it('uses one of a Cube step’s prism per reported outcome, down to an unavailable prism (AC5)', () => {
-    const reducer = makeReducer(gameIndex);
-    // Case 1's boots on the way: the route adds with Adept's prisms, more than once.
-    const c = { state: item('Boots', ['Movement Speed', 'Fury Regeneration']), target: REGRESSION.boots.target };
-    const base = initialState(gameIndex);
-    const two: PlannerState = { item: c.state, target: c.target, assumptions: { ...DEFAULT_ASSUMPTIONS }, inventory: { ...base.inventory, [ADEPT]: 2 } };
-    const r = solve(two.item, two.target, two.assumptions, two.inventory, { checkDependence: false });
-    const next = must(r.next);
-    expect(next.action).toMatchObject({ kind: 'cube', prism: ADEPT });
-    const usesAdept = (x: SolveResult): boolean => x.policySteps.some((step) => step.action.kind === 'cube' && step.action.prism === ADEPT);
-    // An outcome after which the plan would use Adept's prisms again if they were at hand.
-    const picked = must(
-      actionView(gameIndex, two.item, two.target, next).outcomes.find(
-        (o) => !isGoalMet(o.item, two.target) && usesAdept(solve(o.item, two.target, DEFAULT_ASSUMPTIONS, base.inventory, { checkDependence: false })),
-      ),
-    );
-    const one = reducer(two, picked.action);
-    expect(one.item).toEqual(picked.item);
-    expect(one.inventory[ADEPT]).toBe(1);
-    // Other counts are untouched.
-    expect({ ...one.inventory, [ADEPT]: 2 }).toEqual(two.inventory);
-    const zero = reducer(one, picked.action);
-    expect(zero.inventory[ADEPT]).toBe(0);
-    expect(reducer(zero, picked.action).inventory[ADEPT]).toBe(0);
-    // At zero the next solve treats the prism as unavailable: no step of its plan uses it.
-    expect(isPrismAvailable(zero.inventory, ADEPT)).toBe(false);
-    const atZero = solve(zero.item, zero.target, zero.assumptions, zero.inventory, { checkDependence: false });
-    expect(atZero.verdict).toBe('safe');
-    expect(usesAdept(atZero)).toBe(false);
-    // A blank count stays blank.
-    const blank = reducer({ ...two, inventory: base.inventory }, picked.action);
-    expect(blank.inventory[ADEPT]).toBeNull();
-  });
-
-  it('leaves the prism counts alone for an Occultist step', () => {
-    const reducer = makeReducer(gameIndex);
-    const state = { ...plannerState('safe'), inventory: Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 3])) };
-    const action = { kind: 'occultist' as const, row: 1, affix: 'Weapon Damage' };
-    const analysis = must(analyzeAction(ctxWith(), state.item, state.target, action));
-    const o = must(outcomeViews(state.item, state.target, { action, analysis })[0]);
-    expect(o.action.prism).toBeNull();
-    expect(reducer(state, o.action).inventory).toEqual(state.inventory);
-  });
-
-  it('offers "not offered" on a non-keep Occultist step, with chances for one enchant (AC6)', () => {
-    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
-    const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
-    // π* (a selection budget of 1) enchants into a junk class first; the printed route goes straight to the target affix.
-    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false, strategyBudget: 1 });
-    const next = must(r.next);
-    const v = actionView(gameIndex, state, t, next);
-    const row = itemRowText(state, t, 3);
-    expect(v.outcomes).toHaveLength(3);
-    for (const o of v.outcomes) {
-      expect(o.chance).toContain(EST);
-      expect(o.chance).toContain(STRINGS.outcome.perEnchant);
-    }
-    const missed = must(v.outcomes.find((o) => o.text === STRINGS.outcome.notOffered(row)));
-    expect(missed.probability).toBeCloseTo(1 - 1 / next.analysis.expectedOperations, 12);
-    expect(missed.item.rows).toEqual(state.rows.map((x, i) => (i === 3 ? { ...x, enchanted: true } : x)));
-    // Reported, it keeps the affix, marks the row enchanted, and the next solve plans with the slot taken.
-    const reducer = makeReducer(gameIndex);
-    const before: PlannerState = { item: state, target: t, assumptions: { ...DEFAULT_ASSUMPTIONS }, inventory: initialState(gameIndex).inventory };
-    const after = reducer(before, missed.action);
-    expect(after.item.rows[3]).toEqual({ ...state.rows[3], enchanted: true });
-    expect(after.inventory).toEqual(before.inventory);
-    const again = solve(after.item, after.target, after.assumptions, after.inventory, { checkDependence: false });
-    expect(again.verdict).toBe('safe');
-    // Only the enchanted row can take the Occultist again.
-    const enchantRows = enumerateActions(ctxWith(), after.item, t).flatMap((a) => (a.action.kind === 'occultist' ? [a.action.row] : []));
-    expect(new Set(enchantRows)).toEqual(new Set([3]));
-    expect(again.next?.action).toMatchObject({ kind: 'occultist', row: 3 });
-    // A keep is certain: its chance is not labelled per enchant.
-    const keep = { kind: 'occultist' as const, row: 0, affix: 'Strength' };
-    const kept = outcomeViews(state, t, asNext(must(analyzeAction(ctxWith(), state, t, keep))));
-    expect(kept.map((o) => o.chance)).toEqual([formatChance(1)]);
-  });
-
-  it('orders outcomes by row, most likely first, and names removals, rerolls and same-affix rerolls', () => {
-    // Focused Reroll with P on two rows: each row rerolls into X (weight 3), Y or Z (weight 1 each).
-    const index = syntheticIndex(
-      ['P'],
-      [{ name: 'X', prisms: ['P'], weight: 3 }, { name: 'Y', prisms: ['P'] }, { name: 'Z', prisms: ['P'] }],
-      [recipe('focusedReroll', 'P'), recipe('removeAffix', null)],
-    );
-    const ctx = { index, assumptions: DEFAULT_ASSUMPTIONS };
-    const state = item(THING, ['Y', 'X']);
-    const t = target('Z');
-    const reroll = analyzeAction(ctx, state, t, { kind: 'cube', operation: 'focusedReroll', recipe: 'focusedReroll_P', prism: 'P' });
-    if (reroll === null) throw new Error('reroll not legal');
-    const views = outcomeViews(state, t, asNext(reroll));
-    expect(views).toHaveLength(reroll.outcomes.length);
-    const rowOf = new Map(reroll.outcomes.map((o, i) => [String(i), o.sourceRow ?? -1]));
-    const rows = views.map((v) => rowOf.get(v.key) ?? -2);
-    expect(rows).toEqual([...rows].sort((a, b) => a - b));
-    for (let i = 1; i < views.length; i++) {
-      if (rows[i] === rows[i - 1]) expect(views[i - 1]?.probability).toBeGreaterThanOrEqual(views[i]?.probability ?? 1);
-    }
-    const sameOnRow1 = reroll.outcomes.findIndex((o) => o.sourceRow === 1 && o.affix === 'X');
-    expect(sameOnRow1).toBeGreaterThanOrEqual(0);
-    expect(views.find((v) => v.key === String(sameOnRow1))?.text).toBe(STRINGS.outcome.rerolledSame(itemRowText(state, t, 1)));
-    const toZ = reroll.outcomes.findIndex((o) => o.sourceRow === 0 && o.affix === 'Z');
-    expect(views.find((v) => v.key === String(toZ))?.text).toBe(STRINGS.outcome.rerolled(itemRowText(state, t, 0), 'Z'));
-
-    const remove = analyzeAction(ctx, state, t, { kind: 'cube', operation: 'removeAffix', recipe: 'removeAffix_none', prism: null });
-    if (remove === null) throw new Error('remove not legal');
-    expect(outcomeViews(state, t, asNext(remove)).map((v) => v.text)).toEqual([0, 1].map((i) => STRINGS.outcome.removed(itemRowText(state, t, i))));
-  });
-
-  it('offers every member of a junk class as an Occultist outcome', () => {
-    const state = item('Legs', ['Strength', 'Fury Regeneration', 'Armor', 'to Bash'], 'legendary');
-    const t = target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements');
-    // π* (a selection budget of 1) enchants into a junk class first; the printed route goes straight to the target affix.
-    const r = solve(state, t, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false, strategyBudget: 1 });
-    const next = r.next;
-    if (next === null) throw new Error('no next step');
-    expect(next.anyOf).toEqual(['Dodge Chance', 'Maximum Life']);
-    const v = actionView(gameIndex, state, t, next);
-    expect(v.detail).toBe(STRINGS.next.occultistIntoAny(itemRowText(state, t, 3), '«Dodge Chance», «Maximum Life»'));
-    expect(v.outcomes.map((o) => o.text).sort()).toEqual(
-      [...['Dodge Chance', 'Maximum Life'].map((a) => STRINGS.outcome.enchanted(itemRowText(state, t, 3), a)), STRINGS.outcome.notOffered(itemRowText(state, t, 3))].sort(),
-    );
-    expect(v.expectedEnchants).toBe(formatEstimate(r.steps[0]?.expectedOperations ?? 0));
-  });
-
-  it('renders the outcomes as buttons grouped by row, with chances', () => {
-    const v = view('farm');
-    const outcomes = v.next?.outcomes ?? [];
-    const html = renderToStaticMarkup(createElement(NextAction, { view: v, onOutcome: noop, onCancel: noop }));
-    expect(html).toContain(STRINGS.next.outcomesHeading);
-    expect(html.match(/class="outcome"/g)).toHaveLength(outcomes.length);
-    expect(html.match(/class="outcome-group"/g)).toHaveLength(v.next?.outcomeGroups.length ?? -1);
-    expect(html).toContain(outcomes[0]?.text.replace(/'/g, '&#x27;') ?? '?');
-    expect(html).toContain(outcomes[0]?.chance ?? '?');
-  });
-});
-
-describe('route and kept-row hits', () => {
-  // The ticket's regression 5 ring: a risky route of several steps.
-  const ring = {
-    item: item('Ring', ['Strength', 'Attack Speed', 'Fire Resistance']),
-    target: target('Critical Strike Chance', 'Vulnerable Damage Multiplier', 'Critical Strike Damage Multiplier', 'Cooldown Reduction'),
-  };
-  const r = solve(ring.item, ring.target, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
-  const v = resultView(gameIndex, ring, r);
-
-  it('lists the route after the next step', () => {
-    expect(r.steps.length).toBeGreaterThan(1);
-    expect(v.route).toEqual(r.steps.slice(1).map((s) => stepView(gameIndex, s)));
-  });
-
-  it('lists, for every step of a risky policy, the kept rows it can change', () => {
-    expect(r.verdict).toBe('risky');
-    const steps = r.policySteps;
-    expect(steps.some((s) => s.keptHits.length > 0)).toBe(true);
-    for (const s of steps) {
-      const view = stepView(gameIndex, s);
-      expect(view.keptHits).toHaveLength(s.keptHits.length);
-      for (const [i, h] of s.keptHits.entries()) {
-        expect(h.row.kept).toBe(true);
-        expect(view.keptHits[i]).toContain(STRINGS.row.kept);
-      }
-    }
-  });
-});
-
 describe('prism sets to farm', () => {
   it('lists the other working sets after the recommended one', () => {
     const index = syntheticIndex(
@@ -734,7 +480,7 @@ describe('prism sets to farm', () => {
     );
     const state = { item: item(THING, ['X', 'J', 'Y+ench']), target: target('X', 'T', 'Y') };
     const r = solve(state.item, state.target, DEFAULT_ASSUMPTIONS, { A: 0, B: 0 }, { index, checkDependence: false });
-    const v = resultView(index, state, r);
+    const v = resultView(index, r);
     expect(v.farm).toEqual(['B Prism']);
     expect(v.farmAlternatives).toEqual(['A Prism']);
   });
@@ -789,23 +535,21 @@ describe('settings', () => {
 });
 
 describe('plan panel, errors and footer', () => {
-  const state = plannerState('safe');
-
   it('renders each planning status', () => {
-    const render = (status: Parameters<typeof PlanPanel>[0]['status']): string =>
-      renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state, status, onOutcome: noop, ...idle }));
+    const render = (status: Parameters<typeof PlanPanel>[0]['status']): string => renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status, ...idle }));
     expect(render({ kind: 'noTarget' })).toContain(STRINGS.verdict.noTarget);
     expect(render({ kind: 'solving', progress: null })).toContain(STRINGS.verdict.solving);
     expect(render({ kind: 'cancelled' })).toContain(STRINGS.verdict.cancelled);
     expect(render({ kind: 'error', message: 'boom' })).toContain('boom');
-    const flags = { confirming: false, changed: false, dependencePending: false, dependenceCancelled: false, dependenceProgress: null, confirmingProgress: null };
+    const flags = { dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
     const ready = render({ kind: 'ready', result: result('safe'), ...flags });
     expect(ready).toContain(BADGE_TEXT.safe.label);
-    expect(ready).toContain(STRINGS.next.heading);
-    expect(ready).toContain(STRINGS.next.outcomesHeading);
-    const done = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, state: plannerState('done'), status: { kind: 'ready', result: result('done'), ...flags }, onOutcome: noop, ...idle }));
+    expect(ready).toContain(STRINGS.list.heading);
+    expect(ready).toContain('class="strategy-list"');
+    const done = render({ kind: 'ready', result: result('done'), ...flags });
     expect(done).toContain(BADGE_TEXT.done.label);
-    expect(done).not.toContain(STRINGS.next.outcomesHeading);
+    expect(done).not.toContain('class="strategy-list"');
+    expect(done).not.toContain(STRINGS.list.replan);
   });
 
   it('describes solver errors', () => {
@@ -915,40 +659,13 @@ describe('the Advanced notice (criterion 7)', () => {
   });
 });
 
-describe('the verdict line and the outcome buttons', () => {
+describe('the verdict line', () => {
   it('gives one verdict line with glyph, label and meaning', () => {
     for (const kind of ['done', 'safe', 'safeNeedsPrisms', 'risky', 'impossible'] as const) {
       expect(verdictLine(kind)).toEqual({ kind, glyph: BADGE_TEXT[kind].glyph, label: BADGE_TEXT[kind].label, text: STRINGS.verdict[kind] });
     }
     expect(view('safe').line).toEqual(verdictLine('safe'));
     expect(view('risky').line.kind).toBe('risky');
-  });
-
-  it('groups the outcomes by the row they change, each carrying the action that reports it', () => {
-    const c = plannerState('risky');
-    const next = must(result('risky').next);
-    const flat = outcomeViews(c.item, c.target, next);
-    const groups = groupOutcomes(flat);
-    expect(groups.flatMap((g) => g.outcomes)).toEqual(flat);
-    expect(new Set(groups.map((g) => g.key)).size).toBe(groups.length);
-    for (const g of groups) {
-      expect(g.label).toBe(g.key === '' ? STRINGS.next.outcomesAdded : g.key);
-      for (const o of g.outcomes) expect(o.group).toBe(g.key);
-    }
-    const prism = next.action.kind === 'cube' ? next.action.prism : null;
-    for (const o of flat) expect(o.action).toEqual({ type: 'reportOutcome', item: o.item, prism });
-    expect(actionView(gameIndex, c.item, c.target, next).outcomeGroups).toEqual(groups);
-    // A kept row the step can change is marked in its group label.
-    expect(groups.some((g) => g.label.includes(STRINGS.row.kept))).toBe(true);
-  });
-
-  it('puts the outcomes that add a row in their own group', () => {
-    const c = plannerState('safe');
-    const next = must(result('safe').next);
-    expect(next.action).toMatchObject({ kind: 'cube', operation: 'addAffix' });
-    const groups = groupOutcomes(outcomeViews(c.item, c.target, next));
-    expect(groups.map((g) => g.label)).toEqual([STRINGS.next.outcomesAdded]);
-    expect(must(groups[0]).outcomes.every((o) => o.action.type === 'reportOutcome')).toBe(true);
   });
 });
 

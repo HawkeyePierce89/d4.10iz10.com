@@ -46,7 +46,7 @@ import { randomAssumptions, randomInventory, randomKeptStart, randomStart, type 
 import { defaultClock, handleSolveRequest, type ProgressMessage } from './protocol.ts';
 import { ALL_CASES, ALL_PROBES } from './regressionCases.ts';
 import { needsDependenceCheck, solve } from './solve.ts';
-import type { SolveResult } from './types.ts';
+import type { ListCondition, SolveResult, Strategy } from './types.ts';
 
 // `src` is type-checked without Node's types (it also builds for the
 // browser), so the helpers reach `fs` and the environment untyped: the
@@ -176,18 +176,45 @@ export function toJson(value: unknown): Json {
   return JSON.parse(JSON.stringify(value, (_key, v: unknown) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v))) as Json;
 }
 
+/** The kinds of a condition, nested: `any(not(notFull),count)`. */
+export function conditionKinds(c: ListCondition): string {
+  if (c.kind === 'all' || c.kind === 'any') return `${c.kind}(${c.of.map(conditionKinds).join(',')})`;
+  if (c.kind === 'not') return `not(${conditionKinds(c.of)})`;
+  return c.kind;
+}
+
+/**
+ * The recorded projection of a printed list: per item, its actions (with
+ * prisms and Occultist rows), the affixes it applies to, its aims, the kinds
+ * of its `done` condition and its risk mark with the loss chance; then the
+ * omission counts.
+ */
+export function projectStrategy(s: Strategy | null): Json {
+  if (s === null) return null;
+  return toJson({
+    items: s.items.map((item) => ({
+      actions: item.cases.map((c) => c.action),
+      appliesTo: item.appliesTo,
+      aims: item.cases.map((c) => c.aim),
+      done: conditionKinds(item.done),
+      risk: item.risk,
+    })),
+    omittedItems: s.omittedItems,
+    omittedLines: s.omittedLines,
+  });
+}
+
 /** The recorded projection of a solve result. */
 export function project(r: SolveResult, checkDependence: boolean): Json {
   return toJson({
+    strategy: projectStrategy(r.strategy),
     verdict: r.verdict,
     reasons: r.reasons.map((reason) => reason.kind),
-    next: r.next === null ? null : { action: r.next.action, safe: r.next.analysis.safe, keptHits: r.next.analysis.keptHits },
-    prismsToFarm: r.prismsToFarm,
-    farmOptions: r.farmOptions,
-    shape: r.shape,
-    alternative: r.alternative === null ? null : { successChance: r.alternative.successChance },
     successChance: r.successChance,
     materials: r.materials === null ? null : { operations: r.materials.operations, prisms: r.materials.prisms },
+    prismsToFarm: r.prismsToFarm,
+    farmOptions: r.farmOptions,
+    alternative: r.alternative === null ? null : { successChance: r.alternative.successChance },
     ...(checkDependence ? { dependsOn: r.dependsOn } : {}),
   });
 }

@@ -39,12 +39,6 @@ export type PlannerAction =
   | { type: 'setPrismCount'; prism: string; count: number | null }
   /** Replace the item outright: a restored state. */
   | { type: 'replaceItem'; item: ItemState }
-  /**
-   * A reported outcome: the item becomes the outcome's item, and the prism
-   * the step used, when there is one, goes down by one if its count was
-   * entered. A blank count stays blank.
-   */
-  | { type: 'reportOutcome'; item: ItemState; prism: string | null }
   | { type: 'reset' };
 
 export function initialState(index: GameIndex): PlannerState {
@@ -160,14 +154,6 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
       }
       case 'replaceItem':
         return replaceItem(state, action.item);
-      case 'reportOutcome': {
-        const replaced = replaceItem(state, action.item);
-        const { prism } = action;
-        if (replaced === state || prism === null || index.prism(prism) === undefined) return replaced;
-        const count = state.inventory[prism];
-        if (typeof count !== 'number') return replaced;
-        return { ...replaced, inventory: { ...state.inventory, [prism]: Math.max(0, count - 1) } };
-      }
       case 'reset':
         return initialState(index);
     }
