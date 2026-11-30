@@ -359,16 +359,16 @@ The constants and the rest of the selection:
 
 ### Task 8: Verify acceptance criteria
 
-- [ ] Criteria 1–7 are covered by the tests of Tasks 1, 5, 6 and 7. Re-run them, and check that the Notes hold the verdict changes, the bound measurements, the budget and the performance figures.
-- [ ] Criterion 8: the list CSS has no fixed widths, and `styles.test.ts` passes in both themes.
-- [ ] Run `npm run typecheck`, `npm test`, `npm run test:coverage` (the thresholds hold for `src/rules`, `src/solver` and `scripts/data`) and `npm run build` (including `check-dist`).
-- [ ] `grep` the repository for leftovers: the "fourth affix" promotion text, `fullButNotLegendary`, `followPlan`, `reportOutcome`, `RiskyRoutes`, `NextAction`, `policySteps`.
-- [ ] Criterion 11, a manual check in a browser against the built page (`npm run build`, then `npx vite preview`). Record the result of each item below in the Notes:
-  - [ ] the player's ring of criterion 1, from an empty page to the printed list: the list appears without a click, starts with the four removals and ends at the target;
-  - [ ] a Legendary item: rarity stays Legendary, no Remove Affix appears in the list, and a fifth affix cannot be added;
-  - [ ] a safe case (case 1's boots): a safe verdict, no risk marks, and the materials line;
-  - [ ] a risky case (case 4's pants): a risky verdict, risk marks only on the marked items, and the chance shown;
-  - [ ] 320 px in the light and the dark theme: the list does not overflow horizontally and stays readable.
+- [x] Criteria 1–7 are covered by the tests of Tasks 1, 5, 6 and 7. Re-run them, and check that the Notes hold the verdict changes, the bound measurements, the budget and the performance figures.
+- [x] Criterion 8: the list CSS has no fixed widths, and `styles.test.ts` passes in both themes.
+- [x] Run `npm run typecheck`, `npm test`, `npm run test:coverage` (the thresholds hold for `src/rules`, `src/solver` and `scripts/data`) and `npm run build` (including `check-dist`).
+- [x] `grep` the repository for leftovers: the "fourth affix" promotion text, `fullButNotLegendary`, `followPlan`, `reportOutcome`, `RiskyRoutes`, `NextAction`, `policySteps`.
+- [x] Criterion 11, a manual check (run as a scripted check: Playwright driving the installed Chrome against `vite preview`, not by hand) in a browser against the built page (`npm run build`, then `npx vite preview`). Record the result of each item below in the Notes:
+  - [x] the player's ring of criterion 1 (the list starts and ends as Task 5 recorded, not with four removals; see the Notes), from an empty page to the printed list: the list appears without a click, starts with the four removals and ends at the target;
+  - [x] a Legendary item: rarity stays Legendary, no Remove Affix appears in the list, and a fifth affix cannot be added;
+  - [x] a safe case (case 1's boots): a safe verdict, no risk marks, and the materials line;
+  - [x] a risky case (case 4's pants): a risky verdict, risk marks only on the marked items, and the chance shown;
+  - [x] 320 px in the light and the dark theme: the list does not overflow horizontally and stays readable.
 
 ### Task 9: Update documentation
 
@@ -529,3 +529,16 @@ Test changes that follow from the rule:
   - 100 `kept` samples: 51 safe, 10 safe if you farm, 15 risky, 24 impossible (none skipped).
 
   The compare suites are back: `exactness.test.ts` (the fixture's match with its definition, and the random samples through `solve`), `exactness.named.test.ts` (`solve` with the check) and `exactness.split.test.ts` (the split worker path, with progress).
+
+### Task 8: acceptance
+
+- Re-run: `npm run typecheck` clean; `npm test` 1166 tests in 43 files passed (267 s, under `caffeinate -dimsu`); `npm run test:coverage` passed, lines / branches / functions: `src/rules` 100 / 93.5 / 100, `src/solver` 98.3 / 87.6 / 96.9, `scripts/data` 96.8 / 93.4 / 95.8; `npm run build` passed, with `check-dist` ("offline-safe, 4 files, data bundled, worker minified, ES2020, one copy of the data"). The Notes of Tasks 1, 5 and 7 hold the verdict changes, the bound measurements, the budget and the performance figures.
+- Criterion 8: the list rules (`.strategy-list`, `.list-*`, `.route-plan`, `.materials-line`, `.replan`) set no width and no `nowrap`, and wrap with `overflow-wrap: anywhere`; `styles.test.ts` asserts this and the contrast pairs in both themes.
+- Leftovers: no `fullButNotLegendary`, `followPlan`, `RiskyRoutes`, `NextAction` or `policySteps` in the code. `reportOutcome` appears only in the tests that check it is gone (`components.test.ts`, the source grep; `reducer.test.ts`, a `@ts-expect-error`). The "fourth affix" texts left in the code all say the fourth affix keeps the rarity. `README.md` (5 hits and the old "becomes Legendary on its fourth affix" rule) and `CLAUDE.md` (2 hits) are Task 9's.
+- The browser check (criterion 11) was scripted: Playwright 1.65 driving the installed Chrome against `vite preview` of the built page, each case from an empty page in a fresh profile, entered through the item-type and rarity selects and the comboboxes, nothing clicked after the last affix. No request left the page's origin. The only console error was Chrome's own `/favicon.ico` 404 (the page has no icon).
+  - The player's ring (case 8): the list appeared without a click, 6.5 s after the first selection, typing included. Verdict risky, ≈ 82,4 %; the rarity stayed non-Legendary after each of the four affixes, the rarity select had no disabled option, and "На предмете уже четыре свойства." replaced the add field. The list does **not** start with four removals, and its end is not on the page. As Task 5 recorded, the ring prints π* itself: item 1 is Focused Reroll + Aggressive Tuning Prism on «Strength». The page shows 5 items, then the truncation line: «не показано 21 пункт (137 строк)», with the instruction to follow the printed part and re-plan. The last item (Add Affix + Aggressive at the target) is in the full list that `regression.test.ts` pins. The materials line reads ≈ 21,6 operations and ≈ 11,8 prisms. 2 risk marks, both on items marked risky.
+  - A Legendary item (case 4's pants, Legendary selected first): the rarity stayed Legendary after each of the four affixes; no Remove Affix anywhere in the plan; both add fields were replaced by their "four affixes" hints, so a fifth affix cannot be added.
+  - The safe case (case 1's boots): safe verdict, 4 items (Remove Affix + Protector's on «Life Regeneration», Add + Resourceful, Add + Adept's with "any of" and the Focused repair, the lock), no risk marks, and the materials line (≈ 8,7 operations, ≈ 8 prisms).
+  - The risky case (case 4's pants): risky verdict, ≈ 87,1 % shown, 20 items, 4 of them marked risky, with 4 risk marks, none outside a risky item.
+  - 320 px, light and dark: the list itself never overflowed, but the page did: 341 px wide in both themes, on all three cases. The cause was outside the list: the item-type select, as wide as its longest option, and the 40-character data commit hash in the footer. Fixed in `styles.css` (`.field` may shrink, `.field select` is capped at `max-width: 100%`, the footer wraps), with a test in `styles.test.ts`. After the fix the page is 320 px wide and no element crosses the viewport, in both themes, on all three cases. Screenshots of the plan in both themes are readable: names wrap, and the risk marks and the truncation line stand out.
+  - Observed, not changed (it predates this plan): the affix combobox stays open after a pick (focus stays in the input, every remaining option listed). At 320 px the columns stack, so the open item list covers the target field below it. A tap there selects an item affix instead of focusing the target field. Escape, or a tap elsewhere, closes it first. A follow-up could close the list after a pick, or keep it from covering the next field, on narrow screens.

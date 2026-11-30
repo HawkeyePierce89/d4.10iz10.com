@@ -217,6 +217,13 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A select is as wide as its longest option; on a narrow screen it shrinks to the line instead. */
+.field select {
+  max-width: 100%;
 }
 
 .columns {
@@ -561,6 +568,8 @@ details > summary + * {
 
 .app-footer {
   margin-top: var(--space-5);
+  /* The data commit hash is one long word; it wraps rather than widen the page. */
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--color-muted);
 }

@@ -146,4 +146,13 @@ describe('the stylesheet', () => {
       expect(m[2], selector).not.toMatch(/white-space:\s*nowrap/);
     }
   });
+
+  // At 320 px the item-type select (as wide as its longest option) and the
+  // data commit hash in the footer (one long word) widened the page by 21 px.
+  it('lets the item fields shrink to the line and wraps the footer, so a 320 px page does not scroll sideways', () => {
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(rules).toMatch(/\.field\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/);
+    expect(rules).toMatch(/\.field select\s*\{[^}]*max-width:\s*100%;/);
+    expect(rules).toMatch(/\.app-footer\s*\{[^}]*overflow-wrap:\s*anywhere;/);
+  });
 });
