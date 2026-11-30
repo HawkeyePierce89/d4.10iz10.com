@@ -42,6 +42,7 @@ const listItem = (done: ListCondition, cases: ListCase[]): ListItem => ({
   done,
   cases,
   appliesTo: [],
+  shownAffixes: [],
   count: null,
   expectedOperations: 0,
   reachChance: 1,

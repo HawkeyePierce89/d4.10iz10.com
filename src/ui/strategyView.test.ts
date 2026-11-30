@@ -24,7 +24,8 @@ const free: ListCondition = { kind: 'notFull' };
 const wanted = (affixes: readonly string[], min: number): ListCondition => ({ kind: 'count', affixes, rows: 'item', min, max: null, group: 'wanted', prism: null, named: [] });
 
 function listItem(cases: readonly ListCase[], over: Partial<ListItem> = {}): ListItem {
-  return { done: free, cases, appliesTo: [], count: 1, expectedOperations: 1, reachChance: 1, risk: null, exception: cases.some((c) => c.exception), guarded: false, ...over };
+  const base: ListItem = { done: free, cases, appliesTo: [], shownAffixes: [], count: 1, expectedOperations: 1, reachChance: 1, risk: null, exception: cases.some((c) => c.exception), guarded: false, ...over };
+  return { ...base, shownAffixes: over.shownAffixes ?? base.appliesTo };
 }
 
 function strategy(items: readonly ListItem[], over: Partial<Strategy> = {}): Strategy {
@@ -160,6 +161,23 @@ describe('the item shapes', () => {
     // Tries per reach: 4 operations over a reach of 1/2.
     expect(item?.repeat).toBe(STRINGS.list.tries(formatEstimate(8)));
     expect(item?.optional).toBe(STRINGS.list.maySkip);
+  });
+
+  it('a removal or reroll repeated without an aim states when it stops; a fixed count needs no condition', () => {
+    const done: ListCondition = { kind: 'count', affixes: ['Armor'], rows: 'unlocked', min: 0, max: 0, group: 'unwanted', prism: null, named: [] };
+    const reroll = listItem([one(cube('focusedReroll', PROTECTOR))], { appliesTo: ['Armor'], done, count: null, expectedOperations: 2 });
+    const strip = listItem([one(cube('removeAffix', null))], { appliesTo: ['Armor'], done, count: null, expectedOperations: 2 });
+    const fixed = { ...strip, count: 2 };
+    const [r, s, f] = strategyView(gameIndex, strategy([reroll, strip, fixed])).items;
+    expect(r?.kind).toBe('reroll');
+    expect(r?.until).toBe(STRINGS.list.until(conditionText(gameIndex, done)));
+    expect(s?.until).toBe(STRINGS.list.until(conditionText(gameIndex, done)));
+    expect(f?.until).toBeNull();
+  });
+
+  it('names the affixes the item shows, not only those it starts with', () => {
+    const v = strategyView(gameIndex, strategy([listItem([one(cube('removeAffix', null))], { appliesTo: ['Armor'], shownAffixes: ['Armor', 'Thorns'] })]));
+    expect(v.items[0]?.affixes).toBe('«Armor», «Thorns»');
   });
 
   it('a lock keeps a row at the Occultist, and "the one you got" of a wanted group', () => {
@@ -321,5 +339,18 @@ describe('the regression cases', () => {
     expect(junk.items[2]?.aim).toBe(STRINGS.list.aimAny('«Strength», «to War Cry»'));
     expect(junk.items[3]?.aim).toBe(STRINGS.list.aimRemaining('«Strength», «to War Cry»'));
     expect(view(CASES.axeNoAdept).items.map((i) => i.kind)).toEqual(['add', 'enchant']);
+  }, 60_000);
+
+  it('names a starting affix with its class where a roll can have replaced it, and says when an aimless reroll stops', () => {
+    const pants = view(CASES.pants);
+    // Item 1 rerolls the starting «Healing Received» within its class until the class is gone: a repeat can be on
+    // «Barrier Generation» or «Fortify Generation», so the line names them and states the item's condition.
+    expect(pants.items[0]?.kind).toBe('reroll');
+    expect(pants.items[0]?.aim).toBeNull();
+    expect(pants.items[0]?.affixes).toBe('«Healing Received», «Barrier Generation», «Fortify Generation»');
+    expect(pants.items[0]?.until).toContain('«Barrier Generation»');
+    expect(pants.items[3]?.affixes).toContain('«Healing Received», «Barrier Generation», «Fortify Generation»');
+    // Removals roll nothing in: the strip names only the boots' own unwanted affixes.
+    expect(view(CASES.junkBoots).items[0]?.affixes).toBe('«Armor», «Impairment Reduction», «Fire Resistance»');
   }, 60_000);
 });

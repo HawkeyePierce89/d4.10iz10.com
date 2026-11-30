@@ -193,8 +193,15 @@ export interface ListItem {
   done: ListCondition;
   /** The first case whose condition holds is what to do. */
   cases: readonly ListCase[];
-  /** The affixes the item acts on: the starting item's own names, or a class's members for affixes a later roll brings in. */
+  /** The affixes the item acts on: the starting item's own names for its affixes, a class's members for the rest. */
   appliesTo: readonly string[];
+  /**
+   * The affixes the page names for the item: `appliesTo`, with the rest of
+   * the class after a starting affix's own name wherever the item acts on it
+   * after the start, since a later roll can have replaced that row with
+   * another member of the class.
+   */
+  shownAffixes: readonly string[];
   /** How many times the item is done on every route to the target; null when that varies. */
   count: number | null;
   /** Estimated expected operations spent on the item over the whole route, from the start (the items' sum is the route's). */

@@ -209,6 +209,15 @@ function repeatText(item: ListItem, kind: ListItemKind): string | null {
   return tries > 1 + 1e-9 ? STRINGS.list.tries(formatEstimate(tries)) : null;
 }
 
+/**
+ * The item line states the item's `done` where nothing else on it says when to stop: a generic or guarded item, and
+ * a removal or reroll repeated a varying number of times without an aim ("until it works" alone names no result).
+ */
+function statesDone(item: ListItem, kind: ListItemKind, main: ListCase): boolean {
+  if (kind === 'generic' || item.guarded) return true;
+  return (kind === 'removal' || kind === 'reroll') && main.aim.length === 0 && item.count === null;
+}
+
 function itemView(index: GameIndex, item: ListItem, goal: readonly string[], seen: ReadonlySet<string>): ListItemView {
   const { kind, main, repair } = shapeOf(item);
   const occultist = main.action.kind === 'occultist';
@@ -219,12 +228,12 @@ function itemView(index: GameIndex, item: ListItem, goal: readonly string[], see
   return {
     kind,
     action: actionText(index, main.action, goal),
-    affixes: occultist || kind === 'add' || item.appliesTo.length === 0 ? null : namesText(item.appliesTo),
+    affixes: occultist || kind === 'add' || item.shownAffixes.length === 0 ? null : namesText(item.shownAffixes),
     repeat: repeatText(item, kind),
     optional: item.reachChance < 1 - 1e-9 ? STRINGS.list.maySkip : null,
     aim: aimText(main.aim, seen),
     otherwise: repair === null ? null : STRINGS.list.otherwise(actionText(index, repair.action, goal), main.aim.length > 1),
-    until: kind === 'generic' || item.guarded ? STRINGS.list.until(conditionText(index, item.done)) : null,
+    until: statesDone(item, kind, main) ? STRINGS.list.until(conditionText(index, item.done)) : null,
     lead: lead.length === 0 ? null : lead.map((c) => caseText(index, c, goal)).join('; '),
     cases: cases.map((c) => ({ text: caseText(index, c, goal), exception: c.exception })),
     casesNote: lead.length === 0 ? STRINGS.list.casesNote : STRINGS.list.casesNoteAfterLead,

@@ -192,7 +192,7 @@ export function strategyLines(strategy: Pick<Strategy, 'items'>): number {
 
 /**
  * The list's shape as plain strings, one per item: its actions (with their
- * prisms and Occultist rows), the affixes it acts on and its aims. Figures
+ * prisms and Occultist rows), the affixes it acts on (and those the page names) and its aims. Figures
  * and conditions are left out, so two solves print the same steps exactly
  * when their shapes are equal. The dependence check compares it.
  */
@@ -201,6 +201,7 @@ export function strategyShape(strategy: Pick<Strategy, 'items'>): string[] {
     JSON.stringify({
       actions: it.cases.map((c) => c.action),
       appliesTo: it.appliesTo,
+      shownAffixes: it.shownAffixes,
       aims: it.cases.map((c) => c.aim),
     }),
   );
@@ -423,11 +424,19 @@ class Vocabulary {
     return this.wanted.filter((t) => prism === null || this.actx.tokens[t]?.prisms.has(prism) === true);
   }
 
-  /** Names of tokens: the starting item's own names for its tokens, members for the rest; starting tokens first. */
-  names(tokens: Iterable<number>): string[] {
+  /**
+   * Names of tokens: the starting item's own names for its tokens, members for the rest; starting tokens first.
+   * A starting token in `widened` also gets the rest of its class, after the starting names: a later roll can
+   * have replaced its row with another member.
+   */
+  names(tokens: Iterable<number>, widened: ReadonlySet<number> = new Set()): string[] {
     const set = new Set(tokens);
     const out: string[] = [];
-    for (const t of this.startOrder) if (set.has(t)) out.push(...(this.startNames.get(t) ?? []));
+    for (const t of this.startOrder) {
+      if (!set.has(t)) continue;
+      out.push(...(this.startNames.get(t) ?? []));
+      if (widened.has(t)) out.push(...this.members(t));
+    }
     for (const t of [...set].sort((a, b) => a - b)) if (!this.startNames.has(t)) out.push(...this.members(t));
     return [...new Set(out)];
   }
@@ -620,6 +629,45 @@ function viewOf(actx: AbstractContext, s: AbstractState): View {
   const unlocked = new Int32Array(actx.tokens.length);
   for (const t of s.live) unlocked[t] = (unlocked[t] as number) + 1;
   return { unlocked, enchanted: s.enchanted ?? -1, rows: s.live.length + (s.enchanted === null ? 0 : 1) };
+}
+
+/** Tokens a rule's roll can put on the item: its pool's for an Add or a reroll, the chosen one for an enchant. */
+function rollTokens(actx: AbstractContext, rule: Rule): number[] {
+  if (rule.kind === 'occultist') return rule.into === 'keep' ? [] : [rule.into];
+  const { operation, prism } = rule.recipe;
+  if (operation === 'removeAffix') return [];
+  const pool = operation === 'chaoticReroll' ? null : prism;
+  return actx.tokens.filter((t) => pool === null || t.prisms.has(pool)).map((t) => t.id);
+}
+
+/**
+ * Per walked state, the tokens some roll on a route from the start to it
+ * can have put on the item. A row of such a token may hold another member
+ * of the class than the starting item's affix.
+ */
+function rolledIn(g: ExploredGraph, policy: readonly number[], walk: readonly number[]): Map<number, Set<number>> {
+  const sets = new Map<number, Set<number>>(walk.map((s) => [s, new Set<number>()]));
+  const pending = [...walk];
+  const queued = new Set(walk);
+  while (pending.length > 0) {
+    const s = pending.pop() as number;
+    queued.delete(s);
+    const c = chosen(g, policy, s);
+    if (c === null) continue;
+    const carry = [...(sets.get(s) as Set<number>), ...rollTokens(g.context, c.rule)];
+    for (const o of c.mdp.outcomes) {
+      if (o.to === FAIL || !(o.probability > 0)) continue;
+      const to = sets.get(o.to);
+      if (to === undefined) continue;
+      const size = to.size;
+      for (const t of carry) to.add(t);
+      if (to.size > size && !queued.has(o.to)) {
+        queued.add(o.to);
+        pending.push(o.to);
+      }
+    }
+  }
+  return sets;
 }
 
 /**
@@ -889,25 +937,32 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
 
   // Aims and the affixes each item acts on, from the states it serves.
   const aims = items.map((it) => it.cases.map(() => new Set<number>()));
+  // The tokens each item acts on, and those of them it acts on where a roll can have brought in another member of the class.
+  const rolled = rolledIn(g, policy, walk);
   const acts = items.map(() => new Set<number>());
+  const actsRolled = items.map(() => new Set<number>());
   const hits = items.map(() => new Set<number>());
   dec.forEach((s, j) => {
     const f = firing[j] as { item: number; case: number };
     const v = views[j] as View;
     const c = (built[f.item] as Built).cases[f.case] as Built['cases'][number];
     const aim = (aims[f.item] as Set<number>[])[f.case] as Set<number>;
-    const on = acts[f.item] as Set<number>;
+    const may = rolled.get(s);
+    const on = (t: number): void => {
+      (acts[f.item] as Set<number>).add(t);
+      if (may?.has(t) === true) (actsRolled[f.item] as Set<number>).add(t);
+    };
     const missing = (t: number): boolean => (v.unlocked[t] as number) === 0 && v.enchanted !== t;
     const { rule } = c.act;
     if (rule.kind === 'cube') {
       const op = rule.recipe.operation;
       for (const t of vocab.progressTokens(rule)) if (missing(t)) aim.add(t);
-      if (op === 'addAffix') for (const t of aim) on.add(t);
-      else for (const t of vocab.junkOf(rule.recipe.prism)) if ((v.unlocked[t] as number) > 0) on.add(t);
+      if (op === 'addAffix') for (const t of aim) on(t);
+      else for (const t of vocab.junkOf(rule.recipe.prism)) if ((v.unlocked[t] as number) > 0) on(t);
     } else {
       if (rule.into !== 'keep') aim.add(rule.into);
       const row = actRow(rule.locked, c.act.choices, v);
-      if (row >= 0) on.add(row);
+      if (row >= 0) on(row);
     }
     const loss = (figures.loss[s] ?? 0) > 0;
     if (loss) for (const h of g.analyses[s]?.[policy[s] ?? -1]?.keptHits ?? []) (hits[f.item] as Set<number>).add(h.row.token);
@@ -921,6 +976,7 @@ export function compileStrategy(g: ExploredGraph, policy: readonly number[], sta
       done: it.done,
       cases,
       appliesTo: vocab.names(acts[i] as Set<number>),
+      shownAffixes: vocab.names(acts[i] as Set<number>, actsRolled[i] as Set<number>),
       count: figures.count[i] ?? null,
       expectedOperations: figures.operations[i] ?? 0,
       reachChance: figures.reach[i] ?? 0,
