@@ -2,70 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
-import { isPrismAvailable, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
-import { buildContext, toAbstract, type AbstractState } from './abstract.ts';
-import { planSafe } from './cost.ts';
-import { GraphExplorer } from './explore.ts';
+import type { PrismInventory } from '../rules/types.ts';
 import { handleSolveRequest, toError, type SolveRequest } from './protocol.ts';
 import { evaluateRecipe, RecipeAnalyses } from './recipe.ts';
 import {
   candidateSteps,
   RECIPE_NODE_CAP,
   RecipeSearchCapError,
-  riskyRecipeBound,
-  safeRecipeBound,
   searchRecipe,
   type RecipeBound,
   type RecipeSearchResult,
 } from './recipeSearch.ts';
 import { ALL_CASES, ALL_PROBES, CASES, type RegressionCase } from './regressionCases.ts';
-import { OPTIMAL, planRisky } from './risky.ts';
+import { OPTIMAL } from './risky.ts';
 import { bestReference, enumerateRecipes, type ReferenceRecipe } from './testRecipeReference.ts';
 import { RANDOM_SETS, randomInput } from './testExactness.ts';
-
-interface Setup {
-  an: RecipeAnalyses;
-  start: AbstractState;
-  usable: (prism: string) => boolean;
-  /** Null when no safe route exists with the usable prisms. */
-  safe: RecipeBound | null;
-  risky: () => RecipeBound;
-}
-
-interface Input {
-  state: ItemState;
-  target: Target;
-  inventory: PrismInventory;
-  assumptions?: Assumptions;
-}
-
-/** The search's inputs as the solver will build them: the graphs explored with the usable prisms, the safe and risky bounds on them. */
-function setup(input: Input): Setup {
-  const all = gameIndex.prisms.map((p) => p.id);
-  const available = new Set(all.filter((p) => isPrismAvailable(input.inventory, p)));
-  const usable = (p: string): boolean => available.has(p);
-  const actx = buildContext({ index: gameIndex, assumptions: input.assumptions ?? DEFAULT_ASSUMPTIONS }, input.state, input.target, all);
-  const start = toAbstract(actx, input.state);
-  const explorer = new GraphExplorer(actx, start);
-  const inHand = (a: { prism: string | null }): boolean => a.prism === null || available.has(a.prism);
-  const an = new RecipeAnalyses(actx);
-  const safeGraph = explorer.graph((a) => a.safe && inHand(a));
-  const safePlan = planSafe(safeGraph);
-  let risky: RecipeBound | null = null;
-  return {
-    an,
-    start,
-    usable,
-    safe: safePlan.win.win[safeGraph.start] === true ? safeRecipeBound(an, safeGraph, safePlan) : null,
-    risky: () => {
-      if (risky === null) {
-        const g = explorer.graph(inHand);
-        risky = riskyRecipeBound(an, g, planRisky(g));
-      }
-      return risky;
-    },
-  };
-}
+import { setup, type SearchInput as Input, type Setup } from './testRecipeSearch.ts';
 
 /** Every prism at zero except the named ones. */
 function only(...names: string[]): PrismInventory {

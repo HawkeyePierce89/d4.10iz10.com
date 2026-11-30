@@ -203,18 +203,18 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 - Create: `src/solver/recipe.bounds.test.ts`
 - Modify: `src/solver/perf.test.ts`, `src/solver/recipeSearch.test.ts` (if needed)
 
-- [ ] `recipe.bounds.test.ts` logs and asserts the following on the cases, probes and corpus:
+- [x] `recipe.bounds.test.ts` logs and asserts the following on the cases, probes and corpus:
   - step counts: ≤ 20 without truncation for every case and probe, ≤ 12 for the ring;
   - the distribution of the chance gap and the operations gap to the unrestricted optimum;
   - how often the `reference` line appears;
   - the optimality cross-check (`bounds: false` equal objective) on the cases, probes and a corpus sample.
-- [ ] Rework `perf.test.ts`:
+- [x] Rework `perf.test.ts`:
   - time the main result, including the recipe search, with the `recipe` phase reported;
   - keep the progress-gap assertion with the `recipe` stage;
   - replace the selection-cost rule with this one: an entry whose reference solve meets its target must meet it with the recipe search, after optimisation (better candidate order, memo and bounds; never approximation);
   - list any remaining miss in `KNOWN_OVER_TARGET` with its measured phase breakdown and cause.
-- [ ] Record the figures, step counts, gaps and line frequency in this plan's Notes.
-- [ ] Run the full suite.
+- [x] Record the figures, step counts, gaps and line frequency in this plan's Notes.
+- [x] Run the full suite.
 
 ### Task 7: Record the exactness fixture once, from the final solver
 
@@ -397,6 +397,48 @@ Other entries:
   4. Add Affix + Aggressive Tuning Prism: на предмете нужно 3 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier»; если выпало другое — Focused Reroll + Aggressive Tuning Prism, повторять, пока не выпадет нужное — в среднем 2,6 (risk mark: «Critical Strike Chance», «Vulnerable Damage Multiplier», ≈ 77,8 %)
   5. Add Affix + Pragmatic Tuning Prism: нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное — в среднем 3
 - Step counts as printed: case 1 boots 6, case 2 axes 1 (the farm results' at-hand alternative 1), case 4 pants 5, case 5 ring 7, case 6 boots 7, case 8 ring 5; probes: ring with no prisms 5, pants with no prisms 5, empty amulet 5. None is truncated.
+
+### Measurements and performance (Task 6)
+
+`recipe.bounds.test.ts` measures against π\* computed with the printed recipe's own prisms (at hand plus the ones to farm; `unrestrictedWith` in `testRecipeSearch.ts`). It covers the 11 cases and probes with a recipe and the 70 inputs of the walk tests' corpus sample (`corpusSample`) that have one: 81 inputs, 39 safe and 42 risky.
+
+- Step counts:
+  - cases: boots 6, the three axes 1, pants 5, case 5 ring 7, junk boots 7, case 8 ring 5;
+  - probes: ring with no prisms 5, pants with no prisms 5, empty amulet 5;
+  - corpus sample: min 1, median 2, p90 5, max 9.
+  - Nothing is truncated. The ring (case 8) prints 5 steps against the limit of 12.
+- Gap to π\*:
+  - Safe recipes, operations over the cheapest safe route (the search's bound): min 0 %, median 2.3 %, p90 57.2 %, max 571 % (kept 019: 40.26 against 6.00).
+  - Against π\*'s own safe plan, seven safe recipes are cheaper, because that plan forces a strip: junk boots, general 003, 006 to 009, 016. Over all safe recipes the gap is min −68.2 %, median 0 %, p90 28.7 %.
+  - Risky recipes where π\* is safe with the same prisms: 2, general 010 (66.7 %) and kept 016 (16.7 %).
+  - Risky recipes where π\* is risky, chance below V\*: min 0, median 21.7 points, p90 63.6 points, max 75.3 points (40 inputs). 4 are within 1 point.
+  - Their operations against π\*'s are not like for like, because π\* is more likely: min −68 %, median −21 %, max +168 %.
+  - The cases: pants 14.5 % against 87.1 %, case 5 34.3 % against 82.4 %, case 8 22.2 % against 82.4 %, ring with no prisms 1.0 % against 7.0 %, empty amulet 19.4 % against 82.4 %; pants with no prisms equal (2.5 %).
+- The `reference` line:
+  - appears on 40 of 81 inputs: 6 of 11 cases and probes, 34 of 70 corpus inputs;
+  - on 2 of 39 safe recipes, both farmed safe recipes with a safe route at hand: case 2 with no Adept's and general 014;
+  - on 38 of 42 risky recipes.
+  - The test asserts that every input where π\* is safe against a risky recipe, or more than 1 point likelier, gets the line, and that a named route is never worse than the recipe.
+- Optimality cross-check: `bounds: false` finds the same recipe on every third corpus input with a recipe (24 inputs, 35 searches). The cases and probes are checked in `recipeSearch.test.ts`. No search reaches the node cap.
+- The bound holds everywhere: no recipe is likelier than V\* with its prisms, and no safe recipe is cheaper than the cheapest safe route.
+- Performance (`perf.test.ts`, best of 3, alone on the development machine). The phases are explore at hand / planSafe / exploreFull / planRisky / recipe:
+
+  | Entry | Total | Without the recipe search | Phases (ms) | Target |
+  |---|---|---|---|---|
+  | case 1 boots | 58 ms | 50 ms | 33 / 15 / 0 / 0 / 7 | 1 s |
+  | case 2 axes (three) | ≤ 1 ms | ≤ 1 ms | | 1 s |
+  | case 4 pants | 370 ms | 157 ms | 23 / 3 / 0 / 130 / 213 | 1 s |
+  | case 5 ring | 4,279 ms | 2,951 ms | 492 / 57 / 0 / 2,400 / 1,329 | 1 s (known miss) |
+  | case 6 junk boots | 256 ms | 223 ms | 142 / 53 / 0 / 0 / 33 | 1 s |
+  | case 8 ring | 3,891 ms | 2,540 ms | 412 / 52 / 0 / 2,074 / 1,351 | 1 s (known miss) |
+  | probe: ring, no prisms | 2,302 ms | 2,259 ms | 358 / 86 / 147 / 1,667 / 43 | 4 s |
+  | probe: pants, no prisms | 100 ms | 52 ms | 16 / 2 / 6 / 28 / 48 | 4 s |
+  | probe: empty amulet | 7,818 ms | 6,471 ms | 1,193 / 138 / 0 / 5,136 / 1,347 | 4 s (known miss) |
+
+  - Every entry whose reference solve meets its target meets it with the recipe search too.
+  - The three known misses (`KNOWN_OVER_TARGET`) miss without the search already. The cause is the risky path's `planRisky` (2.1 to 5.1 s); the recipe search adds about 1.3 s to each.
+  - Largest gap between raw progress reports, with the `recipe` stage reported: case 5 151 ms, case 8 124 ms, the empty amulet 510 ms.
+  - The deferred dependence check (logged only) takes 15.5 s on case 5, 15.0 s on case 8 and 20.5 s on the empty amulet. Each re-solves the risky path and the recipe search per possibility assumption.
 
 ## Post-Completion
 

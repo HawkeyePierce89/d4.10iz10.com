@@ -52,14 +52,16 @@ const REPORT_GAP_TARGET_MS = 1_000;
  * affix) and the empty-amulet probe have no safe route, so they take the
  * risky path: the graph with every action, and the success-probability
  * iteration over it (`planRisky`), which dominates the reference solve.
- * Measured with the list model (Task 7 of the numbered-list plan, best of 3;
- * `planRisky` alone): case 5 about 2.6 s (2.1 s), case 8 about 2.5 s
- * (2.0 s), the empty amulet about 6.3 s (5.0 s).
+ * Measured with the recipe model (Task 6 of the recipe plan, best of 3; the
+ * phases explore, planSafe, planRisky, recipe): case 5 4.28 s (0.49, 0.06,
+ * 2.40, 1.33), case 8 3.89 s (0.41, 0.05, 2.07, 1.35), the empty amulet
+ * 7.82 s (1.19, 0.14, 5.14, 1.35). Without the recipe search they take
+ * 2.95 s, 2.54 s and 6.47 s, over the limit already.
  */
 const KNOWN_OVER_TARGET: Readonly<Record<string, string>> = {
-  '5 rare ring': 'risky path (planRisky about 2.1 s); misses without the recipe search too',
-  '8 rare ring, four affixes': 'risky path, like case 5 (planRisky about 2.0 s); misses without the recipe search too',
-  'probe: empty amulet, four-affix target': 'risky path (planRisky about 5.0 s); misses without the recipe search too',
+  '5 rare ring': 'risky path (planRisky about 2.4 s of 3.0 s without the recipe search); the recipe search adds about 1.3 s',
+  '8 rare ring, four affixes': 'risky path, like case 5 (planRisky about 2.1 s of 2.5 s without the recipe search); the recipe search adds about 1.35 s',
+  'probe: empty amulet, four-affix target': 'risky path (planRisky about 5.1 s of 6.5 s without the recipe search); the recipe search adds about 1.35 s',
 };
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
