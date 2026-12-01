@@ -231,17 +231,17 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 
 ### Task 8: Verify acceptance criteria
 
-- [ ] `npm run typecheck`
-- [ ] `npm test` (long timeout or in the background)
-- [ ] `npm run test:coverage` (80 % on `src/rules`, `src/solver`, `scripts/data`)
-- [ ] `npm run build`
-- [ ] Confirm no scratch files are in the worktree, and `scripts/localPaths.test.ts` is green.
-- [ ] Browser check on the built page through `npm run preview` (vite preview): the ring (case 8) from an empty page to the printed list; write the step count and the first and last step into the Notes, with a screenshot-level description of the list.
-- [ ] Browser check: a Legendary item (case 4).
-- [ ] Browser check: a safe case (case 6).
-- [ ] Browser check: a risky case (case 5).
-- [ ] Browser check: at 320 px width in the light and the dark theme.
-- [ ] Go through the ticket's acceptance criteria 1 to 9 one by one and write the result of each (met, with the evidence: test name, figure or observation) into the Notes.
+- [x] `npm run typecheck`
+- [x] `npm test` (long timeout or in the background)
+- [x] `npm run test:coverage` (80 % on `src/rules`, `src/solver`, `scripts/data`)
+- [x] `npm run build`
+- [x] Confirm no scratch files are in the worktree, and `scripts/localPaths.test.ts` is green.
+- [x] Browser check on the built page through `npm run preview` (vite preview): the ring (case 8) from an empty page to the printed list; write the step count and the first and last step into the Notes, with a screenshot-level description of the list.
+- [x] Browser check: a Legendary item (case 4).
+- [x] Browser check: a safe case (case 6).
+- [x] Browser check: a risky case (case 5).
+- [x] Browser check: at 320 px width in the light and the dark theme.
+- [x] Go through the ticket's acceptance criteria 1 to 9 one by one and write the result of each (met, with the evidence: test name, figure or observation) into the Notes.
 
 ### Task 9: Update documentation
 
@@ -446,6 +446,75 @@ Other entries:
 - Recorded once with `RECORD_EXACTNESS_FIXTURE=1` on top of commit `f0e5cec` (the final recipe solver; only the exactness test helpers changed on top of it), `solver: recipe`. The recording took 370 s.
 - 313 entries: the 13 regression cases and probes (with the dependence check) and 300 seeded samples (200 `general`, 100 `kept`). Verdicts: 164 safe, 37 safe if you farm, 63 risky, 49 impossible. No entry is the no-recipe state; the longest recipe has 9 steps.
 - Compare mode is back: `exactness.test.ts` (definition and random samples), `exactness.named.test.ts` (`solve` with the dependence check), `exactness.split.test.ts` (the split worker path with a recording progress sink). The full suite passes (43 files, 1171 tests, 453 s).
+
+### Verification (Task 8)
+
+- `npm run typecheck`: clean.
+- `npm test`: 43 files, 1171 tests passed, 476 s, the performance test included (491 s on the re-run after the timeout change below).
+- `npm run test:coverage`: 43 files, 1171 tests passed, 1,564 s. Covered layers: statements 96.9 %, branches 89.9 %, functions 97.9 %, lines 98.2 % (threshold 80 %).
+  - The first coverage run failed two exactness samples on time alone: general 095 took 368 s and general 140 took 682 s against the 300 s limit. Plain, they take 59 s and 107 s, so v8 instrumentation costs about 6×.
+  - Fix: `src/solver/testTimeouts.ts` (`testTimeout`) multiplies the long solver tests' limits by `COVERAGE_SLOWDOWN` (8) under PERF=off, which `test:coverage` already sets because instrumentation distorts timings. It covers the exactness, walk, bounds, progress, property, solve, search, client and perf tests. The plain run's limits are unchanged, and `npm test` was re-run on this state (43 files, 1171 tests, 491 s).
+- `npm run build`: typecheck, `vite build` (main chunk 350 kB, worker chunk 81 kB), then `check-dist`: "offline-safe (4 files, data bundled, relative asset paths; worker minified, ES2020, one copy of the data)".
+- Worktree: `git status --ignored` shows only the ignored build outputs (`dist/`, `coverage/`), `.ralphex/` and this run's suite log, which was deleted before the commit. No scratch file is tracked or untracked. `scripts/localPaths.test.ts` passes in the full suite. The browser-check script and screenshots lived in a temporary directory outside the repository.
+
+Browser check: the built page through `vite preview`, driven by Playwright with the installed Chrome (headless), one fresh browser context per check, so each starts from an empty page with no saved session. Each check picks the item type and rarity, types every affix into the two comboboxes and clicks the matching option. Then it waits for the plan and for the deferred dependence check. Timings were taken while the coverage run loaded the machine, so they are only indicative.
+
+- The ring (case 8, every prism at hand, 1280 px, light):
+  - The plan appeared 3.4 s after the last edit; the dependence check finished at 16.4 s.
+  - The page shows 5 steps in one flat `<ol>`, with no nested list in the plan and no truncation line.
+  - The first step is "Оккультист: зачаровывать «Maximum Life», пока не предложат «Critical Strike Damage Multiplier» — в среднем 8,1". The last is "Add Affix + Pragmatic Tuning Prism: нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное — в среднем 3".
+  - Screenshot-level description, top to bottom:
+    - The verdict block, on a grey panel: an amber "⚠ Рискованно." followed by "Безопасного маршрута нет…", the dashed "? Зависит от непроверенного правила" badge, "Шанс дойти до цели без потерь: ≈ 22,2 % (оценка)", the reference line "Есть маршрут надёжнее: шанс без потерь ≈ 82,4 % (оценка). Коротким рецептом он не записывается, поэтому здесь не показан.", the dependence line naming "Семейства свойств", and the small estimates note.
+    - The "План" panel: five numbered lines, the same as in the Task 5 notes, each wrapping at most three lines at 1280 px.
+    - Step 4 alone carries the risk mark: an indented pale-amber box with a dark-amber left border, "⚠ Риск: этот шаг может изменить «Critical Strike Chance», «Vulnerable Damage Multiplier»; шанс потери на этом шаге ≈ 77,8 %".
+    - Under the list: "Ожидаемый расход: операций ≈ 17,9 (оценка), призм ≈ 9,7 (оценка).", the collapsed "Подробнее о расходе", and the re-plan hint.
+- A Legendary item (case 4, the pants):
+  - Risky, ≈ 14,5 %, with the reference line at 87,1 % and the dependence line "Chaotic Reroll: во что превращается строка".
+  - 5 steps: Chaotic Reroll + Protector's (one of «Armor», «Resistance to All Elements», with a Focused Reroll + Protector's repair); Chaotic Reroll with no prism, risk-marked (≈ 85,5 %); then three Occultist enchants of "лишнее свойство". There is no Remove Affix on the Legendary item.
+- A safe case (case 6, the junk boots):
+  - "✔ Безопасно", with no chance line and no reference line.
+  - 7 steps, no risk mark, ≈ 14,9 operations and ≈ 14 prisms. Two add steps state the removeAndAdd repair: "если выпало другое — Remove Affix + … , затем снова Add Affix + …; повторять, пока не выпадет нужное".
+- A risky case (case 5, the ring):
+  - Risky, ≈ 34,3 %, with the reference line at 82,4 %.
+  - 7 steps, and only step 3 (Add Affix + Aggressive) carries a risk mark (≈ 65,7 %).
+  - Steps 5 to 7 enchant «Fire Resistance» towards each of the three offensive targets in turn. By the recipe's semantics, a step whose aim is already on the item does nothing, so only one of them runs. The line does not say so; the walk test reads the printed stop condition the same way. This is noted here as a wording observation, not a defect of the criteria.
+- 320 px (the ring), in the light and the dark theme:
+  - There is no horizontal overflow (`scrollWidth − clientWidth` = 0). The list stays one flat numbered list, its lines wrap within the panel, and the risk box keeps its indent.
+  - The dark theme applies (body `rgb(21, 23, 28)`): light text on dark panels, and the risk box dark amber with light text.
+- On every check the page made no request outside its own origin. The only console error was one same-origin 404 on the very first page load (`/favicon.ico`, which the preview server answers with 404: the page has no favicon), logged once per browser run.
+
+Acceptance criteria:
+
+1. Met.
+   - On the page, the ring prints 5 steps (≤ 12) in a flat list (browser check above).
+   - `recipeView.test.ts` › "the player's ring (case 8), every prism at hand": "prints at most 12 steps, whole, ending at the target", "pins the steps in order: operation, prism, affixes" and "starts by removing or changing the four unwanted affixes".
+   - The opening is an Occultist enchant of Maximum Life, Remove Affix of Life on Kill and Fire Resistance, then a Focused Reroll of Strength: all four unwanted affixes are dealt with before the first add.
+   - `components.test.ts`: "has no nested list anywhere in the plan" and "uses none of the forbidden wordings in any printed list", over every regression case and probe.
+2. Met. `recipe.bounds.test.ts` › "prints every case and probe whole, the ring in at most 12 steps". The step counts are in the Task 5 and Task 6 notes: at most 7, none truncated.
+3. Met. `recipeWalk.test.ts`:
+   - "following the printed recipe of every regression case and probe": 10,000 walks each;
+   - "following the printed recipe on a seeded sample of the corpus": 4,000 walks per input; 74 inputs walked in all, cases and probes included (34 safe, 40 risky);
+   - the walker fails any action the printed step does not name, a disagreeing stop condition, an unmarked loss, a loop and a non-goal end;
+   - the measured chances are within 4 standard errors (largest 2.8 SE), and every safe recipe reaches the goal on every walk.
+   - `property.test.ts` walks every safe recipe with every outcome checked. The figures are in the Task 4 notes.
+4. Met, over the class as narrowed at the Task 2 gate.
+   - `recipeSearch.test.ts` › "the search equals the exhaustive reference" (small inputs and 12 corpus items against `testRecipeReference.ts`).
+   - "the pruning keeps the objective (bounds off agree)" on every case and probe.
+   - `recipe.bounds.test.ts` › "finds the same objective with the bounds off on a corpus sample".
+   - The ranking puts a safe recipe first whenever the safe search finds one (`solveCore`, Task 3 notes).
+   - The gap distribution and the reference-line frequency (40 of 81 inputs) are in the Task 6 notes.
+   - The narrowing's own cost against the wider class (at least 12 points on case 8) is recorded at the gate.
+5. Met.
+   - `recipe.test.ts`: "marks a risk only on the step whose own craft can hit a kept row".
+   - `components.test.ts`: "marks risk only on steps whose own craft can hit a kept affix, with one mark per risky step" and "marks exactly the risky steps of a risky recipe".
+   - `recipeView.test.ts`: "marks only a risky step…".
+   - The walk test fails a loss on an unmarked step. On the page, only the step that can hit a kept affix is marked (cases 4, 5 and 8 above).
+6. Met.
+   - The fixture was recorded once with `RECORD_EXACTNESS_FIXTURE=1` on top of `f0e5cec`, `solver: recipe` (Task 7 notes), and the comparison suites pass.
+   - Performance: `perf.test.ts` passes. The three misses (case 5, case 8, the empty amulet) are in `KNOWN_OVER_TARGET`, with the cause measured in the Task 6 notes (`planRisky`, which misses without the recipe search already).
+7. Met: typecheck, test, coverage and build above.
+8. Pending: README and `CLAUDE.md` are Task 9, the next task.
+9. Met: the browser check above.
 
 ## Post-Completion
 

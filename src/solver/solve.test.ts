@@ -27,6 +27,7 @@ import {
 } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { ExpectedMaterials, Recipe, RecipeCraft, SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 const NO_PRISMS: PrismInventory = Object.fromEntries(gameIndex.prisms.map((p) => [p.id, 0]));
 const PROTECTOR = prismId("Protector's Tuning Prism");
@@ -449,7 +450,7 @@ describe('the printed route', () => {
         expect([r.recipe, r.shape, r.alternative, r.reference, r.noRecipe]).toEqual([null, [], null, null, false]);
       }
     },
-    120_000,
+    testTimeout(120_000),
   );
 
   it(
@@ -465,7 +466,7 @@ describe('the printed route', () => {
         if (r.alternative !== null) expectRecipeFigures(`${c.name}, alternative`, r.alternative.recipe, r.alternative.successChance, r.alternative.materials, c.target.affixes);
       }
     },
-    120_000,
+    testTimeout(120_000),
   );
 
   it('names the unrestricted route only when it is clearly better (the reference rule)', () => {
@@ -654,7 +655,7 @@ describe('dependenceChecked', () => {
 });
 
 describe('cost warning', () => {
-  const TIMEOUT_MS = 120_000;
+  const TIMEOUT_MS = testTimeout(120_000);
 
   it('is set only above the threshold, the default or a given one', () => {
     const cheaper = [{ prism: PROTECTOR, operations: 10 }];

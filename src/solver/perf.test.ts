@@ -32,6 +32,7 @@ import { throttleSink } from './progress.ts';
 import { defaultClock } from './protocol.ts';
 import { checkDependence, profileSolve, SOLVE_PHASES, type PhaseTimes } from './solve.ts';
 import type { SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 /** Target for the main result of each regression case, in milliseconds. */
 const CASE_TARGET_MS = 1_000;
@@ -152,7 +153,7 @@ describe('solve performance', () => {
       ].join('\n'),
     );
     if (ASSERT) expect(over).toEqual([]);
-  }, 600_000);
+  }, testTimeout(600_000));
 });
 
 /**
@@ -188,7 +189,7 @@ describe('progress report gaps', () => {
     }
     console.log([`largest gap between raw progress reports${ASSERT ? '' : ' (PERF=off, not asserted)'}:`, ...rows].join('\n'));
     if (ASSERT) expect(over).toEqual([]);
-  }, 600_000);
+  }, testTimeout(600_000));
 });
 
 describe('time of the deferred dependence check', () => {
@@ -203,5 +204,5 @@ describe('time of the deferred dependence check', () => {
       rows.push(`${c.name.padEnd(44)} ${result.verdict.padEnd(16)} ${ms.toFixed(0).padStart(6)} ms  depends on: ${dependsOn.join(', ') || 'nothing'}`);
     }
     console.log(['dependence check time per case and probe (the separate request the page sends after the main result):', ...rows].join('\n'));
-  }, 600_000);
+  }, testTimeout(600_000));
 });

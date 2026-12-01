@@ -31,13 +31,14 @@ import {
   type SampleInput,
 } from './testRecipeWalk.ts';
 import type { Recipe, SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 /** Walks per regression case or probe, and per corpus input. */
 const NAMED_WALKS = 10_000;
 const CORPUS_WALKS = 4_000;
 /** A walk longer than this many actions is a loop. */
 const MAX_ACTIONS = 10_000;
-const TIMEOUT_MS = 300_000;
+const TIMEOUT_MS = testTimeout(300_000);
 
 /**
  * Inputs whose printed chance rests on the abstract model's estimate of a

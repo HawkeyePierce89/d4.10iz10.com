@@ -9,6 +9,7 @@ import { CASES } from './regressionCases.ts';
 import { checkDependence, NO_RECIPE_SHAPE, solve } from './solve.ts';
 import { runSplit } from './testExactness.ts';
 import type { SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 const c = CASES.axe;
 
@@ -769,7 +770,7 @@ describe('worker protocol', () => {
       if (!response.ok || response.kind !== 'solve') throw new Error('expected a solve response');
       expect(response.result).toEqual(direct);
     },
-    60_000,
+    testTimeout(60_000),
   );
 
   it('carries a no-recipe result as plain data, not as an error', () => {
@@ -812,7 +813,7 @@ describe('worker protocol', () => {
         expect(split.recipe, k.name).not.toBeNull();
       }
     },
-    60_000,
+    testTimeout(60_000),
   );
 
   it('carries a result that survives structured cloning unchanged', () => {

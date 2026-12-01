@@ -49,6 +49,7 @@ import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, ALL_PROBES } from './regressionCases.ts';
 import { needsDependenceCheck, solve } from './solve.ts';
 import type { Recipe, SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 // `src` is type-checked without Node's types (it also builds for the
 // browser), so the helpers reach `fs` and the environment untyped: the
@@ -74,9 +75,9 @@ export const RANDOM_CAP = 20_000;
 /** Relative tolerance on numbers. */
 const TOLERANCE = 1e-9;
 /** A named entry with the dependence check can take minutes (the risky path, re-solved per possibility assumption). */
-export const NAMED_TIMEOUT_MS = 600_000;
-/** A random sample on the risky path takes up to about 45 s alone, longer while other files run. */
-export const RANDOM_TIMEOUT_MS = 300_000;
+export const NAMED_TIMEOUT_MS = testTimeout(600_000);
+/** A random sample on the risky path takes up to about 110 s alone (general 140), longer while other files run. */
+export const RANDOM_TIMEOUT_MS = testTimeout(300_000);
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

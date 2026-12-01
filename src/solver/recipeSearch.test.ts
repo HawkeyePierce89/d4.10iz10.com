@@ -18,6 +18,7 @@ import { OPTIMAL } from './risky.ts';
 import { bestReference, enumerateRecipes, type ReferenceRecipe } from './testRecipeReference.ts';
 import { RANDOM_SETS, randomInput } from './testExactness.ts';
 import { setup, type SearchInput as Input, type Setup } from './testRecipeSearch.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 /** Every prism at zero except the named ones. */
 function only(...names: string[]): PrismInventory {
@@ -116,7 +117,7 @@ describe('the recipe search on the regression cases and probes', () => {
       expect(Math.abs(e.evaluation.successChance - on.successChance)).toBeLessThanOrEqual(1e-9);
       close(e.evaluation.operations, on.operations, 1e-8);
     }
-  }, 120_000);
+  }, testTimeout(120_000));
 
   it('is deterministic', () => {
     const s = setup(CASES.pants);

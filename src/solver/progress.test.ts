@@ -13,8 +13,9 @@ import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases
 import { planRisky } from './risky.ts';
 import { checkDependence, profileSolve, solve } from './solve.ts';
 import type { SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
-const TIMEOUT_MS = 300_000;
+const TIMEOUT_MS = testTimeout(300_000);
 
 function recorder(): { reports: SolveProgress[]; sink: (p: SolveProgress) => void } {
   const reports: SolveProgress[] = [];

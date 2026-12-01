@@ -26,6 +26,7 @@ import { ALL_CASES, CASES, NO_PRISMS } from './regressionCases.ts';
 import { solve, solveWithSpecs } from './solve.ts';
 import { recipeWalker, walkRecipe } from './testRecipeWalk.ts';
 import type { Recipe, RecipeCraft, SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 const ASSUMPTION_VARIANTS: readonly Assumptions[] = [
   DEFAULT_ASSUMPTIONS,
@@ -188,7 +189,7 @@ describe('property: a safe result never changes a kept row (criterion 1)', () =>
         expect(safeTypes.size).toBeGreaterThan(gameIndex.itemTypes.length / 3);
         expect(actions).toBeGreaterThan(safe * SAFE_WALKS);
       },
-      300_000,
+      testTimeout(300_000),
     );
   });
 });
@@ -220,7 +221,7 @@ describe('property: recommendations never pick a row inside the Cube', () => {
     }
     expect(solved).toBeGreaterThan(12);
     expect(verdicts.size).toBeGreaterThan(2);
-  }, 120_000);
+  }, testTimeout(120_000));
 
   it('holds for risky recipes and safe-if-you-farm alternatives', () => {
     // Two kept rows and two rows to change on a Legendary Axe: no safe route.

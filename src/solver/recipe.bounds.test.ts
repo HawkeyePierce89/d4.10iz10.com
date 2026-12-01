@@ -33,6 +33,7 @@ import { REFERENCE_MARGIN, solve } from './solve.ts';
 import { setup, unrestrictedWith, type Unrestricted } from './testRecipeSearch.ts';
 import { corpusSample, namedSample, type SampleInput } from './testRecipeWalk.ts';
 import type { SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 /** The most steps the player's ring (case 8) may print. */
 const RING_MAX_STEPS = 12;
@@ -40,7 +41,7 @@ const RING_MAX_STEPS = 12;
 const COST_TOLERANCE = 1e-7;
 /** Every this many corpus inputs with a recipe, the search runs again with its bounds off. */
 const CROSS_CHECK_EVERY = 3;
-const TIMEOUT_MS = 600_000;
+const TIMEOUT_MS = testTimeout(600_000);
 
 interface Row {
   name: string;
