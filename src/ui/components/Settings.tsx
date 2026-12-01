@@ -2,8 +2,9 @@ import type { Dispatch } from 'react';
 import type { GameIndex } from '../../data/gameData.ts';
 import type { Assumptions } from '../../rules/types.ts';
 import type { InventoryInput, PlannerAction } from '../reducer.ts';
-import { STRINGS } from '../strings.ru.ts';
+import { STRINGS } from '../strings.en.ts';
 import { advancedView, footerView, parseCountInput, prismCountsView, settingsView } from '../viewModel.ts';
+import { Icon } from './Icon.tsx';
 
 export interface SettingsProps {
   index: GameIndex;
@@ -73,6 +74,7 @@ export function Advanced(props: SettingsProps) {
   return (
     <details className="advanced">
       <summary>
+        <Icon name="chevron-right" className="toggle-chevron" />
         <h2 className="summary-heading">{view.heading}</h2>
         {view.notice !== null && (
           <span className="advanced-notice">
@@ -81,11 +83,13 @@ export function Advanced(props: SettingsProps) {
           </span>
         )}
       </summary>
-      <p className="hint">{STRINGS.advanced.hint}</p>
-      <Settings {...props} />
-      <footer className="app-footer">
-        {STRINGS.footer.data}: {STRINGS.footer.build} {footer.build}, {STRINGS.footer.commit} <code>{footer.commit}</code> ({footer.repo})
-      </footer>
+      <div className="advanced-body">
+        <p className="hint">{STRINGS.advanced.hint}</p>
+        <Settings {...props} />
+        <footer className="app-footer">
+          {STRINGS.footer.data}: {STRINGS.footer.build} {footer.build}, {STRINGS.footer.commit} <code>{footer.commit}</code> ({footer.repo})
+        </footer>
+      </div>
     </details>
   );
 }

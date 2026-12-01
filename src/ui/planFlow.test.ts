@@ -24,7 +24,7 @@ import {
   type PlanInputs,
 } from './planFlow.ts';
 import type { PlannerState } from './reducer.ts';
-import { STRINGS } from './strings.ru.ts';
+import { STRINGS } from './strings.en.ts';
 
 const A = DEFAULT_ASSUMPTIONS;
 const noop = (): void => {};
@@ -315,6 +315,6 @@ describe('the plan panel of a ready status', () => {
     const html = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status, ...idle }));
     expect(html).toContain(STRINGS.recipe.heading);
     expect(html).toContain('<ol class="recipe-list">');
-    expect(html).not.toContain('Что получилось');
+    expect(html).not.toMatch(/what happened|what did you get/i);
   });
 });

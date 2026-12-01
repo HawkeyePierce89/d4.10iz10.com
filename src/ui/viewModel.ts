@@ -4,12 +4,13 @@
 // here without a DOM.
 //
 // - Every chance and every expected count carries the estimate label, except
-//   inside the printed list, whose lines carry none.
-// - Every verdict has a glyph and a text label, so the states differ
-//   without colour.
+//   inside the printed list, whose lines carry none. The materials summary
+//   prints its two counts as chips followed by one estimate label.
+// - Every verdict has a text label (and, in the component, its own icon), so
+//   the states differ without colour.
 // - A prism shortfall is a non-blocking warning: it never changes the verdict.
 // - The route is the numbered recipe (`recipeView.ts`), one line per step,
-//   with the materials line and the re-plan line under it; nothing on the page asks for the
+//   with the materials summary and the re-plan line under it; nothing on the page asks for the
 //   outcome of a step.
 // - The verdict block holds the verdict line and what the player must act on
 //   (reasons, prisms to farm, the cost warning, shortfalls). The route's
@@ -27,10 +28,10 @@ import type { SolveProgress, SolveStage } from '../solver/progress.ts';
 import { RecipeSearchCapError } from '../solver/recipeSearch.ts';
 import type { ExpectedMaterials, SolveReason, SolveResult, VerdictKind } from '../solver/types.ts';
 import { legalAffixNames } from './affixOptions.ts';
-import { formatChance, formatEstimate, prismName } from './format.ts';
+import { formatApprox, formatChance, formatEstimate, prismName } from './format.ts';
 import type { InventoryInput, PlannerState } from './reducer.ts';
 import { recipeView, type RecipeView } from './recipeView.ts';
-import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS } from './strings.ru.ts';
+import { ASSUMPTION_TEXT, BADGE_TEXT, solveReasonText, stateProblemText, STRINGS } from './strings.en.ts';
 
 // --- Numbers and names ------------------------------------------------------
 
@@ -38,10 +39,9 @@ export { formatChance, formatEstimate, operationName, prismName } from './format
 
 // --- The verdict line --------------------------------------------------------
 
-/** The plan's one verdict line: the verdict's glyph and label, then what it means. */
+/** The plan's one verdict line: the verdict's label, then what it means. */
 export interface VerdictLineView {
   kind: VerdictKind;
-  glyph: string;
   label: string;
   text: string;
 }
@@ -74,9 +74,20 @@ export function materialLines(index: GameIndex, m: ExpectedMaterials): MaterialL
   return lines;
 }
 
-/** The compact materials line under the list: expected operations and prisms. */
-export function materialsLine(m: ExpectedMaterials): string {
-  return STRINGS.materials.line(formatEstimate(m.operations), formatEstimate(m.prisms));
+/** The materials summary under the list: a label, a chip per expected count (operations, prisms) and the estimate label after them. */
+export interface MaterialsSummaryView {
+  label: string;
+  chips: readonly string[];
+  /** The estimate label, `STRINGS.estimate`: it covers both chips. */
+  note: string;
+}
+
+export function materialsSummary(m: ExpectedMaterials): MaterialsSummaryView {
+  return {
+    label: STRINGS.materials.summary,
+    chips: [STRINGS.materials.operationsChip(formatApprox(m.operations)), STRINGS.materials.prismsChip(formatApprox(m.prisms))],
+    note: STRINGS.estimate,
+  };
 }
 
 // --- Reasons ----------------------------------------------------------------
@@ -85,7 +96,7 @@ export function reasonText(index: GameIndex, reason: SolveReason): string[] {
   if (reason.kind === 'invalidItem') return reason.problems.map(stateProblemText);
   if (reason.kind === 'notLegal') {
     const t = index.itemType(reason.itemType);
-    return [solveReasonText(reason, itemTypeLabel(reason.itemType, t?.name ?? reason.itemType))];
+    return [solveReasonText(reason, t?.name ?? reason.itemType)];
   }
   return [solveReasonText(reason, '')];
 }
@@ -126,8 +137,8 @@ export interface ResultView {
   costWarning: CostWarningView | null;
   /** The printed route as a numbered recipe; null for done, impossible and the no-recipe state. */
   list: RecipeView | null;
-  /** The compact materials line under the list; null without a route. */
-  materialsLine: string | null;
+  /** The materials summary under the list; null without a route. */
+  materialsSummary: MaterialsSummaryView | null;
   /** The materials in detail (operations, crafts, enchants, prisms by kind), collapsed; null without a route. */
   materials: readonly MaterialLine[] | null;
   /** "Edit the current item if something unexpected drops": shown under a list; null without one. */
@@ -141,7 +152,7 @@ export interface AlternativeView {
   /** The collapsed block's summary, with the route's chance. */
   heading: string;
   list: RecipeView;
-  materialsLine: string;
+  materialsSummary: MaterialsSummaryView;
 }
 
 function costWarningView(index: GameIndex, result: SolveResult): CostWarningView | null {
@@ -162,7 +173,7 @@ function costWarningView(index: GameIndex, result: SolveResult): CostWarningView
 function alternativeView(index: GameIndex, result: SolveResult): AlternativeView | null {
   const alt = result.alternative;
   if (alt === null || result.verdict !== 'safeNeedsPrisms') return null;
-  return { heading: STRINGS.recipe.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsLine: materialsLine(alt.materials) };
+  return { heading: STRINGS.recipe.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsSummary: materialsSummary(alt.materials) };
 }
 
 export function resultView(index: GameIndex, result: SolveResult): ResultView {
@@ -180,7 +191,7 @@ export function resultView(index: GameIndex, result: SolveResult): ResultView {
     }),
     costWarning: costWarningView(index, result),
     list: result.recipe === null ? null : recipeView(index, result.recipe),
-    materialsLine: result.materials === null ? null : materialsLine(result.materials),
+    materialsSummary: result.materials === null ? null : materialsSummary(result.materials),
     materials: result.materials === null ? null : materialLines(index, result.materials),
     replan: result.recipe === null ? null : STRINGS.recipe.replan,
     alternative: alternativeView(index, result),
@@ -195,7 +206,7 @@ export const PROGRESS_DETAIL_DELAY_MS = 300;
 /** The stages that explore states: only they show the state count. */
 const EXPLORING_STAGES: ReadonlySet<SolveStage> = new Set<SolveStage>(['safeSearch', 'allRoutes', 'prisms']);
 
-const COUNT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+const COUNT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 export interface ProgressDetailView {
   /** The stage name; null before the first report. */
@@ -207,7 +218,7 @@ export interface ProgressDetailView {
 }
 
 export interface ProgressView {
-  /** The short text: "Планирую…". */
+  /** The short text: "Planning…". */
   text: string;
   /** The detail; null for the first `PROGRESS_DETAIL_DELAY_MS` of a request. */
   detail: ProgressDetailView | null;
@@ -292,7 +303,7 @@ export function affixListsView(index: GameIndex, state: Pick<PlannerState, 'item
 /** The collapsed Advanced section's header: its heading, and a notice when a setting is not at its default. */
 export interface AdvancedView {
   heading: string;
-  /** "изменено: 1 правило, заданы запасы 2 призм"; null when every assumption is at its default and every prism count is blank. */
+  /** "1 rule changed, counts set for 2 prisms"; null when every assumption is at its default and every prism count is blank. */
   notice: string | null;
 }
 

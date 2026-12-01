@@ -5,7 +5,7 @@ import { buildIndex, gameData, gameIndex } from '../data/gameData.ts';
 import { item, prismId, target } from '../rules/testUtil.ts';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { App } from './App.tsx';
-import { STRINGS } from './strings.ru.ts';
+import { STRINGS } from './strings.en.ts';
 import { MemoryStorage } from './testStorage.ts';
 import { loadSession, parseSession, saveSession, serializeSession, sessionKey, SESSION_FORMAT, SESSION_KEY_PREFIX } from './session.ts';
 

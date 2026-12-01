@@ -1,74 +1,90 @@
-/* Plain, self-contained styles: system fonts, no web fonts, no remote assets.
- * Colours are tokens; styles.test.ts checks their WCAG contrast in both schemes. */
+/* Self-contained styles: one dark scheme, Inter when the system has it (the
+ * page never loads a font), no remote assets. Sizes follow the page design.
+ * Colours are tokens; styles.test.ts checks their WCAG contrast. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  /* Spacing scale. */
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
+  /* Spacing, each named by its size in pixels at the default font size. */
+  --space-2: 0.125rem;
+  --space-4: 0.25rem;
+  --space-6: 0.375rem;
+  --space-8: 0.5rem;
+  --space-9: 0.5625rem;
+  --space-10: 0.625rem;
+  --space-11: 0.6875rem;
+  --space-12: 0.75rem;
+  --space-14: 0.875rem;
+  --space-16: 1rem;
+  --space-18: 1.125rem;
+  --space-20: 1.25rem;
+  --space-24: 1.5rem;
+  --space-28: 1.75rem;
+  --space-48: 3rem;
+  --space-64: 4rem;
 
-  /* Type scale. */
-  --text-sm: 0.875rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.5rem;
-  --leading: 1.45;
+  /* Type, named the same way. */
+  --text-12: 0.75rem;
+  --text-13: 0.8125rem;
+  --text-14: 0.875rem;
+  --text-16: 1rem;
+  --text-18: 1.125rem;
+  --text-24: 1.5rem;
+  --text-28: 1.75rem;
+  --leading-tight: 1.2;
+  --leading: 1.5;
+  --leading-step: 1.55;
 
-  --radius: 0.5rem;
-  --radius-sm: 0.3rem;
+  --radius-3: 3px;
+  --radius-6: 6px;
+  --radius-8: 8px;
+  --radius-10: 10px;
+  --radius-12: 12px;
+  --radius-round: 999px;
 
-  /* Colours, light scheme. */
-  --color-bg: #ffffff;
-  --color-surface: #f4f5f7;
-  --color-text: #1b1e24;
-  --color-muted: #4a5160;
-  --color-border: #c4c9d1;
-  --color-accent: #1f4fbf;
-  --color-focus: #1f4fbf;
-  --color-button-bg: #e6e9ee;
-  --color-button-text: #1b1e24;
-  --color-button-hover-bg: #d6dbe3;
-  --color-option-active-bg: #dbe5f8;
-  --color-kept-bg: #fff1c7;
-  --color-kept-text: #573a00;
-  --color-warning-bg: #fff4e0;
-  --color-safe: #1d6b2c;
-  --color-farm: #1f4fbf;
-  --color-risky: #8a4a00;
-  --color-impossible: #b0261c;
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 40%);
 
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: var(--text-base);
+  /* Colours: the design's palette. */
+  --color-bg: #0d0f13;
+  --color-surface: #151820;
+  --color-surface-2: #1c2029;
+  --color-border: #272c37;
+  --color-text: #e8eaee;
+  --color-text-soft: #cdd1d9;
+  --color-muted: #8c93a1;
+  --color-accent: #d9534f;
+  /* The accent as text on a card: one step lighter than the design's #d9534f, which gives 4.48:1 there. */
+  --color-accent-text: #da5450;
+  --color-on-accent: #ffffff;
+  --color-warn: #f0a93b;
+  /* Added for the verdicts the design does not draw: safe and done, and safe if you farm (also the kept rows). */
+  --color-safe: #4cc38a;
+  --color-info: #5b9df5;
+  --color-focus: #d9534f;
+
+  /* Tints: a colour mixed into the background it is drawn on, as the
+   * design's translucent fills (8 % fill and 33 % outline for a banner,
+   * 15 % for the risky step's number and the active option). */
+  --color-warn-tint: color-mix(in srgb, var(--color-warn) 8%, var(--color-bg));
+  --color-warn-line: color-mix(in srgb, var(--color-warn) 33%, var(--color-bg));
+  --color-warn-tint-surface: color-mix(in srgb, var(--color-warn) 8%, var(--color-surface));
+  --color-warn-badge: color-mix(in srgb, var(--color-warn) 15%, var(--color-surface));
+  --color-accent-tint: color-mix(in srgb, var(--color-accent) 8%, var(--color-bg));
+  --color-accent-line: color-mix(in srgb, var(--color-accent) 33%, var(--color-bg));
+  --color-accent-tint-surface: color-mix(in srgb, var(--color-accent) 8%, var(--color-surface));
+  --color-safe-tint: color-mix(in srgb, var(--color-safe) 8%, var(--color-bg));
+  --color-safe-line: color-mix(in srgb, var(--color-safe) 33%, var(--color-bg));
+  --color-info-tint: color-mix(in srgb, var(--color-info) 8%, var(--color-bg));
+  --color-info-line: color-mix(in srgb, var(--color-info) 33%, var(--color-bg));
+  --color-kept-tint: color-mix(in srgb, var(--color-info) 10%, var(--color-surface-2));
+  --color-kept-line: color-mix(in srgb, var(--color-info) 40%, var(--color-surface-2));
+  --color-option-active: color-mix(in srgb, var(--color-accent) 15%, var(--color-surface-2));
+  --color-button-hover: color-mix(in srgb, var(--color-text) 6%, var(--color-surface-2));
+
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 100%;
   line-height: var(--leading);
   color: var(--color-text);
   background: var(--color-bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #15171c;
-    --color-surface: #1f232a;
-    --color-text: #e8eaee;
-    --color-muted: #a9b0bc;
-    --color-border: #444b57;
-    --color-accent: #8db4ff;
-    --color-focus: #8db4ff;
-    --color-button-bg: #2c323c;
-    --color-button-text: #e8eaee;
-    --color-button-hover-bg: #3a414d;
-    --color-option-active-bg: #2b3d61;
-    --color-kept-bg: #3b2f0f;
-    --color-kept-text: #ffd98a;
-    --color-warning-bg: #2e2412;
-    --color-safe: #7ad48a;
-    --color-farm: #8db4ff;
-    --color-risky: #f2b35c;
-    --color-impossible: #ff8f85;
-  }
 }
 
 * {
@@ -77,6 +93,7 @@
 
 body {
   margin: 0;
+  font-size: var(--text-14);
   color: var(--color-text);
   background: var(--color-bg);
 }
@@ -86,37 +103,43 @@ h2,
 h3,
 p,
 ul,
-ol {
+ol,
+dl,
+dd {
   margin: 0;
 }
 
 h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-28);
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: var(--leading-tight);
 }
 
 h2 {
-  font-size: var(--text-lg);
-  margin-bottom: var(--space-3);
+  font-size: var(--text-16);
+  font-weight: 600;
+  line-height: var(--leading-tight);
 }
 
 h3 {
-  font-size: var(--text-base);
-  margin: var(--space-4) 0 var(--space-2);
-}
-
-p + p,
-p + ul,
-ul + p {
-  margin-top: var(--space-2);
+  font-size: var(--text-14);
+  font-weight: 600;
+  line-height: var(--leading-tight);
 }
 
 ul,
 ol {
-  padding-left: var(--space-5);
+  padding-left: var(--space-18);
 }
 
 code {
-  font-size: var(--text-sm);
+  font-size: var(--text-12);
+}
+
+.icon {
+  flex: none;
+  display: block;
 }
 
 /* --- Controls -------------------------------------------------------------- */
@@ -128,28 +151,143 @@ select {
   color: var(--color-text);
 }
 
+/* A button: the design's "Start over" (surface, outline, icon beside the text). */
 button {
-  background: var(--color-button-bg);
-  color: var(--color-button-text);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-18);
+  font-size: var(--text-14);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  color: var(--color-text);
+  background: var(--color-surface-2);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-8);
   cursor: pointer;
 }
 
 button:hover {
-  background: var(--color-button-hover-bg);
+  background: var(--color-button-hover);
 }
 
+/* A field: the design's closed dropdown. */
 input[type='text'],
-input[type='search'],
 input[type='number'],
 select {
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2);
   min-width: 0;
+  padding: var(--space-11) var(--space-14);
+  font-size: var(--text-14);
+  line-height: var(--leading-tight);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+}
+
+input::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+
+/* The open dropdown's outline: on the field being used. */
+input[type='text']:focus,
+input[type='number']:focus,
+select:focus {
+  border-color: var(--color-accent);
+}
+
+/* A native select with its own chevron drawn over it. */
+.select {
+  display: grid;
+  align-items: center;
+}
+
+.select > * {
+  grid-area: 1 / 1;
+}
+
+.select select {
+  width: 100%;
+  appearance: none;
+  padding-right: calc(var(--space-14) + var(--space-16) + var(--space-8));
+  cursor: pointer;
+}
+
+.select .icon {
+  justify-self: end;
+  margin-right: var(--space-14);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+select:disabled,
+input:disabled,
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+option {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+/* A native checkbox drawn as the design's box, its check an icon laid over it. */
+.checkbox {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.checkbox > * {
+  grid-area: 1 / 1;
+}
+
+.checkbox input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+  border: 1.5px solid var(--color-muted);
+  border-radius: var(--radius-3);
+  cursor: pointer;
+}
+
+.checkbox input:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.checkbox .icon {
+  color: var(--color-on-accent);
+  stroke-width: 3;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.checkbox input:checked + .icon {
+  visibility: visible;
+}
+
+/* A native radio in the same language: a ring, filled with the accent when chosen. */
+input[type='radio'] {
+  appearance: none;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+  border: 1.5px solid var(--color-muted);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+input[type='radio']:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 2px var(--color-surface-2);
 }
 
 :focus-visible {
@@ -162,7 +300,7 @@ summary {
 }
 
 summary:focus-visible {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-6);
 }
 
 .visually-hidden {
@@ -176,37 +314,52 @@ summary:focus-visible {
 
 .hint,
 .empty {
-  font-size: var(--text-sm);
+  font-size: var(--text-12);
+  line-height: var(--leading);
   color: var(--color-muted);
 }
 
 /* --- Layout ---------------------------------------------------------------- */
 
 .app {
-  max-width: 64rem;
+  max-width: 75rem;
   margin: 0 auto;
-  padding: var(--space-4);
+  padding: var(--space-48) var(--space-64);
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-28);
 }
 
 .app-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--space-4);
+  align-items: center;
+  gap: var(--space-20);
 }
 
-.app-header .hint {
-  margin-top: var(--space-1);
+.app-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.app-title .hint {
+  font-size: var(--text-14);
+}
+
+.reset {
+  flex: none;
 }
 
 .item-line {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-20);
+}
+
+.item-line .field {
+  width: 15rem;
 }
 
 .item-line .hint {
@@ -216,9 +369,16 @@ summary:focus-visible {
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-8);
   min-width: 0;
   max-width: 100%;
+}
+
+.field label {
+  font-size: var(--text-12);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  color: var(--color-muted);
 }
 
 /* A select is as wide as its longest option; on a narrow screen it shrinks to the line instead. */
@@ -229,107 +389,133 @@ summary:focus-visible {
 .columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-4);
-}
-
-@media (max-width: 640px) {
-  .columns {
-    grid-template-columns: 1fr;
-  }
-
-  .app-header {
-    flex-direction: column;
-  }
+  align-items: start;
+  gap: var(--space-20);
 }
 
 .column,
-.card,
-.verdict,
-.route-plan {
+.route-plan,
+.advanced {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: var(--space-4);
+  border-radius: var(--radius-12);
 }
 
 /* --- Affix lists ----------------------------------------------------------- */
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-24);
+  min-width: 0;
+}
 
 .rows {
   list-style: none;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-3);
+  gap: var(--space-12);
 }
 
 .affix-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg);
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-14);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-8);
 }
 
 .affix-row.kept {
-  background: var(--color-kept-bg);
-  color: var(--color-kept-text);
-}
-
-.affix-row.kept {
-  border-color: var(--color-kept-text);
-  font-weight: 600;
+  background: var(--color-kept-tint);
+  box-shadow: inset 0 0 0 1px var(--color-kept-line);
 }
 
 .affix-name {
-  flex: 1 1 auto;
+  flex: 1 1 8rem;
   min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--text-14);
+  font-weight: 500;
+  line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
 
-.enchanted-toggle {
-  font-size: var(--text-sm);
+.kept-mark {
+  display: inline-flex;
+  color: var(--color-info);
 }
 
 .toggle {
   display: inline-flex;
-  gap: var(--space-1);
   align-items: center;
+  gap: var(--space-6);
 }
 
-.remove {
-  padding: 0 var(--space-2);
-  line-height: 1.6;
+.enchanted-toggle {
+  flex: none;
+  font-size: var(--text-12);
+  line-height: var(--leading-tight);
+  color: var(--color-muted);
+  cursor: pointer;
 }
 
-/* The add field: a text input over a listbox of the matching affixes. */
+/* The round remove button: an icon on the row, no fill until hovered. */
+button.remove {
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--color-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-6);
+}
+
+button.remove:hover {
+  color: var(--color-text);
+  background: var(--color-border);
+}
+
+/* The add field: a text input over a listbox of the matching affixes (the design's open dropdown). */
 .affix-combobox {
   position: relative;
 }
 
 .affix-combobox input {
   width: 100%;
+  background: var(--color-bg);
 }
 
-.affix-combobox [role='listbox'] {
+.affix-combobox [role='listbox'],
+.combobox-empty {
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
   z-index: 10;
-  margin: 0;
-  margin-top: var(--space-1);
-  padding: var(--space-1) 0;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-8);
+  box-shadow: var(--shadow-menu);
+}
+
+.affix-combobox [role='listbox'] {
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   max-height: 16rem;
   overflow-x: hidden;
   overflow-y: auto;
   overflow-wrap: anywhere;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
 }
 
 .affix-combobox [role='listbox'][hidden] {
@@ -337,35 +523,44 @@ summary:focus-visible {
 }
 
 .affix-combobox [role='option'] {
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-9) var(--space-10);
+  font-size: var(--text-14);
+  line-height: var(--leading-tight);
+  color: var(--color-text-soft);
+  border-radius: var(--radius-6);
   cursor: pointer;
 }
 
-.affix-combobox [role='option']:hover,
+.affix-combobox [role='option']:hover {
+  background: var(--color-button-hover);
+}
+
 .affix-combobox [role='option'][aria-selected='true'] {
-  background: var(--color-option-active-bg);
+  font-weight: 500;
+  color: var(--color-text);
+  background: var(--color-option-active);
 }
 
 .affix-combobox mark {
-  font-weight: bold;
-  color: inherit;
+  font-weight: 600;
+  color: var(--color-text);
   background: transparent;
 }
 
 .combobox-empty {
-  margin: var(--space-1) 0 0;
+  padding: var(--space-9) var(--space-14);
+  font-size: var(--text-14);
+  line-height: var(--leading-tight);
   color: var(--color-muted);
-  font-size: var(--text-sm);
-}
-
-.affix-list > .hint,
-.affix-list > .problems {
-  margin-top: var(--space-3);
 }
 
 .problems {
-  border-left: 3px solid var(--color-impossible);
-  padding-left: var(--space-4);
+  list-style: none;
+  padding: var(--space-10) var(--space-14);
+  font-size: var(--text-13);
+  color: var(--color-text);
+  background: var(--color-accent-tint-surface);
+  border-radius: var(--radius-8);
 }
 
 /* --- Plan ------------------------------------------------------------------ */
@@ -373,70 +568,180 @@ summary:focus-visible {
 .plan {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-28);
 }
 
+/* A banner: the design's risk banner, coloured by the verdict or neutral for a planning state. */
+.verdict,
 .plan-status {
-  color: var(--color-muted);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-20);
+  border: 1px solid var(--banner-line, var(--color-border));
+  border-radius: var(--radius-10);
+  background: var(--banner-tint, var(--color-surface));
 }
 
-.verdict-line {
-  font-size: var(--text-lg);
+/* A banner of one line centres its icon, as drawn; one with more under the line keeps the icon at the top. */
+.verdict:has(.verdict-line:last-child) {
+  align-items: center;
 }
 
-.verdict-glyph,
-.verdict-label {
-  color: var(--verdict-color, var(--color-text));
+.verdict-icon,
+.status-icon {
+  color: var(--banner-color, var(--color-muted));
 }
 
 .verdict-safe,
 .verdict-done {
-  --verdict-color: var(--color-safe);
+  --banner-color: var(--color-safe);
+  --banner-tint: var(--color-safe-tint);
+  --banner-line: var(--color-safe-line);
 }
 
 .verdict-safeNeedsPrisms {
-  --verdict-color: var(--color-farm);
+  --banner-color: var(--color-info);
+  --banner-tint: var(--color-info-tint);
+  --banner-line: var(--color-info-line);
 }
 
 .verdict-risky {
-  --verdict-color: var(--color-risky);
+  --banner-color: var(--color-warn);
+  --banner-tint: var(--color-warn-tint);
+  --banner-line: var(--color-warn-line);
 }
 
-.verdict-impossible {
-  --verdict-color: var(--color-impossible);
+.verdict-impossible,
+.plan-error {
+  --banner-color: var(--color-accent);
+  --banner-tint: var(--color-accent-tint);
+  --banner-line: var(--color-accent-line);
 }
 
-.warning {
-  border-left: 3px solid var(--color-risky);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-warning-bg);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+.verdict-body,
+.status-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  overflow-wrap: anywhere;
 }
 
-/* A running request: the live status line, then its counters, elapsed time
-   and Cancel button on one wrapping line. */
-.progress-detail,
-.plan-cancelled {
+.verdict-line,
+.plan-status p {
+  font-size: var(--text-14);
+  font-weight: 500;
+  line-height: 1.43;
+}
+
+.verdict-label {
+  font-weight: inherit;
+}
+
+.verdict-body ul {
+  font-size: var(--text-13);
+  color: var(--color-text-soft);
+}
+
+.verdict-body .hint {
+  color: var(--color-muted);
+}
+
+.reasons,
+.farm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  font-size: var(--text-13);
+}
+
+.plan-status {
+  align-items: center;
+  color: var(--color-text);
+}
+
+.plan-empty {
+  color: var(--color-muted);
+}
+
+.plan-status .progress-detail {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-6) var(--space-12);
+  font-size: var(--text-12);
+  font-weight: 400;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.progress-detail {
-  margin-top: var(--space-1);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
+.plan-cancelled {
+  flex-wrap: wrap;
+}
+
+.plan-cancelled p {
+  flex: 1 1 12rem;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+/* A warning box: the design's step risk line (warn tint, icon, warn text). */
+.warning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-10) var(--space-14);
+  font-size: var(--text-13);
+  line-height: 1.25;
+  color: var(--color-warn);
+  background: var(--color-warn-tint);
+  border-radius: var(--radius-8);
+}
+
+.warning ul {
+  color: var(--color-warn);
+}
+
+.warning-line,
+.list-risk,
+.list-truncated {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-10);
 }
 
 /* --- The printed route ------------------------------------------------------ */
 
 .route-plan {
-  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-28);
 }
 
 .route-plan h2 {
-  margin-top: 0;
+  font-size: var(--text-18);
+}
+
+.route-plan .warning {
+  background: var(--color-warn-tint-surface);
 }
 
 /* Long affix and prism names wrap, so the list never scrolls sideways. */
@@ -447,94 +752,327 @@ summary:focus-visible {
 }
 
 .recipe-list {
-  padding-left: var(--space-5);
-  margin: 0;
+  list-style: none;
+  padding: 0;
 }
 
-.list-item + .list-item {
-  margin-top: var(--space-3);
+.list-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  padding: var(--space-12) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.list-item:last-child {
+  border-bottom: 0;
+}
+
+.step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-14);
+}
+
+/* The step's number badge, beside a line that wraps. */
+.step-number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font-size: var(--text-12);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-muted);
+  background: var(--color-surface-2);
+  border-radius: 50%;
+}
+
+.list-item-risky .step-number {
+  color: var(--color-warn);
+  background: var(--color-warn-badge);
 }
 
 .list-item-line {
-  margin: 0;
+  flex: 1 1 auto;
+  font-size: var(--text-14);
+  line-height: var(--leading-step);
+  color: var(--color-text-soft);
 }
 
-.list-risk {
-  margin: var(--space-1) 0 0;
+/* The summary: a label, a chip per expected count, the estimate label. */
+.materials-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding-top: var(--space-16);
+  font-size: var(--text-14);
+  line-height: var(--leading-tight);
+  color: var(--color-muted);
 }
 
-.list-truncated,
-.materials-line,
-.replan,
-.route-plan details {
-  margin-top: var(--space-3);
+.chip {
+  padding: var(--space-6) var(--space-12);
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-6);
 }
 
-details > summary + * {
-  margin-top: var(--space-2);
+.materials-note {
+  font-size: var(--text-12);
 }
 
-.summary-heading {
-  display: inline;
-  font-size: var(--text-base);
-  margin: 0;
+/* A collapsed block's summary: the design's "Cost details" toggle. */
+.route-plan summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) 0;
+  font-size: var(--text-14);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  color: var(--color-accent-text);
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+.toggle-chevron {
+  transition: transform 0.15s ease;
+}
+
+details[open] > summary > .toggle-chevron {
+  transform: rotate(90deg);
+}
+
+.alternative[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
 }
 
 .materials {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-1) var(--space-4);
-  margin: var(--space-2) 0 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-6) var(--space-24);
+  margin: var(--space-4) 0 var(--space-8);
+  padding: var(--space-12) var(--space-14);
+  font-size: var(--text-13);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-8);
 }
 
 .materials div {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-8);
+}
+
+.materials dt {
+  color: var(--color-muted);
 }
 
 .materials dd {
-  margin: 0;
+  flex: none;
+  white-space: nowrap;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.replan {
+  padding-top: var(--space-4);
 }
 
 /* --- Advanced -------------------------------------------------------------- */
 
-.advanced {
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-4);
+.advanced > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-20) var(--space-24);
+  color: var(--color-muted);
+  list-style: none;
+}
+
+.summary-heading {
+  color: var(--color-text);
 }
 
 .advanced-notice {
-  margin-left: var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--color-kept-text);
-  background: var(--color-kept-bg);
-  padding: 0 var(--space-2);
-  border-radius: 999px;
+  padding: var(--space-2) var(--space-8);
+  font-size: var(--text-12);
+  color: var(--color-warn);
+  background: var(--color-warn-tint-surface);
+  border-radius: var(--radius-round);
+}
+
+.advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: 0 var(--space-24) var(--space-24);
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.settings h3 {
+  padding-top: var(--space-8);
 }
 
 .prism-counts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-2) var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-12) var(--space-20);
+}
+
+.prism-counts input {
+  background: var(--color-bg);
 }
 
 .assumption {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  margin: 0 0 var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-14) var(--space-16);
+  background: var(--color-surface-2);
+  border: 0;
+  border-radius: var(--radius-8);
+}
+
+/* The legend sits inside the box rather than on its edge. */
+.assumption legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-size: var(--text-14);
+  font-weight: 600;
 }
 
 .assumption .toggle {
   display: flex;
-  margin: var(--space-1) 0;
+  align-items: flex-start;
+  gap: var(--space-8);
+  font-size: var(--text-13);
+  line-height: 1.4;
+  color: var(--color-text-soft);
+  cursor: pointer;
+}
+
+.assumption .toggle input {
+  margin-top: var(--space-2);
 }
 
 .app-footer {
-  margin-top: var(--space-5);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--color-border);
   /* The data commit hash is one long word; it wraps rather than widen the page. */
   overflow-wrap: anywhere;
-  font-size: var(--text-sm);
+  font-size: var(--text-12);
   color: var(--color-muted);
+}
+
+/* --- Narrow screens: the mobile design, one column (last, so it overrides the rules above) --- */
+
+@media (max-width: 640px) {
+  .columns {
+    grid-template-columns: 1fr;
+    gap: var(--space-16);
+  }
+
+  .app {
+    padding: var(--space-28) var(--space-20);
+    gap: var(--space-20);
+  }
+
+  /* The header stacks: the title block, then the reset button at its own width. */
+  .app-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-16);
+  }
+
+  h1 {
+    font-size: var(--text-24);
+  }
+
+  /* The item line stacks: each field at full width, then the rarity hint. */
+  .item-line {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-16);
+  }
+
+  .item-line .field {
+    width: auto;
+  }
+
+  .item-line .hint {
+    flex: none;
+  }
+
+  .column {
+    padding: var(--space-16);
+  }
+
+  .route-plan {
+    padding: var(--space-20);
+  }
+
+  /* The mobile design's short labels: "Occultist" beside the box and no
+     "(estimate)" after the chips. Both stay in the markup for screen readers. */
+  .toggle-lead,
+  .materials-note {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The summary stacks: the label, then each chip at its own width. */
+  .materials-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-10);
+  }
+
+  .advanced > summary {
+    padding: var(--space-16);
+  }
+
+  .advanced-body {
+    padding: 0 var(--space-16) var(--space-16);
+  }
+}
+
+/* Under 340 px: beside the enchanted toggle a kept affix's name has under
+   90 px (79 px at 320 px) and breaks inside a long word ("Regeneration" is
+   88 px), so the toggle moves under the name and the remove button stays on
+   the name's line. */
+@media (max-width: 339px) {
+  .affix-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: var(--space-4);
+  }
+
+  .affix-row .enchanted-toggle {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    max-width: none;
+    padding-bottom: var(--space-6);
+  }
 }

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useState } from 'react';
 import { matchRanges, searchAffixes } from '../affixOptions.ts';
 import { activeIn, COMBOBOX_INITIAL, comboboxStep, type ComboboxEvent, type ComboboxState } from '../combobox.ts';
-import { STRINGS } from '../strings.ru.ts';
+import { STRINGS } from '../strings.en.ts';
 
 /** The DOM id of the option at `index` of the combobox `id`. */
 export function comboboxOptionId(id: string, index: number): string {
@@ -16,7 +16,7 @@ function shownActive(state: ComboboxState, matches: readonly string[]): number {
 export interface AffixComboboxViewProps {
   /** Prefix of the field's DOM ids. */
   id: string;
-  /** Accessible label of the field, e.g. "Добавить свойство". */
+  /** Accessible label of the field, e.g. "Add an affix". */
   label: string;
   state: ComboboxState;
   /** The options shown for the current query. */
@@ -103,7 +103,7 @@ export function comboboxHandler(
 }
 
 export interface AffixComboboxProps {
-  /** Accessible label of the field, e.g. "Добавить свойство". */
+  /** Accessible label of the field, e.g. "Add an affix". */
   label: string;
   /** The affix names it offers (already filtered to what is legal here). */
   options: readonly string[];

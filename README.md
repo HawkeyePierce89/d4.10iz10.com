@@ -2,7 +2,7 @@
 
 A static, client-side site that finds the safest route from a Barbarian item you have to the item you want, using the Horadric Cube and the Occultist.
 
-You describe the item in two lists. The left list holds the affixes the item has now (up to four, one of them possibly enchanted at the Occultist). The right list holds the affixes you want. You can also tell the site which prisms you have, and you select the item's rarity. The site then prints the whole route, from the item you have to the target, as a short straight recipe: a numbered list of steps you do top to bottom, written the way a knowledgeable friend would write it. Each step is finished before the next one starts, and the only condition a step carries is about its own result ("если выпало другое"). Each step gives the operation, the prism (or the Occultist), the affixes it applies to, what it needs and what to do when something else drops. Repeats are folded into an average, "any of" is stated, and risky steps are marked. You follow the recipe in game without reporting anything back. When something unexpected drops, you edit the current item and the plan is recomputed from it.
+You describe the item in two lists. The left list holds the affixes the item has now (up to four, one of them possibly enchanted at the Occultist). The right list holds the affixes you want. You can also tell the site which prisms you have, and you select the item's rarity. The site then prints the whole route, from the item you have to the target, as a short straight recipe: a numbered list of steps you do top to bottom, written the way a knowledgeable friend would write it. Each step is finished before the next one starts, and the only condition a step carries is about its own result ("if something else rolls"). Each step gives the operation, the prism (or the Occultist), the affixes it applies to, what it needs and what to do when something else drops. Repeats are folded into an average, "any of" is stated, and risky steps are marked. You follow the recipe in game without reporting anything back. When something unexpected drops, you edit the current item and the plan is recomputed from it.
 
 ### Kept and expendable rows
 
@@ -57,7 +57,7 @@ Remaining ties break on a fixed canonical order of the steps. There is no cost m
 
 **The search** (`src/solver/recipeSearch.ts`) is exact over the class: a depth-first branch-and-bound over beliefs (the distributions over the items a recipe can be at when a step starts), memoised, and pruned only by admissible bounds from π\* (its maximal chance, its minimal safe operations). The same belief reached by different step orders differs by a few rounding errors; the memo reuses a searched belief's best rest on such a near belief only within a margin the search measured there (the distance at which none of its comparisons could turn), so the result is, bit for bit, the one a memo reused only on identical beliefs gives, at a quarter of its time on the slowest entries. A rule or bound that could change the result is not used. A recipe has at most 20 steps (`RECIPE_MAX_STEPS`). A deterministic cap of 1,000,000 expanded beliefs (`RECIPE_NODE_CAP`) is a safety net, not a cut: reaching it is an error, and no regression case, probe or corpus input reaches it. The tests compare the search with an exhaustive enumerator on small inputs (`src/solver/testRecipeReference.ts`) and with the search with its bounds off on the cases, the probes and a corpus sample.
 
-**The reference.** The printed recipe is compared with π\* over the same prisms. When π\* is safe and the recipe is not (or the recipe needs farming and π\* is safe with the prisms at hand), or when π\*'s chance beats the recipe's by more than one point (`REFERENCE_MARGIN` in `src/solver/solve.ts`), the result carries π\*'s verdict and chance as `reference`. The page does not show it: π\* cannot be written as a short recipe, and the verdict block holds only the verdict and what the player acts on. The verdict lines of a printed risky or farmed recipe speak of the recipe ("Безопасного короткого рецепта нет…", "Безопасный рецепт есть, но…"), so they never deny a better unrestricted route. On the 81 measured inputs (the regression cases and probes and 70 seeded random items; `src/solver/recipe.bounds.test.ts` logs the figures) a result carries it on 40: on 2 of the 39 safe recipes, both farmed with a safe route at hand, and on 38 of the 42 risky ones.
+**The reference.** The printed recipe is compared with π\* over the same prisms. When π\* is safe and the recipe is not (or the recipe needs farming and π\* is safe with the prisms at hand), or when π\*'s chance beats the recipe's by more than one point (`REFERENCE_MARGIN` in `src/solver/solve.ts`), the result carries π\*'s verdict and chance as `reference`. The page does not show it: π\* cannot be written as a short recipe, and the verdict block holds only the verdict and what the player acts on. The verdict lines of a printed risky or farmed recipe speak of the recipe ("There is no safe short recipe…", "There is a safe recipe, but…"), so they never deny a better unrestricted route. On the 81 measured inputs (the regression cases and probes and 70 seeded random items; `src/solver/recipe.bounds.test.ts` logs the figures) a result carries it on 40: on 2 of the 39 safe recipes, both farmed with a safe route at hand, and on 38 of the 42 risky ones.
 
 **No recipe.** When π\* has a route but the class has none, the page prints no list. The verdict and the prisms to farm are π\*'s (safe if you farm, with the smallest set, when π\* is safe only with missing prisms; risky with the likeliest smallest set when its route needs them), and one plain line says that no short recipe was found for this item. This is a gap of the class, not a verdict of its own; no regression case, probe or corpus input is in this state.
 
@@ -87,26 +87,26 @@ The page reads top to bottom:
 - one line with the item type and the rarity;
 - two columns: the current affixes on the left and the wanted affixes on the right (one column below about 640 px). Each affix is one compact row with a remove button; a kept affix carries a lock mark and its own colour in both lists. A current row also has a small toggle for "enchanted at the Occultist" (at most one row). Each list adds affixes through one autocomplete field (a WAI-ARIA combobox) that offers only the affixes legal on the item type and not yet in the list, with the typed parts marked in each name. Typing or focusing opens the list; ArrowDown and ArrowUp move through it (wrapping around); Enter adds the highlighted affix, or the only match when exactly one fits; a click or tap on an option adds it; Escape closes the list and keeps the text; Tab closes it without adding. Free text is never added. An affix is never changed in place, it is removed and another added;
 - the plan: one verdict line, followed by what belongs to the verdict (the no-recipe line, the reasons, the prisms to farm, the cost and shortfall warnings) and nothing else: no success chance, no line about a better unrestricted route, no unverified-rule badge or list and no note about estimates; then the recipe as a numbered list (see below). The list appears as soon as the plan is computed, without a click;
-- a collapsed **"Дополнительно"** (Advanced) section with the prism counts, the unverified rules and the data footer. Its header stays plain while everything is at its default. When a rule is changed or a prism count is entered, it shows a short notice, for example "изменено: 1 правило, заданы запасы 2 призм", so a setting that changes the plan is never hidden.
+- a collapsed **"Advanced"** section with the prism counts, the unverified rules and the data footer. Its header stays plain while everything is at its default. When a rule is changed or a prism count is entered, it shows a short notice, for example "1 rule changed, counts set for 2 prisms", so a setting that changes the plan is never hidden.
 
 ### The printed recipe
 
-The plan is one flat numbered list, one short line per step, with no nested list. Each line states the operation and the prism, or the Occultist, then the affixes the step acts on and when it is done. Game names stay in English; the connecting text is Russian. The step wordings:
+The plan is one flat numbered list, one short line per step, with no nested list. Each line states the operation and the prism, or the Occultist, then the affixes the step acts on and when it is done. Game names are as the data file has them. The wordings follow the page design. The step wordings:
 
-- a removal, with its count when it is fixed ("Remove Affix + Protector's Tuning Prism: «Life on Kill», «Fire Resistance» — 2 раза"), or "повторять, пока все они не уйдут";
-- a change, repeated until a wanted affix drops ("повторять, пока не выпадет …"), or, when it has its own repair, its aim once ("нужно …") and then the repair;
-- an Add with its aim and its repair: "нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное", or, for a removal repair, "…, затем снова Add Affix + …; повторять, пока не выпадет нужное";
-- an aim of several affixes at once, since the item already holds some of them: "на предмете нужно 2 из …" or "повторять, пока на предмете не будет 2 из …";
-- an Occultist enchant: "зачаровывать «Maximum Life», пока не предложат «Critical Strike Damage Multiplier»";
-- an Occultist lock: "закрепить …", or "закрепить полученное свойство" after an "any of" step.
+- a removal, with its count when it is fixed ("Remove Affix + Protector's Tuning Prism: “Life on Kill”, “Fire Resistance” — 2 times"), or "repeat until all of them are gone";
+- a change, repeated until a wanted affix drops ("repeat until … appears"), or, when it has its own repair, its aim once ("need …") and then the repair;
+- an Add with its aim and its repair: "need “Cooldown Reduction”; if something else rolls — Focused Reroll + Pragmatic Tuning Prism, repeat until the right one appears", or, for a removal repair, "…, then Add Affix + … again; repeat until the right one appears";
+- an aim of several affixes at once, since the item already holds some of them: "the item needs 2 of …" or "repeat until the item has 2 of …";
+- an Occultist enchant: "enchant “Maximum Life” until “Critical Strike Damage Multiplier” is offered";
+- an Occultist lock: "lock …", or "lock the obtained affix" after an "any of" step.
 
-A step repeated a varying number of times ends with its average number of tries ("— в среднем 4,5"); a fixed count above one is "— 2 раза".
+A step repeated a varying number of times ends with its average number of tries ("— 4.5 on average"); a fixed count is "— 1 time" or "— 2 times".
 
-The affixes a step acts on are the starting item's own names. An unwanted affix a roll left along the way is "выпавшее свойство". A step that acts on one unwanted row, where earlier rolls decide which one it is, says "лишнее свойство", and the row locked at the Occultist is "закреплённое свойство". Names are never shortened: an aim lists every affix it means.
+The affixes a step acts on are the starting item's own names. An unwanted affix a roll left along the way is "the rolled affix". A step that acts on one unwanted row, where earlier rolls decide which one it is, says "the extra affix", and the row locked at the Occultist is "the locked affix". Names are never shortened: an aim lists every affix it means.
 
 Only a step whose own crafts can change a kept affix carries a risk mark, inside its list item: the kept affixes it can hit and the estimated chance of losing one in that step. No per-outcome percentage is shown. Below the list:
 
-- one compact materials line (expected operations and prisms), with the per-prism detail in a collapsed block;
+- one compact materials summary (expected operations and prisms as two chips, followed by "(estimate)", which narrow screens hide as the mobile design does), with the per-prism detail in a collapsed block;
 - the truncation line, when steps were left out (see below);
 - the order and re-plan line: the steps run in order, a step whose aim is already on the item when you reach it is skipped, and if something unexpected drops, edit the current item and the plan is recomputed.
 
@@ -116,35 +116,35 @@ The page prints at most 20 steps (`MAX_RECIPE_STEPS` in `src/solver/recipe.ts`),
 
 The rare ring with four affixes (regression case 8), every prism at hand, prints:
 
-1. Оккультист: зачаровывать «Maximum Life», пока не предложат «Critical Strike Damage Multiplier» — в среднем 8,1
-2. Remove Affix + Protector's Tuning Prism: «Life on Kill», «Fire Resistance» — 2 раза
-3. Focused Reroll + Aggressive Tuning Prism: «Strength», выпавшее свойство — повторять, пока на предмете не будет 2 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier» — в среднем 4,5
-4. Add Affix + Aggressive Tuning Prism: на предмете нужно 3 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier»; если выпало другое — Focused Reroll + Aggressive Tuning Prism, повторять, пока не выпадет нужное — в среднем 2,6 (risk mark: «Critical Strike Chance», «Vulnerable Damage Multiplier», ≈ 77,8 %)
-5. Add Affix + Pragmatic Tuning Prism: нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное — в среднем 3
+1. Occultist: enchant “Maximum Life” until “Critical Strike Damage Multiplier” is offered — 8.1 on average
+2. Remove Affix + Protector's Tuning Prism: “Life on Kill”, “Fire Resistance” — 2 times
+3. Focused Reroll + Aggressive Tuning Prism: “Strength”, the rolled affix — repeat until the item has 2 of “Critical Strike Chance”, “Critical Strike Damage Multiplier”, “Vulnerable Damage Multiplier” — 4.5 on average
+4. Add Affix + Aggressive Tuning Prism: the item needs 3 of “Critical Strike Chance”, “Critical Strike Damage Multiplier”, “Vulnerable Damage Multiplier”; if something else rolls — Focused Reroll + Aggressive Tuning Prism, repeat until the right one appears — 2.6 on average (risk mark: “Critical Strike Chance”, “Vulnerable Damage Multiplier”, ≈ 77.8%)
+5. Add Affix + Pragmatic Tuning Prism: need “Cooldown Reduction”; if something else rolls — Focused Reroll + Pragmatic Tuning Prism, repeat until the right one appears — 3 on average
 
 Its chance is about 22.2 %, against 82.4 % for the unrestricted route; the page shows neither figure, only the step's risk mark.
 
-The list's lines carry no "(оценка)"; every other chance and expected count on the page keeps the label. The styles have light and dark colour schemes (`prefers-color-scheme`) with text contrast of at least 4.5:1 (checked by `src/ui/styles.test.ts`) and visible focus outlines.
+The list's lines carry no "(estimate)"; every other chance and expected count on the page keeps the label. The page has one dark colour scheme, with text contrast of at least 4.5:1 and icons and marks of at least 3:1 (checked by `src/ui/styles.test.ts`) and visible focus outlines. It asks for the Inter font but never loads one: without Inter installed it falls back to the system font.
 
 ### While the plan is computed
 
-While a plan is being computed the page says "Планирую…". After 300 ms, so a fast solve flashes nothing, it adds what the solver is doing and a "Отмена" (Cancel) button:
+While a plan is being computed the page says "Planning…". After 300 ms, so a fast solve flashes nothing, it adds what the solver is doing and a "Cancel" button:
 
-- the stage: "Ищу безопасный маршрут" (the search through safe actions with the prisms at hand), "Просматриваю все маршруты, включая рискованные", "Оцениваю шанс рискованного маршрута", "Считаю расход рискованного маршрута" (the cost search over the routes of maximal chance), "Сравниваю варианты с недостающими призмами" and "Составляю список шагов" (the recipe search, one pass per 256 beliefs expanded);
-- in the exploring stages, the number of states examined so far ("Просмотрено состояний: N"). It has no total, because the size of the state space is not known in advance, so there is no percentage and no "N из M";
-- the pass of the running iteration ("Проход N"), whenever the stage has one;
+- the stage: "Looking for a safe route" (the search through safe actions with the prisms at hand), "Exploring every route, risky ones included", "Estimating the risky route's chance", "Counting the risky route's cost" (the cost search over the routes of maximal chance), "Comparing options with missing prisms" and "Writing the list of steps" (the recipe search, one pass per 256 beliefs expanded);
+- in the exploring stages, the number of states examined so far ("States explored: N"). It has no total, because the size of the state space is not known in advance, so there is no percentage and no "N of M";
+- the pass of the running iteration ("Pass N"), whenever the stage has one;
 - no running chance: the success-chance iteration's running value bounds π\*'s chance, not the printed recipe's, so it is no lower bound on the chance the plan will show, and only the pass is shown;
-- the elapsed time in whole seconds ("Прошло N с").
+- the elapsed time in whole seconds ("N s elapsed").
 
 The stage sits in a polite live region, so a screen reader announces a stage change; the counters and the elapsed time sit beside it, outside the region.
 
-"Отмена" stops the solve and shows "Расчёт отменён." with a "Рассчитать снова" (run again) button, which runs the same solve from the start. Any edit plans afresh.
+"Cancel" stops the solve and shows "Planning cancelled." with a "Plan again" button, which runs the same solve from the start. Any edit plans afresh.
 
 ### Interface and session
 
-The interface is in Russian. Affix, prism, recipe and operation names are shown in English, exactly as the game client shows them. Item types are shown with a Russian label and the English name in brackets.
+The interface is in English, in one language with no switcher; where the page design has the copy, the page uses its wording. Affix, prism, recipe, operation and item-type names are shown exactly as the game client shows them. Numbers use a decimal point ("≈ 20.6"), names are in curly quotes (“Thorns”). The enchanted toggle reads "Enchanted by Occultist", shortened to "Occultist" on narrow screens (its accessible name stays whole, and its title explains it).
 
-The session is saved in `localStorage` under a key that includes the data version. A session saved for another data version, or in an older format (such as one from before the corrected rarity rule, or from before the kept-row model, with Greater Affix and protection flags), is discarded on load. The reset button clears the item, the target and the settings. The collapsed Advanced section (Дополнительно) ends with the game build and the d4data commit the data came from.
+The session is saved in `localStorage` under a key that includes the data version. A session saved for another data version, or in an older format (such as one from before the corrected rarity rule, or from before the kept-row model, with Greater Affix and protection flags), is discarded on load. The reset button clears the item, the target and the settings. The collapsed Advanced section ends with the game build and the d4data commit the data came from.
 
 The page makes no network requests at runtime: the game data is bundled into the JavaScript.
 
@@ -178,7 +178,7 @@ npm run preview        # serve dist/ locally
 - `src/data/`: the data file schema, the generated `barbarian.json` and the indexes built from it.
 - `src/rules/`: the game rules on concrete items: assumptions, row classification, legal actions with their outcomes, target checks.
 - `src/solver/`: the abstract state space, exploration, the safe and risky verdicts, cost ranking, the printed recipe (`recipe.ts`: the recipe model, its semantics, admissibility, exact evaluation and the step cap; `recipeSearch.ts`: the exact search over the canonical class), progress reporting (`progress.ts`: the stages and the reporter the solver's loops feed) and the Web Worker client.
-- `src/ui/`: React components, a pure reducer, view model, recipe view (`recipeView.ts`: a recipe as one Russian line per step, laid out by the hook-free `RecipeList`) and plan flow (`planFlow.ts`: the solve, its progress, cancel and retry), the affix combobox's logic (`combobox.ts`), the Russian string table and session persistence.
+- `src/ui/`: React components, a pure reducer, view model, recipe view (`recipeView.ts`: a recipe as one English line per step, laid out by the hook-free `RecipeList`) and plan flow (`planFlow.ts`: the solve, its progress, cancel and retry), the affix combobox's logic (`combobox.ts`), the English string table (`strings.en.ts`) and session persistence.
 
 `src/rules` and `src/solver` do not depend on the UI or React. They contain no affix, prism, recipe or item-type names. Everything game-specific comes from the generated data file.
 

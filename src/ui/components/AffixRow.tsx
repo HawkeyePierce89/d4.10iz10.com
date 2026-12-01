@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import type { AffixRowView } from '../viewModel.ts';
+import { Icon } from './Icon.tsx';
 import { KeptMark } from './KeptMark.tsx';
 
 export interface AffixRowProps {
   row: AffixRowView;
-  /** Accessible label of the remove button, e.g. "Убрать «Strength» с предмета". */
+  /** Accessible label of the remove button, e.g. "Remove “Strength” from the item". */
   removeLabel: string;
   onRemove: () => void;
   /** Controls between the name and the remove button (the enchanted toggle). */
@@ -21,7 +22,7 @@ export function AffixRow({ row, removeLabel, onRemove, children }: AffixRowProps
       </span>
       {children}
       <button type="button" className="remove" aria-label={removeLabel} title={removeLabel} onClick={onRemove}>
-        <span aria-hidden="true">✕</span>
+        <Icon name="x" />
       </button>
     </li>
   );

@@ -2,7 +2,7 @@ import type { Dispatch } from 'react';
 import type { GameIndex } from '../../data/gameData.ts';
 import type { ItemState, Target } from '../../rules/types.ts';
 import type { PlannerAction } from '../reducer.ts';
-import { STRINGS } from '../strings.ru.ts';
+import { STRINGS } from '../strings.en.ts';
 import { affixListsView } from '../viewModel.ts';
 import { AffixCombobox } from './AffixCombobox.tsx';
 import { AffixRow } from './AffixRow.tsx';
