@@ -3,7 +3,7 @@ import { gameIndex } from '../data/gameData.ts';
 import { ctxWith, item, target } from '../rules/testUtil.ts';
 import type { ItemState, Target } from '../rules/types.ts';
 import { buildContext, toAbstract } from './abstract.ts';
-import { evaluatePolicy, lexicographicSsp, planSafe, policyValues, policyValuesOf, safeOperationsFrom } from './cost.ts';
+import { evaluatePolicy, lexicographicSsp, planSafe, policyValues, policyValuesOf } from './cost.ts';
 import { explore } from './explore.ts';
 import { FAIL, type MdpAction } from './mdp.ts';
 import { makeRng } from '../test/prng.ts';
@@ -164,43 +164,11 @@ describe('safe plan', () => {
   });
 });
 
-describe('safe operations from a start', () => {
-  it('gives the safe plan’s expected operations there, or null outside its winning set, on random MDPs', () => {
-    const rng = makeRng(11);
-    let compared = 0;
-    for (let i = 0; i < 300; i++) {
-      const m = randomMdp(rng, rng.int(2, 14));
-      const plan = planSafe(m);
-      for (let s = 0; s < m.goal.length; s++) {
-        const ops = safeOperationsFrom(m, s);
-        if (plan.win.win[s] !== true) {
-          expect(ops).toBeNull();
-          continue;
-        }
-        const expected = plan.ssp.operations[s] ?? Infinity;
-        expect(ops).not.toBeNull();
-        expect(Math.abs((ops ?? 0) - expected)).toBeLessThanOrEqual(1e-9 * Math.max(1, expected));
-        compared++;
-      }
-    }
-    expect(compared).toBeGreaterThan(100);
-  });
-
-  it('gives the safe plan’s expected operations at the start of a real graph', () => {
-    const c = CASES.junkBoots;
-    const actx = buildContext(ctxWith(), c.state, c.target, ALL_PRISMS);
-    const start = toAbstract(actx, c.state);
-    const g = explore(actx, start, undefined, (a) => a.safe);
-    const expected = planSafe(g).ssp.operations[g.start] ?? Infinity;
-    expect(safeOperationsFrom(g, g.start)).toBeCloseTo(expected, 6);
-  });
-});
-
 describe('computed policy on real items', () => {
   const cases: [string, ItemState, Target][] = [
     ['Axe with a kept Strength', item('Axe', ['Strength', 'Life On Hit']), target('Strength', 'Weapon Damage', 'Maximum Life')],
     ['Boots with a kept Strength', item('Boots', ['Strength', 'Maximum Life', 'Armor']), target('Strength', 'Movement Speed', 'Maximum Life')],
-    ['full Legendary Axe', item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']), target('Strength', 'Weapon Damage')],
+    ['full Legendary Axe', item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'), target('Strength', 'Weapon Damage')],
   ];
 
   for (const [name, state, t] of cases) {

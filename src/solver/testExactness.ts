@@ -4,12 +4,18 @@
 // fixture file and the tolerant comparison. Not imported by app code.
 //
 // Every later solver speed-up must leave fresh-solve results unchanged. The
-// reference is `fixtures/exactness.json`, recorded once from the kept-row
-// model's solver, after every solver change of that model, and never
-// re-recorded from a later optimisation. (The v1 fixture, from commit
-// 95b18af, was retired when the kept-row model changed results on purpose.)
-// If the corpus has to change, record it from the recording solver (see the
-// fixture's `note`) in a separate git worktree:
+// reference is `fixtures/exactness.json`, recorded once from the recording
+// solver, after its last solver change, and never re-recorded from a later
+// optimisation. (The v1 fixture, from commit 95b18af, was retired when the
+// kept-row model changed results on purpose; the kept-row fixture, from
+// commit 244c4a8, when the corrected Legendary rule did; the list model's
+// fixture, recorded on top of commit 3596726, when the printed route became
+// a straight recipe; the recipe model's first recording, on top of commit
+// f0e5cec, when the locked-row naming fix changed the affixes four entries'
+// steps name.) The recipe model's fixture (`solver: recipe`) was recorded on
+// top of commit 937064f, the final recipe solver. If the corpus
+// has to change, record it from the recording solver (see the fixture's
+// `note`) in a separate git worktree:
 //
 //   RECORD_EXACTNESS_FIXTURE=1 npx vitest run src/solver/exactness.test.ts
 //
@@ -21,11 +27,11 @@
 // - seeded random samples without the dependence check
 //   (`exactness.test.ts`), in two sets that both cover every item type:
 //   general random items, targets, prism inventories and assumptions
-//   (`randomStart`), and full Legendary items whose target keeps two or three
-//   of their rows (`randomKeptStart`), which reach the risky and farming
-//   paths. A seed whose solve hits the state cap, or whose item already meets
-//   its target, is skipped at recording time and the next seed is used, so
-//   every recorded sample is a real comparison.
+//   (`randomStart`), and full four-row items, Legendary or not, whose target
+//   keeps two or three of their rows (`randomKeptStart`), which reach the
+//   risky and farming paths. A seed whose solve hits the state cap, or whose
+//   item already meets its target, is skipped at recording time and the next
+//   seed is used, so every recorded sample is a real comparison.
 //
 // Each entry stores its inputs too. Compare mode regenerates every input
 // from its definition (or seed) and checks it against the stored one, so a
@@ -41,9 +47,11 @@ import type { Assumptions, ItemState, PrismInventory, Target } from '../rules/ty
 import { makeRng, type Rng } from '../test/prng.ts';
 import { randomAssumptions, randomInventory, randomKeptStart, randomStart, type Start } from '../test/randomItems.ts';
 import { defaultClock, handleSolveRequest, type ProgressMessage } from './protocol.ts';
+import { ExplorationCapError } from './explore.ts';
 import { ALL_CASES, ALL_PROBES } from './regressionCases.ts';
 import { needsDependenceCheck, solve } from './solve.ts';
-import type { SolveResult } from './types.ts';
+import type { Recipe, SolveResult } from './types.ts';
+import { testTimeout } from './testTimeouts.ts';
 
 // `src` is type-checked without Node's types (it also builds for the
 // browser), so the helpers reach `fs` and the environment untyped: the
@@ -60,18 +68,18 @@ const FIXTURE_PATH = new URL('./fixtures/exactness.json', import.meta.url);
 /** Record mode: `exactness.test.ts` writes the fixture and the other files compare nothing. */
 export const RECORD = env.RECORD_EXACTNESS_FIXTURE === '1';
 /** The solver the fixture holds; compare mode checks it. */
-export const FIXTURE_SOLVER = 'kept-row';
+export const FIXTURE_SOLVER = 'recipe';
 export const FIXTURE_NOTE =
-  'Kept-row model solver results, recorded once by src/solver/exactness.test.ts (RECORD_EXACTNESS_FIXTURE=1) after every solver change of the kept-row model (on top of commit 244c4a8). Never re-record from a later optimisation; to change the corpus, record from that solver in a separate git worktree.';
+  'Recipe model solver results (the printed straight recipe), recorded once by src/solver/exactness.test.ts (RECORD_EXACTNESS_FIXTURE=1) from the final recipe solver (on top of commit 937064f, the locked-row naming fix). Never re-record from a later solver; to change the corpus, record from that solver in a separate git worktree.';
 
 /** State cap of the random solves; a solve beyond it is skipped at recording time. */
 export const RANDOM_CAP = 20_000;
 /** Relative tolerance on numbers. */
 const TOLERANCE = 1e-9;
 /** A named entry with the dependence check can take minutes (the risky path, re-solved per possibility assumption). */
-export const NAMED_TIMEOUT_MS = 600_000;
-/** A random sample on the risky path takes up to about 45 s alone, longer while other files run. */
-export const RANDOM_TIMEOUT_MS = 300_000;
+export const NAMED_TIMEOUT_MS = testTimeout(600_000);
+/** A random sample on the risky path takes up to about 110 s alone (general 140), longer while other files run. */
+export const RANDOM_TIMEOUT_MS = testTimeout(300_000);
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -98,6 +106,48 @@ export interface RandomSet {
 export const RANDOM_SETS: readonly RandomSet[] = [
   { id: 'general', samples: 200, seedBase: 20261129, start: randomStart, zeroChance: 1 / 3 },
   { id: 'kept', samples: 100, seedBase: 1_000_000, start: randomKeptStart, zeroChance: 0.6 },
+];
+
+/**
+ * Risky samples of the seeded corpus, as (random set, slot, seed): the inputs
+ * `randomInput` regenerates, whose main result took under 400 ms when this
+ * list was chosen (under the corrected Legendary rule); the slower risky
+ * samples are left out.
+ */
+export const FAST_RISKY: readonly (readonly [set: string, slot: number, seed: number])[] = [
+  ['general', 14, 20261149],
+  ['general', 71, 20261219],
+  ['general', 81, 20261229],
+  ['general', 83, 20261232],
+  ['general', 87, 20261238],
+  ['general', 105, 20261259],
+  ['general', 111, 20261266],
+  ['general', 149, 20261309],
+  ['general', 159, 20261322],
+  ['general', 160, 20261323],
+  ['general', 162, 20261330],
+  ['general', 171, 20261343],
+  ['general', 172, 20261345],
+  ['general', 173, 20261347],
+  ['general', 177, 20261352],
+  ['general', 187, 20261365],
+  ['general', 193, 20261371],
+  ['general', 194, 20261372],
+  ['kept', 8, 1000008],
+  ['kept', 11, 1000011],
+  ['kept', 21, 1000021],
+  ['kept', 22, 1000022],
+  ['kept', 42, 1000042],
+  ['kept', 44, 1000044],
+  ['kept', 51, 1000051],
+  ['kept', 52, 1000052],
+  ['kept', 55, 1000055],
+  ['kept', 56, 1000056],
+  ['kept', 59, 1000059],
+  ['kept', 62, 1000062],
+  ['kept', 66, 1000066],
+  ['kept', 78, 1000078],
+  ['kept', 81, 1000081],
 ];
 
 export interface Entry {
@@ -131,17 +181,35 @@ export function toJson(value: unknown): Json {
   return JSON.parse(JSON.stringify(value, (_key, v: unknown) => (typeof v === 'number' && !Number.isFinite(v) ? String(v) : v))) as Json;
 }
 
+/**
+ * The recorded projection of a printed recipe: per step, its kind, craft
+ * (recipe, operation and prism; null for the Occultist), the affixes it
+ * applies to, its want, repair and count, and its risk mark with the loss
+ * chance; then the omission count. The estimates that only describe a step
+ * (`expectedTries`, `expectedOperations`, `reachChance`) are left out, as are
+ * warnings and per-prism use (the walk tests check each reach chance).
+ */
+export function projectRecipe(r: Recipe | null): Json {
+  if (r === null) return null;
+  return toJson({
+    steps: r.steps.map((s) => ({ kind: s.kind, craft: s.craft, appliesTo: s.appliesTo, want: s.want, repair: s.repair, count: s.count, risk: s.risk })),
+    omittedSteps: r.omittedSteps,
+  });
+}
+
 /** The recorded projection of a solve result. */
 export function project(r: SolveResult, checkDependence: boolean): Json {
   return toJson({
+    recipe: projectRecipe(r.recipe),
     verdict: r.verdict,
     reasons: r.reasons.map((reason) => reason.kind),
-    next: r.next === null ? null : { action: r.next.action, safe: r.next.analysis.safe, keptHits: r.next.analysis.keptHits },
-    prismsToFarm: r.prismsToFarm,
-    farmOptions: r.farmOptions,
-    routes: r.routes.map((route) => ({ next: route.next.action, lossChance: route.lossChance })),
     successChance: r.successChance,
     materials: r.materials === null ? null : { operations: r.materials.operations, prisms: r.materials.prisms },
+    prismsToFarm: r.prismsToFarm,
+    farmOptions: r.farmOptions,
+    alternative: r.alternative === null ? null : { successChance: r.alternative.successChance },
+    reference: r.reference,
+    noRecipe: r.noRecipe,
     ...(checkDependence ? { dependsOn: r.dependsOn } : {}),
   });
 }
@@ -174,7 +242,7 @@ export function runSplit(input: Input, onProgress?: (message: ProgressMessage) =
   const main = handle({ ...base, id: 1, kind: 'solve', options: { ...options, checkDependence: false } });
   if (!main.ok || main.kind !== 'solve') throw new Error(`the solve request failed: ${JSON.stringify(main)}`);
   expect(main.result.dependenceChecked).toBe(!needsDependenceCheck(main.result));
-  const dependence = handle({ ...base, id: 2, kind: 'dependence', options, main: { verdict: main.result.verdict, next: main.result.next?.action ?? null } });
+  const dependence = handle({ ...base, id: 2, kind: 'dependence', options, main: { verdict: main.result.verdict, shape: main.result.shape } });
   if (!dependence.ok || dependence.kind !== 'dependence') throw new Error(`the dependence request failed: ${JSON.stringify(dependence)}`);
   return { ...main.result, dependsOn: dependence.dependsOn, dependenceChecked: true };
 }
@@ -199,6 +267,37 @@ export function randomInput(set: RandomSet, seed: number, slot: number): Input {
 
 export function randomName(set: RandomSet, slot: number, seed: number): string {
   return `${set.id} ${String(slot).padStart(3, '0')} (seed ${seed})`;
+}
+
+/** A random sample of the corpus and its result (without the dependence check). */
+export interface Sample {
+  seed: number;
+  input: Input;
+  result: SolveResult;
+}
+
+/**
+ * The sample of `slot`, from the first seed at or after `seed` whose solve
+ * neither hits the state cap nor starts done (the recording rule: such seeds
+ * are skipped); `skipped` counts the seeds passed over by reason.
+ */
+export function nextSample(set: RandomSet, seed: number, slot: number, skipped: { cap: number; done: number } = { cap: 0, done: 0 }): Sample {
+  for (; ; seed++) {
+    const input = randomInput(set, seed, slot);
+    let result: SolveResult;
+    try {
+      result = run(input);
+    } catch (error) {
+      if (!(error instanceof ExplorationCapError)) throw error;
+      skipped.cap++;
+      continue;
+    }
+    if (result.verdict === 'done') {
+      skipped.done++;
+      continue;
+    }
+    return { seed, input, result };
+  }
 }
 
 /** Paths where `actual` differs from `expected`: numbers within the relative tolerance, everything else exactly. */

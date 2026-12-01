@@ -2,9 +2,9 @@
 // through the page's split worker path (the main result, then the dependence
 // request, both structured-cloned), compared with the recorded fixture. A
 // file of its own, so the slow risky entries run in parallel with the other
-// exactness files. The requests report their progress through the
-// worker's throttled path into a recording sink, so the comparison covers
-// the reporting path too.
+// exactness files. The requests report their progress through the worker's
+// throttled path into a recording sink, so the comparison covers the
+// reporting path too.
 
 import { describe, expect, it } from 'vitest';
 import type { ProgressMessage } from './protocol.ts';

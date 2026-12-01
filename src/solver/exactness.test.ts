@@ -5,19 +5,19 @@
 // and probes are compared in `exactness.named.test.ts` (`solve`) and
 // `exactness.split.test.ts` (the split worker path).
 //
-// Record mode (once, from the kept-row model's solver):
+// Record mode (once, from the recording solver named in the fixture's note):
 //
 //   RECORD_EXACTNESS_FIXTURE=1 npx vitest run src/solver/exactness.test.ts
 
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { ALL_CASES, ALL_PROBES } from './regressionCases.ts';
-import { ExplorationCapError } from './explore.ts';
 import {
   differences,
   FIXTURE_NOTE,
   FIXTURE_SOLVER,
   namedInputs,
+  nextSample,
   project,
   RANDOM_SETS,
   RANDOM_TIMEOUT_MS,
@@ -32,7 +32,6 @@ import {
   type Entry,
   type Input,
 } from './testExactness.ts';
-import type { SolveResult } from './types.ts';
 
 describe('differences', () => {
   it('accepts numbers within the relative tolerance and nothing else', () => {
@@ -63,12 +62,27 @@ describe('exactness corpus definition', () => {
     expect(namedInputs().map((n) => n.name)).toEqual([...ALL_CASES, ...ALL_PROBES].map((c) => c.name));
   });
 
+  it('holds non-Legendary items with four affixes, and Legendary ones, in both random sets', () => {
+    for (const set of RANDOM_SETS) {
+      const starts = Array.from({ length: set.samples }, (_, slot) => randomInput(set, set.seedBase + slot, slot).state);
+      const full = starts.filter((s) => s.rows.length === 4);
+      expect(full.some((s) => s.rarity === 'nonLegendary'), set.id).toBe(true);
+      expect(full.some((s) => s.rarity === 'legendary'), set.id).toBe(true);
+    }
+  });
+
   it('projects the same result through both paths', () => {
     const named = namedInputs().find((n) => n.name === ALL_CASES[0]?.name);
     if (named === undefined) throw new Error('no first regression case');
     const direct = project(run(named.input), true);
     expect(differences(direct, project(runSplit(named.input), true))).toEqual([]);
-    expect(direct).toHaveProperty('next.keptHits');
+    // The projection records the printed recipe, step by step, with its omission count.
+    expect(direct).toHaveProperty('recipe.steps.0.kind');
+    expect(direct).toHaveProperty('recipe.steps.0.craft');
+    expect(direct).toHaveProperty('recipe.steps.0.risk');
+    expect(direct).toHaveProperty('recipe.omittedSteps', 0);
+    expect(direct).toHaveProperty('reference');
+    expect(direct).toHaveProperty('noRecipe', false);
   });
 });
 
@@ -81,29 +95,13 @@ if (RECORD) {
         const skipped: string[] = [];
         for (const set of RANDOM_SETS) {
           let seed = set.seedBase;
-          let cap = 0;
-          let done = 0;
+          const counts = { cap: 0, done: 0 };
           for (let slot = 0; slot < set.samples; slot++) {
-            for (; ; seed++) {
-              const input = randomInput(set, seed, slot);
-              let result: SolveResult;
-              try {
-                result = run(input);
-              } catch (error) {
-                if (!(error instanceof ExplorationCapError)) throw error;
-                cap++;
-                continue;
-              }
-              if (result.verdict === 'done') {
-                done++;
-                continue;
-              }
-              entries.push({ name: randomName(set, slot, seed), set: set.id, seed, input: toJson(input), result: project(result, false) });
-              seed++;
-              break;
-            }
+            const sample = nextSample(set, seed, slot, counts);
+            entries.push({ name: randomName(set, slot, sample.seed), set: set.id, seed: sample.seed, input: toJson(sample.input), result: project(sample.result, false) });
+            seed = sample.seed + 1;
           }
-          skipped.push(`${set.id}: ${cap} seeds at the state cap, ${done} already done`);
+          skipped.push(`${set.id}: ${counts.cap} seeds at the state cap, ${counts.done} already done`);
         }
         writeFixture({ note: FIXTURE_NOTE, solver: FIXTURE_SOLVER, entries });
         console.log([`recorded ${entries.length} entries; skipped`, ...skipped].join('\n'));
@@ -138,6 +136,8 @@ if (RECORD) {
             expect(e.input).toEqual(toJson(input));
             expect(e.result).toHaveProperty('verdict');
             expect((e.result as { verdict: string }).verdict).not.toBe('done');
+            // No recorded entry is the no-recipe state.
+            expect(e.result).toHaveProperty('noRecipe', false);
           });
         expect(types.size).toBe(gameIndex.itemTypes.length);
       }

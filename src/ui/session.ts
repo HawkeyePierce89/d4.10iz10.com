@@ -22,8 +22,10 @@ export const SESSION_KEY_PREFIX = 'd4-cube-planner:session:';
  * Format of the stored envelope; bumped when PlannerState changes shape.
  * 2: rows are `{ affix, enchanted }` and the target is a list of affix names
  * (format 1 had Greater Affix and manual-protection flags).
+ * 3: a non-Legendary item may hold four rows (format 2 promoted a full item
+ * to Legendary).
  */
-export const SESSION_FORMAT = 2;
+export const SESSION_FORMAT = 3;
 
 export function sessionKey(index: GameIndex): string {
   return `${SESSION_KEY_PREFIX}${index.dataVersion}`;
@@ -56,7 +58,6 @@ function parseItem(index: GameIndex, v: unknown): ItemState | null {
     rows.push(row);
   }
   if (rows.filter((r) => r.enchanted).length > 1) return null;
-  if (rows.length >= MAX_ROWS && v.rarity !== 'legendary') return null;
   return { itemType: v.itemType, rarity: v.rarity, rows };
 }
 

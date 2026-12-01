@@ -67,7 +67,7 @@ export const CASES = {
   /** 4. Legendary pants. */
   pants: {
     name: '4 legendary pants',
-    state: item('Legs', ['Strength', 'Maximum Life', 'Life on Kill', 'Healing Received']),
+    state: item('Legs', ['Strength', 'Maximum Life', 'Life on Kill', 'Healing Received'], 'legendary'),
     target: target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements'),
     inventory: {},
   },
@@ -90,6 +90,17 @@ export const CASES = {
     name: '7 two skill ranks',
     state: item('Boots', ['Movement Speed']),
     target: target('Movement Speed', 'to War Cry', 'to Kick'),
+    inventory: {},
+  },
+  /**
+   * 8. The player's rare ring with four affixes, none of them wanted: the
+   * fourth affix does not make it Legendary, so Remove Affix stays available.
+   * Every prism at hand.
+   */
+  rareRing: {
+    name: '8 rare ring, four affixes',
+    state: item('Ring', ['Strength', 'Maximum Life', 'Life on Kill', 'Fire Resistance'], 'nonLegendary'),
+    target: target('Critical Strike Chance', 'Critical Strike Damage Multiplier', 'Vulnerable Damage Multiplier', 'Cooldown Reduction'),
     inventory: {},
   },
 } satisfies Record<string, RegressionCase>;

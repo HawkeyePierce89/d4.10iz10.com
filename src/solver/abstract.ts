@@ -1,9 +1,9 @@
 // Abstract item states for the solver.
 //
-// The fixed context holds what no route changes: the item type, the target,
-// the assumption settings and the available prisms. A state is the Legendary
-// flag, the token of the enchanted (Occultist) row, if any, and the multiset
-// of the other rows' tokens.
+// The fixed context holds what no route changes: the item type, its rarity
+// (the player's choice; no operation changes it), the target, the assumption
+// settings and the available prisms. A state is the token of the enchanted
+// (Occultist) row, if any, and the multiset of the other rows' tokens.
 //
 // A target affix keeps its own identity as a token, and a row holding it is
 // kept: an outcome that changes it goes to FAIL, and an action that can
@@ -20,7 +20,7 @@
 
 import type { RecipeData } from '../data/schema.ts';
 import { groupedOfferChances, occultistCandidates, recipeAccepts, type Action, type RulesContext } from '../rules/actions.ts';
-import { MAX_ROWS, type ItemState, type Target } from '../rules/types.ts';
+import { MAX_ROWS, type ItemState, type Rarity, type Target } from '../rules/types.ts';
 
 export interface Token {
   id: number;
@@ -43,6 +43,8 @@ export interface Token {
 export interface AbstractContext {
   rules: RulesContext;
   itemType: string;
+  /** The item's rarity, fixed for the whole solve: it gates the recipes. */
+  rarity: Rarity;
   target: Target;
   tokens: readonly Token[];
   /** Token id by affix display name, for every affix legal on the item type. */
@@ -56,7 +58,6 @@ export interface AbstractContext {
 }
 
 export interface AbstractState {
-  legendary: boolean;
   /** Token of the enchanted row, or null when the Occultist slot is free. */
   enchanted: number | null;
   /** Tokens of the non-enchanted rows, sorted ascending. */
@@ -111,7 +112,7 @@ export interface AbstractActionAnalysis {
 
 /**
  * The fixed context of a solve on an item type: it depends on the item only
- * through its type. `prisms` lists the prisms the solve may use.
+ * through its type and rarity. `prisms` lists the prisms the solve may use.
  */
 export function buildContext(rules: RulesContext, state: ItemState, target: Target, prisms: Iterable<string>): AbstractContext {
   const { index, assumptions } = rules;
@@ -176,6 +177,7 @@ export function buildContext(rules: RulesContext, state: ItemState, target: Targ
   return {
     rules,
     itemType,
+    rarity: state.rarity,
     target,
     tokens,
     tokenOf,
@@ -188,7 +190,7 @@ export function buildContext(rules: RulesContext, state: ItemState, target: Targ
 // --- States -----------------------------------------------------------------
 
 export function stateKey(s: AbstractState): string {
-  return `${s.legendary ? 'L' : 'n'}|${s.enchanted ?? ''}|${s.live.join('.')}`;
+  return `${s.enchanted ?? ''}|${s.live.join('.')}`;
 }
 
 /**
@@ -197,7 +199,7 @@ export function stateKey(s: AbstractState): string {
  */
 export function stateCodeBits(actx: AbstractContext): number {
   const bits = Math.max(1, Math.ceil(Math.log2(actx.tokens.length + 1)));
-  if (1 + (MAX_ROWS + 1) * bits > 53) throw new Error(`${actx.tokens.length} tokens do not fit a state code`);
+  if ((MAX_ROWS + 1) * bits > 53) throw new Error(`${actx.tokens.length} tokens do not fit a state code`);
   return bits;
 }
 
@@ -206,13 +208,13 @@ const RADIX: readonly number[] = Array.from({ length: 53 }, (_, b) => 2 ** b);
 
 /**
  * The state as one safe integer, a key equal for equal states only: from the
- * top, the Legendary bit, the enchanted token + 1 and up to MAX_ROWS live
- * tokens + 1, sorted, empty fields last. `bits` comes from `stateCodeBits` of
- * the state's context.
+ * top, the enchanted token + 1 and up to MAX_ROWS live tokens + 1, sorted,
+ * empty fields last. `bits` comes from `stateCodeBits` of the state's
+ * context.
  */
 export function stateCode(s: AbstractState, bits: number): number {
   const radix = RADIX[bits] as number;
-  let code = (s.legendary ? 1 : 0) * radix + (s.enchanted === null ? 0 : s.enchanted + 1);
+  let code = s.enchanted === null ? 0 : s.enchanted + 1;
   const live = s.live;
   for (let i = 0; i < MAX_ROWS; i++) code = code * radix + (i < live.length ? (live[i] as number) + 1 : 0);
   return code;
@@ -231,7 +233,7 @@ export function decodeStateCode(code: number, bits: number): AbstractState {
   const live: number[] = [];
   for (const f of fields.slice(1)) if (f > 0) live.push(f - 1);
   const enchanted = fields[0] ?? 0;
-  return { legendary: rest === 1, enchanted: enchanted === 0 ? null : enchanted - 1, live };
+  return { enchanted: enchanted === 0 ? null : enchanted - 1, live };
 }
 
 /** The rows of a state: the enchanted row first, then the other rows. */
@@ -260,11 +262,12 @@ export function isAbstractGoal(actx: AbstractContext, s: AbstractState): boolean
 
 /**
  * The abstract state of a concrete state under the context. Throws when the
- * item type differs from the context's or a row holds an affix that is not
- * legal on it.
+ * item type or rarity differs from the context's or a row holds an affix
+ * that is not legal on it.
  */
 export function toAbstract(actx: AbstractContext, state: ItemState): AbstractState {
   if (state.itemType !== actx.itemType) throw new Error(`item type ${state.itemType} does not match the context (${actx.itemType})`);
+  if (state.rarity !== actx.rarity) throw new Error(`rarity ${state.rarity} does not match the context (${actx.rarity})`);
   let enchanted: number | null = null;
   const live: number[] = [];
   for (const row of state.rows) {
@@ -274,7 +277,7 @@ export function toAbstract(actx: AbstractContext, state: ItemState): AbstractSta
     else live.push(token);
   }
   live.sort((a, b) => a - b);
-  return { legendary: state.rarity === 'legendary', enchanted, live };
+  return { enchanted, live };
 }
 
 // Both build packed arrays (push only), so every live list has the same
@@ -414,7 +417,7 @@ function keptHitList(rows: readonly AbstractRow[], chances: ReadonlyMap<number, 
 }
 
 function analyzeCube(sc: StateScratch, s: AbstractState, recipe: RecipeData): AbstractActionAnalysis | null {
-  if (!recipeAccepts(recipe, s.legendary ? 'legendary' : 'nonLegendary')) return null;
+  if (!recipeAccepts(recipe, sc.actx.rarity)) return null;
   const { actx, rows } = sc;
   const outcomes: AbstractOutcome[] = [];
   const draw = (pool: readonly AbstractPoolEntry[], scale: number, sourceRow: RowRef | null, apply: (token: number) => AbstractState | null): void => {
@@ -428,8 +431,7 @@ function analyzeCube(sc: StateScratch, s: AbstractState, recipe: RecipeData): Ab
     if (n >= MAX_ROWS) return null;
     const pool = poolOf(sc, recipe.prism, null);
     if (pool.length === 0) return null;
-    const legendary = s.legendary || n + 1 >= MAX_ROWS;
-    draw(pool, 1, null, (t) => ({ legendary, enchanted: s.enchanted, live: insertSorted(s.live, t) }));
+    draw(pool, 1, null, (t) => ({ enchanted: s.enchanted, live: insertSorted(s.live, t) }));
   } else {
     const prism = recipe.prism;
     sources = [];
@@ -461,7 +463,7 @@ function analyzeCube(sc: StateScratch, s: AbstractState, recipe: RecipeData): Ab
       if (r.kept) draw(pool, rowChance, r.ref, () => null);
       else {
         const rest = removeOne(s.live, r.token);
-        draw(pool, rowChance, r.ref, (t) => ({ legendary: s.legendary, enchanted: s.enchanted, live: insertSorted(rest, t) }));
+        draw(pool, rowChance, r.ref, (t) => ({ enchanted: s.enchanted, live: insertSorted(rest, t) }));
       }
     }
   }

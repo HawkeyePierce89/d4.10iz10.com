@@ -9,8 +9,8 @@ import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
 import { STRINGS } from './strings.ru.ts';
-import { editEvent, flowStatus, initialFlow, outcomeEvent, planFlowReducer, runningRequest } from './planFlow.ts';
-import { errorMessage, PROGRESS_DETAIL_DELAY_MS, type ReportOutcomeAction } from './viewModel.ts';
+import { editEvent, flowStatus, initialFlow, planFlowReducer, runningRequest } from './planFlow.ts';
+import { errorMessage, PROGRESS_DETAIL_DELAY_MS } from './viewModel.ts';
 
 export interface AppProps {
   index?: GameIndex;
@@ -67,26 +67,26 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     saveSession(storage, index, state);
   }, [storage, index, state]);
 
-  // The planning flow (planFlow.ts) names the requests to run; these effects
-  // run them and feed the answers back, with their progress. A newer ticket
-  // cancels both requests, so stale plans never hold up the current one.
+  // The planning flow (planFlow.ts) names the solve to run; the effect below
+  // runs it and feeds the answer back, with its progress. A newer ticket
+  // cancels the request, so a stale plan never holds up the current one.
   const { item, target, assumptions, inventory } = state;
   const inputs = useMemo(() => ({ item, target, assumptions, inventory }), [item, target, assumptions, inventory]);
   const [flow, send] = useReducer(planFlowReducer, inputs, initialFlow);
 
-  // Every edit but a reported outcome (which sends its own event) plans afresh.
+  // Every edit plans afresh.
   useEffect(() => {
     const event = editEvent(flow, inputs);
     if (event !== null) send(event);
   }, [flow, inputs]);
 
-  const { solveRequest, dependenceRequest } = flow;
+  const { solveRequest } = flow;
   useEffect(() => {
     if (solveRequest === null) return;
     const controller = new AbortController();
     const { ticket, inputs: i, options } = solveRequest;
     const onProgress = (progress: SolveProgress): void => {
-      if (!controller.signal.aborted) send({ type: 'progress', ticket, request: 'solve', progress });
+      if (!controller.signal.aborted) send({ type: 'progress', ticket, progress });
     };
     client.solve(i.item, i.target, i.assumptions, i.inventory, options, controller.signal, onProgress).then(
       (result) => {
@@ -98,32 +98,6 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
     );
     return () => controller.abort();
   }, [client, solveRequest]);
-
-  useEffect(() => {
-    if (dependenceRequest === null) return;
-    const controller = new AbortController();
-    const { ticket, inputs: i, main } = dependenceRequest;
-    const onProgress = (progress: SolveProgress): void => {
-      if (!controller.signal.aborted) send({ type: 'progress', ticket, request: 'dependence', progress });
-    };
-    client.dependence(i.item, i.target, i.assumptions, i.inventory, main, {}, controller.signal, onProgress).then(
-      (dependsOn) => {
-        if (!controller.signal.aborted) send({ type: 'dependenceChecked', ticket, dependsOn });
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted) send({ type: 'failed', ticket, message: errorMessage(error) });
-      },
-    );
-    return () => controller.abort();
-  }, [client, dependenceRequest]);
-
-  // A reported outcome follows the shown plan at once when it can, and the
-  // confirming solve runs behind it.
-  const onOutcome = (action: ReportOutcomeAction): void => {
-    const event = outcomeEvent(flow, inputs, reducer(state, action), index);
-    dispatch(action);
-    send(event);
-  };
 
   const elapsedMs = useElapsed(runningRequest(flow));
 
@@ -147,13 +121,10 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
       </div>
       <PlanPanel
         index={index}
-        state={state}
         status={status}
-        onOutcome={onOutcome}
         elapsedMs={elapsedMs}
         onCancel={() => send({ type: 'cancel' })}
         onRetry={() => send({ type: 'retry' })}
-        onRetryDependence={() => send({ type: 'retryDependence' })}
       />
       <Advanced index={index} assumptions={state.assumptions} inventory={state.inventory} dispatch={dispatch} />
     </main>

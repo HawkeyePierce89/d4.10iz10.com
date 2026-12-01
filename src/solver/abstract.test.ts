@@ -71,7 +71,8 @@ function randomCase(rng: Rng): { state: ItemState; target: Target; assumptions: 
   const affixes = rng.sample(legal, rng.int(0, 4));
   const enchantedAt = affixes.length > 0 && rng.chance(0.4) ? rng.int(0, affixes.length - 1) : -1;
   const rows: Row[] = affixes.map((affix, i) => ({ affix, enchanted: i === enchantedAt }));
-  const rarity = rows.length >= 4 || rng.chance(0.3) ? 'legendary' : 'nonLegendary';
+  // The player's choice, independent of the row count.
+  const rarity = rng.chance(0.3) ? 'legendary' : 'nonLegendary';
   const pool = [...new Set([...rng.sample(affixes, rng.int(0, affixes.length)), ...rng.sample(legal, 3)])];
   const chosen = rng.sample(pool, rng.int(1, 3));
   const t: Target = { affixes: chosen };
@@ -184,7 +185,7 @@ describe('concrete to abstract state', () => {
     const s = item('Boots', ['Strength', 'Cold Resistance+ench', 'Movement Speed', 'Fire Resistance']);
     const actx = context(s, target('Strength', 'Movement Speed'));
     const a = toAbstract(actx, s);
-    expect(a.legendary).toBe(true);
+    expect(actx.rarity).toBe('nonLegendary');
     expect(a.enchanted).toBe(actx.tokenOf.get('Cold Resistance'));
     expect(a.live).toEqual(
       [actx.tokenOf.get('Strength'), actx.tokenOf.get('Movement Speed'), actx.tokenOf.get('Fire Resistance')].sort((x, y) => (x ?? 0) - (y ?? 0)),
@@ -215,6 +216,37 @@ describe('concrete to abstract state', () => {
     const s = item('Boots', ['Strength']);
     const actx = context(s, target('Strength'));
     expect(() => toAbstract(actx, item('Helm', ['Strength']))).toThrow(/item type/);
+  });
+
+  it('takes the rarity into the context, and rejects a state of another rarity', () => {
+    const s = item('Boots', ['Strength'], 'legendary');
+    const actx = context(s, target('Strength'));
+    expect(actx.rarity).toBe('legendary');
+    expect(() => toAbstract(actx, item('Boots', ['Strength'], 'nonLegendary'))).toThrow(/rarity/);
+  });
+});
+
+describe('rarity in the abstract model', () => {
+  const removes = (actx: AbstractContext, s: AbstractState): number =>
+    enumerateAbstractActions(actx, s).filter((a) => a.action.kind === 'cube' && a.action.recipe.operation === 'removeAffix').length;
+
+  it('adding the fourth affix keeps Remove Affix on a non-Legendary item, and a Legendary item never has it', () => {
+    const t = target('Critical Strike Chance');
+    for (const rarity of ['nonLegendary', 'legendary'] as const) {
+      const s = item('Ring', ['Strength', 'Maximum Life', 'Life on Kill'], rarity);
+      const actx = context(s, t);
+      const start = toAbstract(actx, s);
+      const add = enumerateAbstractActions(actx, start).find((a) => a.action.kind === 'cube' && a.action.recipe.operation === 'addAffix' && a.action.recipe.prism === null);
+      const full = must(add).outcomes.map((o) => must(o.next));
+      expect(full.length).toBeGreaterThan(0);
+      for (const next of full) {
+        expect(next.live).toHaveLength(4);
+        expect(removes(actx, next) > 0).toBe(rarity === 'nonLegendary');
+        // Removing a row again keeps the context's rarity: the state has no rarity of its own.
+        expect(Object.keys(next).sort()).toEqual(['enchanted', 'live']);
+      }
+      expect(removes(actx, start) > 0).toBe(rarity === 'nonLegendary');
+    }
   });
 });
 
@@ -333,7 +365,7 @@ describe('numeric state codes', () => {
     const enchanted = rng.chance(0.3) ? rng.int(0, tokens - 1) : null;
     const room = MAX_ROWS - (enchanted === null ? 0 : 1);
     const live = Array.from({ length: rng.int(0, room) }, () => rng.int(0, tokens - 1)).sort((a, b) => a - b);
-    return { legendary: rng.chance(0.5), enchanted, live };
+    return { enchanted, live };
   }
 
   it('round-trip and never collide on random states', () => {
@@ -382,7 +414,7 @@ describe('one abstract action by its key', () => {
   it.each([
     ['magic boots', item('Boots', ['Movement Speed', 'Life Regeneration']), target('Movement Speed', 'Strength', 'Fury Regeneration', 'to War Cry')],
     ['enchanted axe', item('Axe2H', ['Weapon Damage', 'Maximum Life+ench', 'Strength']), target('Weapon Damage', 'Maximum Life', 'Critical Strike Damage Multiplier')],
-    ['legendary pants', item('Legs', ['Strength', 'Maximum Life', 'Life on Kill', 'Healing Received']), target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements')],
+    ['legendary pants', item('Legs', ['Strength', 'Maximum Life', 'Life on Kill', 'Healing Received'], 'legendary'), target('Strength', 'Fury Regeneration', 'Armor', 'Resistance to All Elements')],
     ['empty amulet', item('Amulet', []), target('Critical Strike Chance', 'Vulnerable Damage Multiplier')],
   ] as const)('equals every enumerated action of the state: %s', (_name, state, t) => {
     const actx = buildContext(ctxWith(), state, t, ALL_PRISMS);

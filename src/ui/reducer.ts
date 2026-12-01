@@ -7,8 +7,9 @@
 // - every item row and target affix is legal on the item type;
 // - no affix appears twice on the item, nor twice in the target;
 // - at most four rows and four target affixes;
-// - at most one enchanted row (the Occultist slot is single);
-// - four rows make the item Legendary.
+// - at most one enchanted row (the Occultist slot is single).
+// The rarity is the player's choice: no edit changes it, and a non-Legendary
+// item may hold four rows.
 
 import type { GameIndex } from '../data/gameData.ts';
 import { ASSUMPTIONS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
@@ -38,12 +39,6 @@ export type PlannerAction =
   | { type: 'setPrismCount'; prism: string; count: number | null }
   /** Replace the item outright: a restored state. */
   | { type: 'replaceItem'; item: ItemState }
-  /**
-   * A reported outcome: the item becomes the outcome's item, and the prism
-   * the step used, when there is one, goes down by one if its count was
-   * entered. A blank count stays blank.
-   */
-  | { type: 'reportOutcome'; item: ItemState; prism: string | null }
   | { type: 'reset' };
 
 export function initialState(index: GameIndex): PlannerState {
@@ -57,9 +52,9 @@ export function initialState(index: GameIndex): PlannerState {
   };
 }
 
-/** Four rows make the item Legendary. */
+/** The item with other rows; the rarity stays as the player set it. */
 function withRows(item: ItemState, rows: readonly Row[]): ItemState {
-  return { ...item, rows, rarity: rows.length >= MAX_ROWS ? 'legendary' : item.rarity };
+  return { ...item, rows };
 }
 
 function removeAt<T>(list: readonly T[], index: number): T[] {
@@ -120,10 +115,8 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
         const next = { ...item, itemType: action.itemType };
         return { ...state, item: sanitizeItem(next), target: sanitizeTarget(action.itemType, target) };
       }
-      case 'setRarity': {
-        if (action.rarity === 'nonLegendary' && item.rows.length >= MAX_ROWS) return state;
+      case 'setRarity':
         return { ...state, item: { ...item, rarity: action.rarity } };
-      }
       case 'addRow': {
         if (item.rows.length >= MAX_ROWS || !legal(item.itemType, action.affix)) return state;
         if (item.rows.some((r) => r.affix === action.affix)) return state;
@@ -161,14 +154,6 @@ export function makeReducer(index: GameIndex): (state: PlannerState, action: Pla
       }
       case 'replaceItem':
         return replaceItem(state, action.item);
-      case 'reportOutcome': {
-        const replaced = replaceItem(state, action.item);
-        const { prism } = action;
-        if (replaced === state || prism === null || index.prism(prism) === undefined) return replaced;
-        const count = state.inventory[prism];
-        if (typeof count !== 'number') return replaced;
-        return { ...replaced, inventory: { ...state.inventory, [prism]: Math.max(0, count - 1) } };
-      }
       case 'reset':
         return initialState(index);
     }

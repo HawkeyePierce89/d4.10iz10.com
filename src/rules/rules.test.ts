@@ -86,9 +86,9 @@ describe('item state', () => {
     expect(checkItemState(gameIndex, item('Boots', ['Strength', 'Strength']))).toEqual([{ kind: 'duplicateAffix', affix: 'Strength' }]);
     expect(checkItemState(gameIndex, item('Boots', ['Critical Strike Chance']))).toEqual([{ kind: 'illegalAffix', affix: 'Critical Strike Chance' }]);
     expect(checkItemState(gameIndex, item('Boots', ['Strength+ench', 'Armor+ench']))).toEqual([{ kind: 'severalEnchanted', count: 2 }]);
-    expect(checkItemState(gameIndex, item('Boots', ['Strength', 'Armor', 'Maximum Life', 'Movement Speed'], 'nonLegendary'))).toEqual([
-      { kind: 'fullButNotLegendary' },
-    ]);
+    // Rarity is the player's choice: four affixes on a non-Legendary item are fine.
+    expect(checkItemState(gameIndex, item('Boots', ['Strength', 'Armor', 'Maximum Life', 'Movement Speed'], 'nonLegendary'))).toEqual([]);
+    expect(checkItemState(gameIndex, item('Boots', ['Strength', 'Armor', 'Maximum Life', 'Movement Speed'], 'legendary'))).toEqual([]);
     expect(checkItemState(gameIndex, item('Boots', ['Strength', 'Armor', 'Maximum Life', 'Movement Speed', 'Dodge Chance']))).toEqual([
       { kind: 'tooManyRows', count: 5 },
     ]);

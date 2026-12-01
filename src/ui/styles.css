@@ -217,6 +217,13 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A select is as wide as its longest option; on a narrow screen it shrinks to the line instead. */
+.field select {
+  max-width: 100%;
 }
 
 .columns {
@@ -237,7 +244,8 @@ summary:focus-visible {
 
 .column,
 .card,
-.verdict {
+.verdict,
+.route-plan {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -265,8 +273,7 @@ summary:focus-visible {
   background: var(--color-bg);
 }
 
-.affix-row.kept,
-.touches .kept {
+.affix-row.kept {
   background: var(--color-kept-bg);
   color: var(--color-kept-text);
 }
@@ -399,69 +406,17 @@ summary:focus-visible {
   --verdict-color: var(--color-impossible);
 }
 
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-/* Glyph and label carry the meaning; colour is only a hint. */
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-3);
-  border: 2px dashed currentColor;
-  border-radius: 999px;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.next-action {
-  border-width: 2px;
-  border-color: var(--color-accent);
-}
-
-.action-title {
-  font-size: var(--text-lg);
-}
-
-.touches {
-  list-style: none;
-  padding: 0;
-}
-
-.touches li {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-}
-
-.safety {
-  margin-top: var(--space-3);
-}
-
-.safety.safe {
-  color: var(--color-safe);
-}
-
-.warning,
-.safety.unsafe {
+.warning {
   border-left: 3px solid var(--color-risky);
   padding: var(--space-2) var(--space-3);
   background: var(--color-warning-bg);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.plan-confirming .progress-status,
-.dependence-pending .progress-status {
-  font-style: italic;
-}
-
 /* A running request: the live status line, then its counters, elapsed time
    and Cancel button on one wrapping line. */
 .progress-detail,
-.plan-cancelled,
-.dependence-cancelled {
+.plan-cancelled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -474,49 +429,44 @@ summary:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.plan-changed {
-  font-weight: 600;
-}
+/* --- The printed route ------------------------------------------------------ */
 
-.outcomes {
+.route-plan {
   margin-top: var(--space-4);
 }
 
-.outcomes h3 {
+.route-plan h2 {
   margin-top: 0;
 }
 
-.outcome-group {
+/* Long affix and prism names wrap, so the list never scrolls sideways. */
+.recipe-list,
+.materials-line,
+.list-truncated {
+  overflow-wrap: anywhere;
+}
+
+.recipe-list {
+  padding-left: var(--space-5);
+  margin: 0;
+}
+
+.list-item + .list-item {
   margin-top: var(--space-3);
 }
 
-.outcome-group-label {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  margin-bottom: var(--space-1);
+.list-item-line {
+  margin: 0;
 }
 
-.outcome-buttons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-  gap: var(--space-2);
+.list-risk {
+  margin: var(--space-1) 0 0;
 }
 
-.outcome {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-}
-
-.outcome-chance {
-  font-size: var(--text-sm);
-}
-
-.next-action details,
-.risky-routes {
+.list-truncated,
+.materials-line,
+.replan,
+.route-plan details {
   margin-top: var(--space-3);
 }
 
@@ -528,10 +478,6 @@ details > summary + * {
   display: inline;
   font-size: var(--text-base);
   margin: 0;
-}
-
-.route-item + .route-item {
-  margin-top: var(--space-3);
 }
 
 .materials {
@@ -587,6 +533,8 @@ details > summary + * {
 
 .app-footer {
   margin-top: var(--space-5);
+  /* The data commit hash is one long word; it wraps rather than widen the page. */
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--color-muted);
 }

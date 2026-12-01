@@ -43,17 +43,33 @@ describe('session persistence', () => {
     expect(loadSession(storage, gameIndex)).toEqual(sample());
   });
 
-  it('keeps a prism count decremented by a reported outcome', () => {
+  it('keeps an edited prism count and item', () => {
     const adept = prismId("Adept's Tuning Prism");
     const reduce = makeReducer(gameIndex);
-    const after = reduce(sample(), { type: 'reportOutcome', item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor', 'Maximum Life']), prism: adept });
+    const edited = reduce(sample(), { type: 'replaceItem', item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor', 'Maximum Life']) });
+    const after = reduce(edited, { type: 'setPrismCount', prism: adept, count: 3 });
     expect(after.inventory[adept]).toBe(3);
     const storage = new MemoryStorage();
     saveSession(storage, gameIndex, after);
     const loaded = loadSession(storage, gameIndex);
     expect(loaded).toEqual(after);
     expect(loaded?.inventory[adept]).toBe(3);
-    expect(SESSION_FORMAT).toBe(2);
+    expect(SESSION_FORMAT).toBe(3);
+  });
+
+  it('keeps a non-Legendary item with four rows', () => {
+    const state: PlannerState = { ...sample(), item: item('Boots', ['Movement Speed', 'Strength+ench', 'Armor', 'Maximum Life'], 'nonLegendary') };
+    const storage = new MemoryStorage();
+    saveSession(storage, gameIndex, state);
+    expect(loadSession(storage, gameIndex)).toEqual(state);
+  });
+
+  it('discards a format-2 session (a full item was promoted to Legendary) and starts fresh', () => {
+    const storage = new MemoryStorage();
+    const old = JSON.parse(serializeSession(gameIndex, sample())) as Record<string, unknown>;
+    storage.setItem(sessionKey(gameIndex), JSON.stringify({ ...old, format: 2 }));
+    expect(loadSession(storage, gameIndex)).toBeNull();
+    expect(storage.map.has(sessionKey(gameIndex))).toBe(false);
   });
 
   it('versions the key with the data version', () => {
@@ -157,11 +173,7 @@ describe('session persistence', () => {
     ['five rows', (s) => {
       (s.item as Record<string, unknown>).rows = ['Strength', 'Armor', 'Movement Speed', 'Fire Resistance', 'Cold Resistance'].map((affix) => ({ affix, enchanted: false }));
     }],
-    ['four rows on a non-Legendary item', (s) => {
-      const i = s.item as Record<string, unknown>;
-      i.rarity = 'nonLegendary';
-      i.rows = ['Strength', 'Armor', 'Movement Speed', 'Fire Resistance'].map((affix) => ({ affix, enchanted: false }));
-    }],
+    ['an unknown rarity', (s) => ((s.item as Record<string, unknown>).rarity = 'rare')],
     ['a missing target', (s) => delete s.target],
     ['an illegal target affix', (s) => (s.target = { affixes: ['Weapon Damage'] })],
     ['a duplicate target affix', (s) => (s.target = { affixes: ['Strength', 'Strength'] })],

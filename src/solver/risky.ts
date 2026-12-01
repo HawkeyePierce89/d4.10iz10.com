@@ -8,19 +8,15 @@
 // Every action costs at least one operation, so a finite-cost policy ends
 // with certainty; a policy that ends while using only probability-optimal
 // actions reaches the goal with the optimal probability.
-//
-// Routes are the legal first actions at the start, each followed by the
-// optimal policy. They are sorted by estimated chance of loss, then by cost
-// (operations, then prisms).
 
-import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type PolicyCost, type SspResult } from './cost.ts';
-import type { ExploredGraph } from './explore.ts';
+import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
 import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
 import type { ProgressReporter } from './progress.ts';
 import { almostSureWinning, mdpEdges, reachesGoalByAnyAction } from './winning.ts';
 
 const TOLERANCE = 1e-13;
-const OPTIMAL = 1e-9;
+/** Relative tolerance under which a success chance counts as optimal. */
+export const OPTIMAL = 1e-9;
 
 /** Success value of the action given the state values, self-loop folded in; null for an action that only repeats its state. */
 function foldedQ(s: number, a: MdpAction, v: Float64Array): number | null {
@@ -105,27 +101,11 @@ export interface RiskyPlan {
   policy: readonly number[];
 }
 
-/** How a risky search reports progress. */
-export interface RiskyProgress {
-  reporter: ProgressReporter;
-  /**
-   * The state whose running success value is reported as a lower bound on
-   * the chance the page will show; only the main solve's at-hand search sets
-   * it. Every other search reports the pass alone.
-   */
-  chanceAt?: number;
-}
-
 /** The `riskyChance` and `riskyCost` stages of a risky search, with the pass of each iteration. */
-export function planRisky(mdp: Mdp, report?: RiskyProgress): RiskyPlan {
+export function planRisky(mdp: Mdp, reporter?: ProgressReporter): RiskyPlan {
   const n = mdp.goal.length;
-  const reporter = report?.reporter;
-  const chanceAt = report?.chanceAt;
   reporter?.stage('riskyChance');
-  const success = maxSuccessProbability(
-    mdp,
-    reporter === undefined ? undefined : (sweep, v) => reporter.pass(sweep, chanceAt === undefined ? undefined : v[chanceAt]),
-  );
+  const success = maxSuccessProbability(mdp, reporter === undefined ? undefined : (sweep) => reporter.pass(sweep));
   reporter?.stage('riskyCost');
   const lost = mdp.goal.map((g, s) => g !== true && (success[s] ?? 0) <= 0);
   const sink = n;
@@ -166,130 +146,4 @@ export function planRisky(mdp: Mdp, report?: RiskyProgress): RiskyPlan {
   }
   policy[sink] = -1;
   return { success, lost, costMdp, sink, optimal, ssp, policy };
-}
-
-export interface RouteValue {
-  /** Index of the first action at the start. */
-  first: number;
-  successChance: number;
-  lossChance: number;
-  operations: number;
-  prisms: number;
-  /** Per material key, as in `Materials`. */
-  materials: Record<string, number>;
-}
-
-/** States from which the policy can lead back to `start` (with positive probability). */
-function returnsTo(mdp: RiskyMdp, policy: readonly number[], start: number): boolean[] {
-  const preds: number[][] = Array.from({ length: mdp.goal.length }, () => []);
-  mdp.actions.forEach((list, s) => {
-    const a = list[policy[s] ?? -1];
-    if (a === undefined || mdp.goal[s] === true) return;
-    for (const o of a.outcomes) if (o.probability > 0 && o.to !== s) preds[o.to]?.push(s);
-  });
-  const back = new Array<boolean>(mdp.goal.length).fill(false);
-  const queue = [start];
-  while (queue.length > 0) {
-    const t = queue.pop() as number;
-    for (const s of preds[t] ?? []) {
-      if (back[s] === true) continue;
-      back[s] = true;
-      queue.push(s);
-    }
-  }
-  return back;
-}
-
-interface PolicyTotals {
-  loss: Float64Array;
-  operations: Float64Array;
-  prisms: Float64Array;
-  byKey: ReadonlyMap<string, Float64Array>;
-}
-
-function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], onSweep?: () => void): PolicyTotals {
-  const costs: PolicyCost[] = [
-    { name: 'loss', cost: (a) => (a as RiskyMdpAction).loss },
-    { name: 'operations', cost: (a) => a.operations },
-    { name: 'prisms', cost: (a) => a.prisms },
-    ...keys.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
-  ];
-  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, undefined, onSweep) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
-  return { loss, operations, prisms, byKey: new Map(keys.map((k, i) => [k, byKey[i] as Float64Array] as const)) };
-}
-
-/**
- * Every legal first action at `start`, followed by the risky policy, with its
- * estimated chance of loss and expected material use, best first. A first
- * action that can only repeat the start is left out. Whenever the item comes
- * back to the start, the first action is repeated, as the route's steps show.
- * `onSweep` is called after every sweep of the policy evaluations: the
- * policy's own, and one per first action that can come back to the start.
- */
-export function riskyRouteValues(g: ExploredGraph, plan: RiskyPlan, onSweep?: () => void): RouteValue[] {
-  const start = g.start;
-  const { costMdp, policy } = plan;
-  if (costMdp.goal[start] === true) return [];
-  const keySet = new Set<string>();
-  costMdp.actions.forEach((list, s) => {
-    const a = list[policy[s] ?? -1];
-    if (a !== undefined) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
-  });
-  for (const a of costMdp.actions[start] ?? []) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
-  const keys = [...keySet].sort();
-
-  const base = policyTotals(costMdp, policy, keys, onSweep);
-  const back = returnsTo(costMdp, policy, start);
-
-  const routes: RouteValue[] = [];
-  (costMdp.actions[start] ?? []).forEach((a, first) => {
-    let self = 0;
-    for (const o of a.outcomes) if (o.to === start) self += o.probability;
-    if (self >= SELF_LOOP_ONLY) return;
-    let expect: (own: number, values: Float64Array) => number;
-    let totals = base;
-    if (a.outcomes.some((o) => o.to !== start && o.probability > 0 && back[o.to] === true)) {
-      // The route can come back to the start later: evaluate it with the first action fixed there.
-      const p = [...policy];
-      p[start] = first;
-      try {
-        totals = policyTotals(costMdp, p, keys, onSweep);
-      } catch (error) {
-        // Repeating this first action never ends the route: it is no route.
-        if (error instanceof ConvergenceError) return;
-        throw error;
-      }
-      expect = (_own, values) => values[start] ?? 0;
-    } else {
-      const scale = 1 / (1 - self);
-      expect = (own, values) => {
-        let total = own;
-        for (const o of a.outcomes) if (o.to !== start && o.probability > 0) total += o.probability * (values[o.to] ?? 0);
-        return total * scale;
-      };
-    }
-    const materials: Record<string, number> = {};
-    for (const [k, values] of totals.byKey) {
-      const v = expect(a.materials[k] ?? 0, values);
-      if (v > 0) materials[k] = v;
-    }
-    const lossChance = Math.min(1, Math.max(0, expect(a.loss, totals.loss)));
-    routes.push({
-      first,
-      successChance: 1 - lossChance,
-      lossChance,
-      operations: expect(a.operations, totals.operations),
-      prisms: expect(a.prisms, totals.prisms),
-      materials,
-    });
-  });
-  const close = (x: number, y: number): boolean => Math.abs(x - y) <= OPTIMAL * Math.max(1, Math.abs(x), Math.abs(y));
-  return routes
-    .filter((r) => r.successChance > 0)
-    .sort((x, y) => {
-      if (!close(x.lossChance, y.lossChance)) return x.lossChance - y.lossChance;
-      if (!close(x.operations, y.operations)) return x.operations - y.operations;
-      if (!close(x.prisms, y.prisms)) return x.prisms - y.prisms;
-      return 0;
-    });
 }

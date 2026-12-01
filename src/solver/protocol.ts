@@ -11,6 +11,7 @@
 
 import type { AssumptionId, Assumptions, ItemState, PrismInventory, Target } from '../rules/types.ts';
 import { ExplorationCapError } from './explore.ts';
+import { RecipeSearchCapError } from './recipeSearch.ts';
 import { throttleSink, type ProgressSink, type SolveProgress } from './progress.ts';
 import { checkDependence, solve, type DependenceMain } from './solve.ts';
 import type { SolveResult } from './types.ts';
@@ -42,7 +43,7 @@ export type RequestKind = SolveRequest['kind'];
 export interface SolveError {
   name: string;
   message: string;
-  /** The state cap, for an `ExplorationCapError`. */
+  /** The cap, for an `ExplorationCapError` (states) or a `RecipeSearchCapError` (beliefs). */
   cap?: number;
 }
 
@@ -74,7 +75,7 @@ export type Clock = () => number;
 export const defaultClock: Clock = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
 
 function errorOf(e: unknown): SolveError {
-  if (e instanceof ExplorationCapError) return { name: e.name, message: e.message, cap: e.cap };
+  if (e instanceof ExplorationCapError || e instanceof RecipeSearchCapError) return { name: e.name, message: e.message, cap: e.cap };
   if (e instanceof Error) return { name: e.name, message: e.message };
   return { name: 'Error', message: String(e) };
 }
@@ -123,6 +124,7 @@ export function handleSolveRequest(
 /** The error a response describes, rebuilt on the page side. */
 export function toError(error: SolveError): Error {
   if (error.name === 'ExplorationCapError' && error.cap !== undefined) return new ExplorationCapError(error.cap);
+  if (error.name === 'RecipeSearchCapError' && error.cap !== undefined) return new RecipeSearchCapError(error.cap);
   const e = new Error(error.message);
   e.name = error.name;
   return e;

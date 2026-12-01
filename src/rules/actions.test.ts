@@ -8,7 +8,6 @@ import {
   enumerateActions,
   occultistCandidates,
   occultistKeptRow,
-  occultistNotOffered,
   occultistOfferChance,
   offerChance,
   recipeAccepts,
@@ -66,11 +65,58 @@ describe('rarity gates', () => {
     const removes = (s: ItemState): number => enumerateActions(ctxWith(), s, NO_TARGET).filter((a) => a.action.kind === 'cube' && a.action.operation === 'removeAffix').length;
     const rare = item('Boots', ['Strength', 'Maximum Life', 'Cold Resistance', 'Movement Speed'], 'nonLegendary');
     expect(removes(rare)).toBeGreaterThan(0);
-    const legendary = item('Boots', ['Strength', 'Maximum Life', 'Cold Resistance', 'Movement Speed']);
+    const legendary = item('Boots', ['Strength', 'Maximum Life', 'Cold Resistance', 'Movement Speed'], 'legendary');
     expect(removes(legendary)).toBe(0);
     expect(analyze(legendary, 'removeAffix', null)).toBeNull();
     expect(analyze(legendary, 'focusedReroll', PROTECTOR)).not.toBeNull();
     expect(analyze(legendary, 'chaoticReroll', null)).not.toBeNull();
+  });
+
+  it('a non-Legendary item with four affixes has Remove Affix among its legal actions', () => {
+    const rare = item('Ring', ['Strength', 'Maximum Life', 'Life on Kill', 'Fire Resistance'], 'nonLegendary');
+    const actions = enumerateActions(ctxWith(), rare, target('Critical Strike Chance'));
+    expect(actions.some((a) => a.action.kind === 'cube' && a.action.operation === 'removeAffix')).toBe(true);
+    for (const a of actions) for (const o of a.outcomes) expect(o.state.rarity).toBe('nonLegendary');
+  });
+
+  // Recorded from the rules before the corrected Legendary rule (commit
+  // b8d4108): a Legendary item's legal actions did not change with it.
+  it('a Legendary item has the same legal actions as before rarity became the player\'s choice', () => {
+    const cubeIds = (s: ItemState, t: Target): string[] => enumerateActions(ctxWith(), s, t).flatMap((a) => (a.action.kind === 'cube' ? [a.action.recipe] : []));
+    const occultist = (s: ItemState, t: Target): number => enumerateActions(ctxWith(), s, t).filter((a) => a.action.kind === 'occultist').length;
+    const t = target('Strength', 'Critical Strike Chance');
+    const boots = item('Boots', ['Strength', 'Maximum Life', 'Cold Resistance', 'Movement Speed'], 'legendary');
+    expect(cubeIds(boots, t)).toEqual([
+      'X2_HoradricCube_ChangeAffix_Defensive_To_Defensive',
+      'X2_HoradricCube_ChangeAffix_Defensive_To_Random',
+      'X2_HoradricCube_ChangeAffix_Offensive_To_Offensive',
+      'X2_HoradricCube_ChangeAffix_Offensive_To_Random',
+      'X2_HoradricCube_ChangeAffix_Random_To_Random',
+      'X2_HoradricCube_ChangeAffix_Resistance_To_Random',
+      'X2_HoradricCube_ChangeAffix_Resistance_To_Resistance',
+      'X2_HoradricCube_ChangeAffix_Skill_To_Random',
+      'X2_HoradricCube_ChangeAffix_Skill_To_Skill',
+      'X2_HoradricCube_ChangeAffix_Utility_To_Random',
+      'X2_HoradricCube_ChangeAffix_Utility_To_Utility',
+    ]);
+    expect(occultist(boots, t)).toBe(81);
+    const ring = item('Ring', ['Strength', 'Maximum Life+ench', 'Life on Kill'], 'legendary');
+    expect(cubeIds(ring, t)).toEqual([
+      'X2_HoradricCube_ChangeAffix_Defensive_To_Defensive',
+      'X2_HoradricCube_ChangeAffix_Defensive_To_Random',
+      'X2_HoradricCube_ChangeAffix_Offensive_To_Offensive',
+      'X2_HoradricCube_ChangeAffix_Offensive_To_Random',
+      'X2_HoradricCube_ChangeAffix_Random_To_Random',
+      'X2_HoradricCube_ChangeAffix_Skill_To_Random',
+      'X2_HoradricCube_ChangeAffix_Skill_To_Skill',
+      'X2_Recipe_HoradricCube_AddAffix_Defensive',
+      'X2_Recipe_HoradricCube_AddAffix_Offensive',
+      'X2_Recipe_HoradricCube_AddAffix_Random',
+      'X2_Recipe_HoradricCube_AddAffix_Resistance',
+      'X2_Recipe_HoradricCube_AddAffix_Resource',
+      'X2_Recipe_HoradricCube_AddAffix_Utility',
+    ]);
+    expect(occultist(ring, t)).toBe(23);
   });
 
   it('a Legendary item with a free row can still take Add Affix', () => {
@@ -81,7 +127,7 @@ describe('rarity gates', () => {
 });
 
 describe('Add Affix', () => {
-  it('needs a free row, touches no row, and makes the item Legendary on its fourth affix', () => {
+  it('needs a free row, touches no row, and keeps the rarity on the fourth affix', () => {
     const a = must(analyze(BOOTS, 'addAffix', null));
     expect(a.sourceRows).toEqual([]);
     expect(a.safe).toBe(true);
@@ -89,12 +135,23 @@ describe('Add Affix', () => {
     for (const o of a.outcomes) {
       expect(o.sourceRow).toBeNull();
       expect(o.state.rows).toHaveLength(4);
-      expect(o.state.rarity).toBe('legendary');
+      expect(o.state.rarity).toBe('nonLegendary');
       expect(rowsOf(o.state).slice(0, 3)).toEqual(rowsOf(BOOTS));
       expect(o.state.rows[3]?.enchanted).toBe(false);
     }
     expect(probSum(a)).toBeCloseTo(1, 12);
-    expect(analyze(item('Boots', ['Strength', 'Maximum Life', 'Armor', 'Movement Speed']), 'addAffix', null)).toBeNull();
+    for (const rarity of ['nonLegendary', 'legendary'] as const) {
+      expect(analyze(item('Boots', ['Strength', 'Maximum Life', 'Armor', 'Movement Speed'], rarity), 'addAffix', null)).toBeNull();
+    }
+  });
+
+  it('removing the fourth affix keeps a non-Legendary item non-Legendary', () => {
+    const rare = item('Boots', ['Strength', 'Maximum Life', 'Armor', 'Movement Speed'], 'nonLegendary');
+    const a = must(analyze(rare, 'removeAffix', null));
+    for (const o of a.outcomes) {
+      expect(o.state.rows).toHaveLength(3);
+      expect(o.state.rarity).toBe('nonLegendary');
+    }
   });
 
   it('a third affix leaves the item non-Legendary', () => {
@@ -362,30 +419,25 @@ describe('Occultist', () => {
     expect(k3.expectedOperations).toBeLessThan(k2.expectedOperations);
   });
 
-  it('"not offered": the row keeps its affix and takes the slot (AC6)', () => {
-    const missed = must(occultistNotOffered(s, 0, 0.75));
-    expect(missed.offered).toBe(false);
-    expect(missed.probability).toBe(0.75);
-    expect(missed.sourceRow).toBe(0);
-    expect(missed.affix).toBe('Strength');
-    expect(missed.state.rows).toEqual([{ ...must(s.rows[0]), enchanted: true }, ...s.rows.slice(1)]);
-    expect(missed.state.rarity).toBe(s.rarity);
-    // The same item as a keep, which is unchanged.
-    expect(missed.state).toEqual(must(must(occ(s, 0, 'Strength')).outcomes[0]).state);
-    expect(occultistKeptRow(s, 0)).toEqual(missed.state);
+  it('a kept row keeps its affix and takes the slot', () => {
+    const kept = must(occultistKeptRow(s, 0));
+    expect(kept.rows).toEqual([{ ...must(s.rows[0]), enchanted: true }, ...s.rows.slice(1)]);
+    expect(kept.rarity).toBe(s.rarity);
+    // The same item as a keep at the Occultist.
+    expect(kept).toEqual(must(must(occ(s, 0, 'Strength')).outcomes[0]).state);
     // The slot is now taken: the Occultist can enchant only that row, and the Cube skips it.
-    const rows = new Set(enumerateActions(ctxWith(), missed.state, NO_TARGET).flatMap((a) => (a.action.kind === 'occultist' ? [a.action.row] : [])));
+    const rows = new Set(enumerateActions(ctxWith(), kept, NO_TARGET).flatMap((a) => (a.action.kind === 'occultist' ? [a.action.row] : [])));
     expect([...rows]).toEqual([0]);
-    expect(cubeSourceRows(ctxWith(), missed.state, null)).toEqual([1, 2]);
+    expect(cubeSourceRows(ctxWith(), kept, null)).toEqual([1, 2]);
   });
 
-  it('"not offered" is null where the Occultist cannot enchant', () => {
+  it('a kept row is null where the Occultist cannot enchant', () => {
     const e = item('Boots', ['Strength', 'Maximum Life+ench', 'Armor'], 'nonLegendary');
-    expect(occultistNotOffered(e, 0, 0.5)).toBeNull();
-    expect(occultistNotOffered(s, 5, 0.5)).toBeNull();
+    expect(occultistKeptRow(e, 0)).toBeNull();
+    expect(occultistKeptRow(s, 5)).toBeNull();
     expect(occultistKeptRow(e, 2)).toBeNull();
     // On the row that holds the slot, nothing changes.
-    expect(must(occultistNotOffered(e, 1, 0.5)).state).toEqual(e);
+    expect(occultistKeptRow(e, 1)).toEqual(e);
   });
 
   it('gives the offer chance of one enchant: the inverse of the expected enchants', () => {

@@ -2,10 +2,9 @@
 // its view model, the solver never imports anything from the UI.
 
 import type { OperationId } from '../data/schema.ts';
-import type { Action, ActionAnalysis } from '../rules/actions.ts';
 import type { StateProblem } from '../rules/state.ts';
 import type { ImpossibilityReason } from '../rules/target.ts';
-import type { AssumptionId, ItemState } from '../rules/types.ts';
+import type { AssumptionId } from '../rules/types.ts';
 
 export type VerdictKind = 'done' | 'safe' | 'safeNeedsPrisms' | 'risky' | 'impossible';
 
@@ -21,69 +20,6 @@ export interface ExpectedMaterials {
   occultist: number;
   /** Prisms consumed, per prism id; prisms the route never uses are left out. */
   byPrism: Readonly<Record<string, number>>;
-}
-
-/**
- * A row as a route step sees it. For the next step every field is known;
- * for later steps a non-target row is known only up to its class.
- */
-export interface StepRow {
-  /** Index into the current item; known for the next step only. */
-  index: number | null;
-  /** The row's affix, or null when only its class is known. */
-  affix: string | null;
-  /** Affixes the row may hold: the affix itself when known, else every member of its class. */
-  candidates: readonly string[];
-  /** The row is kept: its affix is in the target, so no safe step may change it. */
-  kept: boolean;
-  enchanted: boolean;
-}
-
-export interface StepRowHit {
-  row: StepRow;
-  /** Estimated chance the step changes the row. */
-  chance: number;
-}
-
-/** What an Occultist step turns its row into. */
-export interface StepAffix {
-  /** The affix, or null when the step aims at any member of a class. */
-  affix: string | null;
-  candidates: readonly string[];
-}
-
-/** A Cube step names only its recipe and prism: the player never picks a row in the Cube. */
-export type StepAction =
-  | { kind: 'cube'; recipe: string; operation: OperationId; prism: string | null }
-  | { kind: 'occultist'; row: StepRow; into: 'keep' | StepAffix };
-
-export interface RouteStep {
-  /** The item is Legendary before the step. */
-  legendary: boolean;
-  /** The item's rows before the step; for the next step, the current item's rows in order. */
-  rows: readonly StepRow[];
-  action: StepAction;
-  /** Kept rows the step can change; non-empty only on a risky route. */
-  keptHits: readonly StepRowHit[];
-  /** Estimated chance the step changes a kept row (the route fails). */
-  failChance: number;
-  /** Estimated chance the step leaves the item as it was, so it is repeated. */
-  repeatChance: number;
-  /** Estimated crafting operations per use (the expected number of enchants for the Occultist). */
-  expectedOperations: number;
-}
-
-/**
- * The recommended next action on the concrete item, with every outcome the
- * rules layer enumerates. An Occultist enchant into a class of
- * interchangeable affixes takes any member the offer shows: `action` names
- * one of them, `anyOf` lists them all (two or more), and the analysis has
- * one outcome per member and the class-level expected enchants.
- */
-export interface NextStep {
-  action: Action;
-  analysis: ActionAnalysis;
-  anyOf?: readonly string[];
 }
 
 /** A prism whose entered count is below the estimated expected consumption on the recommended route. */
@@ -118,15 +54,27 @@ export interface CostWarning {
   cheaperWith: readonly CheaperPrism[] | null;
 }
 
-export interface RiskyRoute {
-  next: NextStep;
-  /** Estimated chance the route reaches the goal without changing a kept row. */
+/** The at-hand risky recipe of a safe-if-you-farm result, printed as its own list. */
+export interface RiskyAlternative {
+  /** The recipe as the page prints it (truncated, with its omission count). */
+  recipe: Recipe;
+  /** Estimated chance the recipe reaches the goal without changing a kept row. */
   successChance: number;
-  /** Estimated chance the route changes a kept row and fails. */
-  lossChance: number;
   materials: ExpectedMaterials;
-  /** The route along its most likely path. */
-  steps: readonly RouteStep[];
+}
+
+/**
+ * The unrestricted best route (any decision rule, not a straight recipe),
+ * named beside the printed recipe when it is clearly better: it is safe and
+ * no safe recipe exists, or its chance beats the recipe's by more than
+ * `REFERENCE_MARGIN` (solve.ts). In the no-recipe state it is the only route
+ * the result names.
+ */
+export interface RouteReference {
+  /** `safe`: the unrestricted solver has a safe route (with the prisms at hand, or with prisms to farm). */
+  verdict: 'safe' | 'risky';
+  /** Its estimated chance of success: 1 when safe. */
+  successChance: number;
 }
 
 export type SolveReason =
@@ -135,43 +83,11 @@ export type SolveReason =
   /** No sequence of legal actions reaches the goal, even with every prism. */
   | { kind: 'unreachable' };
 
-/**
- * The recommended safe policy as plain data, so the page can follow it after
- * an anticipated outcome without solving again (`followPlan`). The keys and
- * actions are `stateKey` and `actionKey` in the context built from `origin`.
- */
-export interface PlanPolicy {
-  /** The item the context was built on. */
-  origin: ItemState;
-  /** The prisms the policy may use: the prisms at hand plus `prismsToFarm`. */
-  prisms: readonly string[];
-  /** The policy's action (`actionKey`) at every non-goal state it can reach (`stateKey`). */
-  entries: Readonly<Record<string, string>>;
-  /**
-   * Estimated expected material use of the policy from each state of
-   * `entries` until the goal, from the solve's own evaluation of the policy;
-   * a followed step reads its materials here instead of evaluating again.
-   */
-  materials: Readonly<Record<string, ExpectedMaterials>>;
-}
-
 export interface SolveResult {
   verdict: VerdictKind;
-  /** The recommended next action; null for done and impossible. */
-  next: NextStep | null;
-  /** The recommended route along its most likely path, next step first. */
-  steps: readonly RouteStep[];
-  /**
-   * Every step the recommended policy can take, one per state it can reach
-   * whatever the outcomes, next step first. `steps` follows only the most
-   * likely path; this covers every branch.
-   */
-  policySteps: readonly RouteStep[];
-  /** The recommended policy, for following it; set for safe and safeNeedsPrisms, null otherwise. */
-  policy: PlanPolicy | null;
-  /** Estimated expected material use of the recommended route; null for done and impossible. */
+  /** Estimated expected material use of the printed recipe; null for done, impossible and the no-recipe state. */
   materials: ExpectedMaterials | null;
-  /** Estimated chance the recommended route reaches the goal: 1 for a safe route. */
+  /** Estimated chance the printed recipe reaches the goal: 1 for a safe one, 0 in the no-recipe state. */
   successChance: number;
   /** Non-blocking: prisms whose entered count is below the route's estimated consumption. */
   prismShortfalls: readonly PrismShortfall[];
@@ -181,11 +97,31 @@ export interface SolveResult {
   prismsToFarm: readonly string[];
   /** Every smallest set of missing prisms that works, the recommended one first. */
   farmOptions: readonly (readonly string[])[];
-  /** Risky: the routes, best first. Safe if you farm: the risky alternatives with the prisms at hand. */
-  routes: readonly RiskyRoute[];
+  /**
+   * The printed route as a straight recipe, truncated to `MAX_RECIPE_STEPS`
+   * (its `omittedSteps` says what was left out); null for done, impossible
+   * and the no-recipe state. Every figure of the result describes this recipe.
+   */
+  recipe: Recipe | null;
+  /**
+   * The shape (`recipeShape`) of the full, untruncated recipe; `NO_RECIPE_SHAPE`
+   * in the no-recipe state; empty otherwise. The dependence check compares it.
+   */
+  shape: readonly string[];
+  /** Safe if you farm: the at-hand risky recipe, when one exists; null otherwise. */
+  alternative: RiskyAlternative | null;
+  /** The unrestricted route, when it is clearly better than the printed recipe, and always in the no-recipe state; null otherwise. */
+  reference: RouteReference | null;
+  /**
+   * The unrestricted solver has a route and the recipe class has none: no
+   * recipe is printed (`recipe` is null, `materials` too), `reference` names
+   * the unrestricted route and `verdict` is the reference's. A defect of the
+   * recipe class, never a verdict of its own.
+   */
+  noRecipe: boolean;
   /** Impossible: why. */
   reasons: readonly SolveReason[];
-  /** Possibility assumptions whose alternative value changes the verdict or the next step. */
+  /** Possibility assumptions whose alternative value changes the verdict or the printed recipe's shape. */
   dependsOn: readonly AssumptionId[];
   /**
    * The dependence check ran, or the result has no alternative to check (done,
@@ -197,4 +133,91 @@ export interface SolveResult {
   estimates: boolean;
   /** The assumptions the estimates rest on. */
   estimateAssumptions: readonly AssumptionId[];
+}
+
+// --- The printed route: a straight recipe -------------------------------------
+
+/** A Cube recipe a recipe step (or its repair) crafts with. */
+export interface RecipeCraft {
+  recipe: string;
+  operation: OperationId;
+  /** The prism the recipe consumes; null for a recipe without one. */
+  prism: string | null;
+}
+
+/**
+ * What a step does:
+ * - `remove`: remove affixes until none of the named ones is left on an unlocked row;
+ * - `change`: reroll an affix until the item holds `want.need` of `want.affixes`;
+ * - `add`: add an affix, then repair until the item holds `want.need` of `want.affixes`;
+ * - `lock`: the Occultist keeps (locks) the affix of `want`;
+ * - `enchant`: the Occultist enchants a row until one of `want` is offered, and takes it.
+ */
+export type RecipeStepKind = 'remove' | 'change' | 'add' | 'lock' | 'enchant';
+
+/** The unwanted affixes a step acts on. */
+export interface RecipeApplies {
+  /** The starting item's own affixes the step acts on, by name, in the item's row order. */
+  named: readonly string[];
+  /** The step can act on an unwanted affix rolled along the way (not one of the starting item's own). */
+  leftover: boolean;
+  /** The step acts on the locked (Occultist) row. */
+  locked: boolean;
+}
+
+/** The aim of a step: the item holds at least `need` rows with one of `affixes`. */
+export interface RecipeWant {
+  /** Wanted (target) affixes; "any of" them when there are several. */
+  affixes: readonly string[];
+  need: number;
+}
+
+/**
+ * What a change or add does when its craft misses the aim: `reroll` repeats
+ * the repair craft; `removeAndAdd` crafts the repair (a removal) once, then
+ * the step's own craft again.
+ */
+export interface RecipeRepair {
+  kind: 'reroll' | 'removeAndAdd';
+  craft: RecipeCraft;
+}
+
+export interface RecipeRisk {
+  /** Kept (wanted) affixes the step's own crafts can hit. */
+  affixes: readonly string[];
+  /** Estimated chance, from the start, that the route loses a kept affix in this step. */
+  lossChance: number;
+}
+
+/**
+ * One step of a recipe. It is finished before the next one starts; the only
+ * condition it carries is about its own result.
+ */
+export interface RecipeStep {
+  kind: RecipeStepKind;
+  /** The step's Cube craft; null for an Occultist step (lock, enchant). */
+  craft: RecipeCraft | null;
+  appliesTo: RecipeApplies;
+  /** The aim of a change or add, the affix a lock keeps, or the affix an enchant takes; null for a removal. */
+  want: RecipeWant | null;
+  /** The repair of an add, or of a change that does not repeat its own craft; null otherwise. */
+  repair: RecipeRepair | null;
+  /** How many crafts (an enchant counts once) the step takes on every route to the target that does it; null when that varies. */
+  count: number | null;
+  /** Estimated expected crafting operations in the step, when it is done at all. */
+  expectedTries: number;
+  /** Estimated expected crafting operations spent in the step, from the start (the steps' sum is the recipe's). */
+  expectedOperations: number;
+  /** Estimated chance the route does the step at all. */
+  reachChance: number;
+  /** Null for a step that cannot lose a kept affix. */
+  risk: RecipeRisk | null;
+}
+
+/** The route as a straight recipe: do the steps top to bottom, until every affix of `goal` is on the item. */
+export interface Recipe {
+  goal: readonly string[];
+  steps: readonly RecipeStep[];
+  /** Steps left out at the end by the size cap. */
+  omittedSteps: number;
 }

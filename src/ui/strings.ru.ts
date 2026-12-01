@@ -56,7 +56,7 @@ export const STRINGS = {
     heading: 'Текущий предмет',
     itemType: 'Тип предмета',
     rarity: 'Редкость',
-    rarityHint: 'Магические и редкие предметы куб обрабатывает одинаково. Четвёртое свойство делает предмет легендарным.',
+    rarityHint: 'Редкость вы выбираете сами: рецепт куба, делающий предмет легендарным, не учитывается, и четвёртое свойство редкость не меняет.',
     addRow: 'Добавить свойство',
     removeRowLabel: (affix: string) => `Убрать «${affix}» с предмета`,
     noRows: 'Свойств пока нет.',
@@ -97,29 +97,27 @@ export const STRINGS = {
 
   verdict: {
     heading: 'Вердикт',
-    noTarget: 'Добавьте свойства цели, и планировщик предложит следующий шаг.',
+    noTarget: 'Добавьте свойства цели, и планировщик составит план.',
     solving: 'Планирую…',
     cancelled: 'Расчёт отменён.',
     retry: 'Рассчитать снова',
     error: 'Не удалось построить план:',
     capError: (cap: number) => `Слишком много состояний (больше ${cap}). Упростите цель или предмет.`,
+    recipeCapError: (cap: number) => `Слишком много вариантов рецепта (больше ${cap}). Упростите цель или предмет.`,
     done: 'Цель уже достигнута: на предмете есть все нужные свойства.',
     safe: 'Есть безопасный маршрут: он не меняет сохраняемые свойства и доходит до цели наверняка.',
     safeNeedsPrisms: 'Безопасный маршрут есть, но для него нужны призмы, которых у вас нет.',
     risky: 'Безопасного маршрута нет. Любой путь может изменить сохраняемое свойство.',
+    /** The verdicts of a printed recipe where they differ: the unrestricted route may still be better. */
+    ofRecipe: {
+      safeNeedsPrisms: 'Безопасный рецепт есть, но для него нужны призмы, которых у вас нет.',
+      risky: 'Безопасного короткого рецепта нет: шаги ниже могут изменить сохраняемое свойство.',
+    } satisfies Partial<Record<'safe' | 'safeNeedsPrisms' | 'risky', string>>,
     impossible: 'Цель недостижима.',
     farmHeading: 'Добыть призмы:',
     farmAlternatives: 'Другие подходящие наборы призм:',
     riskyFarm: 'Лучшему рискованному маршруту нужны призмы, которых у вас нет:',
-    successChance: 'Шанс дойти до цели без потерь',
     reasonsHeading: 'Почему:',
-    dependsHeading: 'Вердикт или следующий шаг зависят от непроверенного правила:',
-    dependencePending: 'Проверяю зависимость от непроверенных правил…',
-    confirming: 'Шаг взят из прежнего плана. План подтверждается…',
-    dependenceCancelled: 'Проверка зависимости от непроверенных правил отменена: план на них не проверен.',
-    retryDependence: 'Проверить снова',
-    changed: 'Пересчитанный план отличается от показанного: изменился следующий шаг или вердикт. Сверьтесь с шагом ниже.',
-    estimatesNote: 'Шансы и расход — оценки. Они опираются на допущения:',
     shortfallHeading: 'Призм может не хватить (это не мешает маршруту):',
     shortfall: (prism: string, expected: string, count: number) => `${prism}: ожидаемый расход ${expected}, у вас ${count}.`,
     costWarning: (operations: string) =>
@@ -130,83 +128,80 @@ export const STRINGS = {
     costWarningCheaperUnknown: 'Не удалось проверить, сделает ли маршрут дешевле недостающая призма: со всеми призмами вариантов слишком много.',
   },
 
-  /** What the page shows while a solve or a dependence check runs. */
+  /** What the page shows while a solve runs. */
   progress: {
     /** The solver's stages (`SolveStage`), as the player reads them. */
     stages: {
       safeSearch: 'Ищу безопасный маршрут',
       allRoutes: 'Просматриваю все маршруты, включая рискованные',
       riskyChance: 'Оцениваю шанс рискованного маршрута',
-      riskyCost: 'Сравниваю рискованные маршруты',
+      riskyCost: 'Считаю расход рискованного маршрута',
       prisms: 'Сравниваю варианты с недостающими призмами',
+      recipe: 'Составляю список шагов',
     } satisfies Record<SolveStage, string>,
     /** `count` is already formatted, digits grouped. */
     states: (count: string) => `Просмотрено состояний: ${count}`,
     pass: (pass: number) => `Проход ${pass}`,
-    /** `percent` is already formatted. */
-    chanceAtLeast: (percent: string) => `Шанс без потерь: пока не меньше ${percent} %`,
-    alternative: (index: number, count: number) => `Проверяю вариант ${index} из ${count}`,
     elapsed: (seconds: number) => `Прошло ${seconds} с`,
     cancel: 'Отмена',
   },
 
-  next: {
-    heading: 'Следующий шаг',
-    cube: 'Хорадрический куб',
-    noPrism: 'без призмы',
-    occultist: 'Оккультист',
-    occultistInto: (row: string, affix: string) => `зачаровать ${row} в «${affix}»`,
-    occultistIntoAny: (row: string, affixes: string) => `зачаровать ${row} в любое из свойств: ${affixes}`,
-    occultistKeep: (row: string) => `сохранить ${row} (строка закрепится)`,
-    occultistAnyOf: (row: string, count: number) => `зачаровать ${row} в одно из ${count} свойств`,
-    enchantsExpected: 'Ожидаемое число зачарований',
-    touchesHeading: 'Какие строки может изменить',
-    touchesNone: 'Ни одну: свойство добавится в свободную строку.',
-    touchesNoneKeep: 'Ни одну: строка только закрепится.',
-    outcomesHeading: 'Что получилось?',
-    outcomesHint: 'Нажмите исход, который выпал в игре: предмет обновится и план пересчитается. Если вышло что-то другое, исправьте списки свойств вручную.',
-    /** The group of outcomes that add a row rather than change one. */
-    outcomesAdded: 'новая строка',
-    safe: 'Безопасно: шаг не может изменить ни одну нужную строку.',
-    safeKeep: 'Безопасно: сохранение у Оккультиста строку не меняет.',
-    unsafe: 'Небезопасно: шаг может изменить нужную строку.',
-    materialsHeading: 'Ожидаемый расход на весь маршрут',
+  /** Expected material use of the printed route. */
+  materials: {
+    /** The compact line under the list; both counts are already formatted. */
+    line: (operations: string, prisms: string) => `Ожидаемый расход: операций ${operations}, призм ${prisms}.`,
+    detailHeading: 'Подробнее о расходе',
     operations: 'Операций всего',
     cubeCrafts: 'Крафтов в кубе',
     occultistEnchants: 'Зачарований у Оккультиста',
     prismsTotal: 'Призм всего',
-    routeHeading: 'Дальше по наиболее вероятному пути',
-    repeat: 'повторять, пока не выпадет нужное',
   },
 
-  row: {
-    indexed: (n: number, affix: string) => `строка ${n} «${affix}»`,
-    known: (affix: string) => `«${affix}»`,
-    anyOf: (names: string, total: number) => `одно из свойств: ${names}${total > 3 ? '…' : ''} (всего ${total})`,
-    kept: 'нужная',
-    enchanted: 'зачарована',
-  },
-
-  outcome: {
-    added: (affix: string) => `Добавилось «${affix}»`,
-    removed: (row: string) => `Убрана ${row}`,
-    rerolled: (row: string, affix: string) => `${row} → «${affix}»`,
-    rerolledSame: (row: string) => `${row} осталась тем же свойством (значения перекатились)`,
-    enchanted: (row: string, affix: string) => `${row} стала «${affix}» (зачарована)`,
-    kept: (row: string) => `${row} сохранена и закреплена`,
-    notOffered: (row: string) => `Нужное свойство не предложено: ${row} осталась прежней и теперь зачарована`,
-    /** Appended to the chance of an Occultist outcome: the chance is for one enchant. */
-    perEnchant: 'за одно зачарование',
-  },
-
-  routes: {
-    heading: 'Рискованные маршруты',
-    count: (n: number) => `(${n})`,
-    alternativesHeading: 'Рискованные варианты с призмами, которые есть',
-    loss: 'шанс потери',
-    success: 'шанс успеха',
-    step: (n: number) => `Шаг ${n}`,
-    hits: 'может задеть',
+  /** The printed route as a straight recipe: one short line per step. */
+  recipe: {
+    heading: 'План',
+    noPrism: 'без призмы',
+    occultist: 'Оккультист',
+    /** An unwanted affix rolled along the way, not one of the starting item's own. */
+    leftover: 'выпавшее свойство',
+    /** The one unwanted affix a single-row step acts on, when which one it is depends on earlier rolls. */
+    extra: 'лишнее свойство',
+    /** The affix on the locked (Occultist) row. */
+    locked: 'закреплённое свойство',
+    /** The wanted affix an "any of" step obtained. */
+    obtained: 'полученное свойство',
+    /** `names` are already quoted. */
+    anyOf: (names: string) => `одно из ${names}`,
+    /** A step that needs several of its wanted affixes on the item. */
+    someOf: (need: number, names: string) => `${need} из ${names}`,
+    /** A fixed number of crafts. */
+    times: (n: number) => `${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
+    /** The expected number of tries; `tries` is already formatted. */
+    average: (tries: string) => `в среднем ${tries}`,
+    /** A removal whose number of crafts varies. */
+    removeAll: 'повторять, пока все они не уйдут',
+    /** `want` is already formatted. */
+    untilWant: (want: string) => `повторять, пока не выпадет ${want}`,
+    /** `want` is `someOf`: the item must hold that many. */
+    untilHolds: (want: string) => `повторять, пока на предмете не будет ${want}`,
+    need: (want: string) => `нужно ${want}`,
+    needHolds: (want: string) => `на предмете нужно ${want}`,
+    /** The repair of a step whose craft missed: `craft` is already formatted. */
+    repairReroll: (craft: string) => `если выпало другое — ${craft}, повторять, пока не выпадет нужное`,
+    repairRemoveAndAdd: (craft: string, again: string) => `если выпало другое — ${craft}, затем снова ${again}; повторять, пока не выпадет нужное`,
+    lock: (what: string) => `закрепить ${what}`,
+    enchant: (row: string, want: string) => `зачаровывать ${row}, пока не предложат ${want}`,
+    /** `names` are already quoted; `chance` is already formatted. */
+    risk: (names: string, chance: string) => `Риск: этот шаг может изменить ${names}; шанс потери на этом шаге ${chance}`,
+    riskLabel: 'Рискованный шаг',
+    truncated: (steps: number) =>
+      `Рецепт длинный: не показано ещё ${steps} ${ruPlural(steps, 'шаг', 'шага', 'шагов')}. Выполните показанные шаги, затем обновите текущий предмет — план будет пересчитан от него.`,
+    /** Under the list: the steps run in order, and a step whose aim already holds when you reach it is skipped. */
+    replan: 'Шаги выполняются по порядку. Шаг, цель которого уже есть на предмете, пропускается. Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
+    /** `chance` is already formatted. */
+    alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас: шанс без потерь ${chance}`,
+    /** The no-recipe state: a route exists, but no short recipe does. */
+    noRecipe: 'Для этого предмета короткий рецепт не найден, поэтому список шагов не показан.',
   },
 
   advanced: {
@@ -257,7 +252,7 @@ export const ASSUMPTION_TEXT: Readonly<Record<AssumptionId, AssumptionText>> = {
   sourceRowProbability: {
     label: 'Выбор строки в кубе',
     description: 'Как куб выбирает строку среди подходящих.',
-    choices: { uniform: 'Все подходящие строки равновероятны', worstCase: 'Худший случай: задеть можно любую подходящую строку, шанс задеть строку показывается полным (шансы и стоимость маршрутов считаются как при равновероятном выборе)' },
+    choices: { uniform: 'Все подходящие строки равновероятны', worstCase: 'Худший случай: задеть можно любую подходящую строку (на план и показанные шансы не влияет: шансы и стоимость маршрутов считаются как при равновероятном выборе)' },
   },
   weights: {
     label: 'Веса свойств',
@@ -284,21 +279,16 @@ export function stateProblemText(problem: StateProblem): string {
       return `Свойство «${problem.affix}» указано дважды.`;
     case 'severalEnchanted':
       return `Зачаровано несколько свойств (${problem.count}), а у Оккультиста можно изменить только одно.`;
-    case 'fullButNotLegendary':
-      return 'Предмет с четырьмя свойствами — легендарный.';
   }
 }
 
-export type BadgeKind = VerdictKind | 'dependsOn';
-
 /** Glyph and label of each verdict badge: the states differ without colour. */
-export const BADGE_TEXT: Readonly<Record<BadgeKind, { glyph: string; label: string }>> = {
+export const BADGE_TEXT: Readonly<Record<VerdictKind, { glyph: string; label: string }>> = {
   done: { glyph: '★', label: 'Готово' },
   safe: { glyph: '✔', label: 'Безопасно' },
   safeNeedsPrisms: { glyph: '◇', label: 'Безопасно, если добыть призму' },
   risky: { glyph: '⚠', label: 'Рискованно' },
   impossible: { glyph: '✖', label: 'Невозможно' },
-  dependsOn: { glyph: '?', label: 'Зависит от непроверенного правила' },
 };
 
 /**

@@ -43,7 +43,7 @@ describe('exploration', () => {
   });
 
   it('expands only the kept actions, exactly as restricting the full graph', () => {
-    const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']);
+    const state = item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary');
     const actx = buildContext(ctxWith(), state, goal, ALL_PRISMS);
     const start = toAbstract(actx, state);
     const keep = (a: { prism: string | null }): boolean => a.prism === null;
@@ -206,7 +206,7 @@ const GRAPH_CASES: readonly GraphCase[] = [
   {
     name: 'Legendary axe with two rows to keep',
     index: gameIndex,
-    state: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill']),
+    state: item('Axe', ['Strength', 'Life On Hit', 'Fire Damage Multiplier', 'Life on Kill'], 'legendary'),
     target: target('Strength', 'Life On Hit', 'Weapon Damage', 'Maximum Life'),
   },
 ];
