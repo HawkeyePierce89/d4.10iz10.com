@@ -12,8 +12,10 @@ import { RECIPE_REPORT_EVERY, riskyRecipeBound, searchRecipe } from './recipeSea
 import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
 import { planRisky } from './risky.ts';
 import { checkDependence, profileSolve, solve } from './solve.ts';
+import { recipe, syntheticIndex, THING } from './testData.ts';
 import type { SolveResult } from './types.ts';
 import { testTimeout } from './testTimeouts.ts';
+import { item, target } from '../rules/testUtil.ts';
 
 const TIMEOUT_MS = testTimeout(300_000);
 
@@ -266,5 +268,26 @@ describe('progress of the recipe search', () => {
     const passes = Math.floor(plain.nodes / RECIPE_REPORT_EVERY);
     expect(passes).toBeGreaterThan(0);
     expect(reports.slice(1).map((r) => r.pass)).toEqual(Array.from({ length: passes }, (_, i) => i + 1));
+  });
+});
+
+describe('progress of the farming analysis', () => {
+  it('re-enters the prisms stage for each set after the previous set’s recipe search', () => {
+    // J goes safely with P2 or with P3 (neither matches X or K), and T needs
+    // the room: both missing singletons have a safe recipe, so each is searched.
+    const index = syntheticIndex(
+      ['P1', 'P2', 'P3', 'P4'],
+      [{ name: 'X', prisms: ['P1'] }, { name: 'J', prisms: ['P2', 'P3'] }, { name: 'K', prisms: ['P1'] }, { name: 'T', prisms: ['P4'] }, { name: 'Y', category: 1 }],
+      [recipe('removeAffix', 'P2', 4), recipe('removeAffix', 'P3', 4), recipe('removeAffix', 'P4'), recipe('addAffix', 'P4')],
+    );
+    const state = item(THING, ['X', 'J', 'K', 'Y+ench']);
+    const goal = target('X', 'K', 'T', 'Y');
+    const inventory = { P2: 0, P3: 0 };
+    const { reports, sink } = recorder();
+    const r = solve(state, goal, DEFAULT_ASSUMPTIONS, inventory, { index, checkDependence: false, progress: sink });
+    expect(r).toEqual(solve(state, goal, DEFAULT_ASSUMPTIONS, inventory, { index, checkDependence: false }));
+    expect(r.verdict).toBe('safeNeedsPrisms');
+    expect(r.farmOptions).toHaveLength(2);
+    expect(stages(reports).slice(-4)).toEqual(['prisms', 'recipe', 'prisms', 'recipe']);
   });
 });

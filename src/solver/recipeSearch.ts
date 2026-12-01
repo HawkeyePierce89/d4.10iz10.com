@@ -26,8 +26,13 @@
 //
 // A recipe's figures are linear in the mass that enters it, so the best rest
 // of a recipe from a belief depends only on the belief normalised to mass 1,
-// the history and the steps left: the search memoises it by all three. A
-// step's effect on a belief is the mass-weighted sum of its effect on each
+// the history and the steps left: the search memoises it by all three. The
+// same belief reached by different step orders differs by a few ulps, so an
+// entry is also reused on a near belief, but only within the margin its
+// search measured (`MemoEntry`: the distance at which none of its decisions
+// could turn), with the rest's figures evaluated afresh on that belief; the
+// result is then the one an entry reused only on the identical belief gives
+// (`nearReuse: false`, tests only), bit for bit. A step's effect on a belief is the mass-weighted sum of its effect on each
 // state, computed once per (step, state) (`propagateStep` on the state alone)
 // and reused by every belief that holds the state.
 //
@@ -82,6 +87,16 @@ const BOUND_MARGIN = 1e-6;
  * difference in cost.
  */
 export const COST_TIE = 1e-7;
+
+/**
+ * Guard on a memo entry's margin (a Hilbert distance, see `MemoEntry`): a
+ * near belief reuses the entry only when its distance plus this stays under
+ * the margin. It covers the rounding of the figures the margin was measured
+ * on (sums of non-negative terms, a few ulps relative; the measured noise
+ * between step orders is about 1e-15), and stays far below the smallest
+ * margin a tie on chance leaves (about `OPTIMAL` / 2).
+ */
+const MARGIN_GUARD = 1e-11;
 
 export class RecipeSearchCapError extends Error {
   readonly cap: number;
@@ -430,6 +445,12 @@ export interface RecipeSearchOptions {
   nodeCap?: number;
   /** Prune by the bounds (default true); false is for tests, which cross-check the pruning. */
   bounds?: boolean;
+  /**
+   * Reuse a memo entry on a near belief within its margin (default true);
+   * false (tests only) reuses an entry only on the identical belief: the
+   * search the margin stands in for.
+   */
+  nearReuse?: boolean;
   /** Receives the `recipe` stage, then a pass every `RECIPE_REPORT_EVERY` expanded beliefs. */
   reporter?: ProgressReporter;
 }
@@ -444,16 +465,90 @@ export interface RecipeSearchResult {
   nodes: number;
 }
 
+/**
+ * A searched belief. `margin` is how far, in Hilbert projective distance
+ * (the log of the largest over the smallest ratio of the masses), a belief
+ * with the same support, history and steps left may be from `belief` and
+ * still get `rest` from the search. Every figure of a rest, and every bound,
+ * is linear in the belief with non-negative coefficients, so within distance
+ * d each changes by a factor within e^±d. The margin is the smallest
+ * distance at which a decision taken there could turn: `better` of the rest
+ * against each other candidate's rest, `pruned` of each pruned candidate
+ * against the rest, and each child's own margin (a step maps beliefs by a
+ * non-negative linear map, which does not lengthen the distance, Birkhoff's
+ * contraction, so a child's margin holds for the parent's distance). Given
+ * those, the search on the near belief selects the same rest whatever order
+ * it meets the candidates in.
+ */
 interface MemoEntry {
   /** Steps left when the entry was searched. */
   depth: number;
+  belief: Belief;
   rest: Rest | null;
+  margin: number;
 }
 
 /** A belief: non-goal states by code with their mass, codes ascending. */
 type Belief = readonly (readonly [number, number])[];
 
-/** The belief normalised to mass 1 and its key; null for no mass. */
+/** The Hilbert projective distance between two beliefs of the same support; 0 only for the identical belief. */
+function beliefDistance(a: Belief, b: Belief): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  let same = true;
+  for (let i = 0; i < a.length; i++) {
+    const p = (a[i] as readonly [number, number])[1];
+    const q = (b[i] as readonly [number, number])[1];
+    if (p !== q) same = false;
+    const r = Math.log(q / p);
+    if (r < lo) lo = r;
+    if (r > hi) hi = r;
+  }
+  return same ? 0 : Math.max(hi - lo, Number.MIN_VALUE);
+}
+
+/**
+ * The largest distance d at which two figures a, b ≥ 0, each changed by a
+ * factor within e^±d, keep |a − b| on the same side of a tolerance `tol`
+ * that itself moves by at most `slope`·(e^d − 1): |a − b| moves by at most
+ * (a + b)·(e^d − 1).
+ */
+function sideMargin(a: number, b: number, tol: number, slope: number): number {
+  const room = Math.abs(Math.abs(a - b) - tol);
+  const speed = a + b + slope;
+  return speed > 0 ? Math.log1p(room / speed) : Infinity;
+}
+
+/** `sideMargin` of `costEqual`, whose tolerance scales with the larger cost. */
+function costMargin(a: number, b: number): number {
+  return sideMargin(a, b, COST_TIE * Math.max(1, a, b), COST_TIE * Math.max(a, b));
+}
+
+/** The distance within which `better(safe, w, v)`, true on the belief, stays true. */
+function betterMargin(safe: boolean, w: Rest, v: Rest): number {
+  let m = Infinity;
+  if (!safe) {
+    m = sideMargin(w.chance, v.chance, OPTIMAL, 0);
+    if (Math.abs(w.chance - v.chance) > OPTIMAL) return m;
+  }
+  m = Math.min(m, costMargin(w.operations, v.operations));
+  if (!costEqual(w.operations, v.operations)) return m;
+  if (safe) {
+    m = Math.min(m, costMargin(w.prisms, v.prisms));
+    if (!costEqual(w.prisms, v.prisms)) return m;
+  }
+  // The steps and the keys do not depend on the belief.
+  return m;
+}
+
+/**
+ * The belief normalised to mass 1 and its memo key; null for no mass. The key
+ * holds the support exactly (the state codes) and each mass to 12
+ * significant digits, so the same belief reached by different step orders
+ * (a few ulps apart) lands in the same bucket. The key only finds entries:
+ * an entry is reused on the identical belief, or on a near one within its
+ * margin (`MemoEntry`), never on the key alone.
+ */
 function normalise(exit: ReadonlyMap<number, number>): { belief: Belief; key: string; mass: number } | null {
   let mass = 0;
   for (const p of exit.values()) mass += p;
@@ -493,6 +588,7 @@ export function searchRecipe(an: RecipeAnalyses, start: AbstractState, bound: Re
   const maxSteps = options.maxSteps ?? RECIPE_MAX_STEPS;
   const cap = options.nodeCap ?? RECIPE_NODE_CAP;
   const pruning = options.bounds ?? true;
+  const nearReuse = options.nearReuse ?? true;
   const reporter = options.reporter;
   const safe = bound.kind === 'safe';
   const admit = recipeClassAdmits(actx, usable);
@@ -555,14 +651,62 @@ export function searchRecipe(an: RecipeAnalyses, start: AbstractState, bound: Re
     return safe && !costEqual(c.prisms, best.prisms) && c.prisms > best.prisms;
   };
 
+  /** The distance within which `pruned(c, best)` stays true; 0 when it is false. */
+  const prunedMargin = (c: Candidate, best: Rest): number => {
+    if (!pruned(c, best)) return 0;
+    let m = Infinity;
+    if (!safe) {
+      m = sideMargin(c.chanceBound, best.chance, OPTIMAL, 0);
+      if (c.chanceBound < best.chance - OPTIMAL) return m;
+    }
+    m = Math.min(m, costMargin(c.operationsBound, best.operations));
+    if (!costEqual(c.operationsBound, best.operations)) return m;
+    return Math.min(m, costMargin(c.prisms, best.prisms));
+  };
+
+  const leaf = (c: Candidate): Rest => ({ chance: c.goal, operations: c.operations, prisms: c.prisms, steps: [c.spec], keys: [c.key] });
+
+  const compose = (c: Candidate, mass: number, sub: Rest): Rest => ({
+    chance: c.goal + mass * sub.chance,
+    operations: c.operations + mass * sub.operations,
+    prisms: c.prisms + mass * sub.prisms,
+    steps: [c.spec, ...sub.steps],
+    keys: [c.key, ...sub.keys],
+  });
+
+  /**
+   * The rest's steps from `i` on a belief, their figures combined exactly as
+   * the search combines them (so bit for bit what the search finds for the
+   * same steps there); null when they do not fit it.
+   */
+  const evaluate = (steps: readonly RecipeStepSpec[], i: number, belief: Belief, h: RecipeHistory): Rest | null => {
+    const c = combine(steps[i] as RecipeStepSpec, belief, h);
+    if (c === null) return null;
+    const next = normalise(c.exit);
+    const last = i === steps.length - 1;
+    if (next === null) return last ? leaf(c) : null;
+    if (last) return null;
+    const sub = evaluate(steps, i + 1, next.belief, c.history);
+    return sub === null ? null : compose(c, next.mass, sub);
+  };
+
   const order = (a: Candidate, b: Candidate): number =>
     b.chanceBound - a.chanceBound || a.operationsBound - b.operationsBound || a.prisms - b.prisms || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
-  const rest = (belief: Belief, beliefKey: string, depth: number, h: RecipeHistory): Rest | null => {
+  /** The best rest from a belief and the margin it holds within (`MemoEntry`). */
+  const rest = (belief: Belief, beliefKey: string, depth: number, h: RecipeHistory): { rest: Rest | null; margin: number } => {
     const key = `${beliefKey}#${historyKey(h)}`;
     const known = memo.get(key);
     // An entry searched with more steps left holds for fewer, while its rest fits in them.
-    for (const e of known ?? []) if (depth <= e.depth && (e.rest === null || e.rest.steps.length <= depth)) return e.rest;
+    for (const e of known ?? []) {
+      if (depth > e.depth || (e.rest !== null && e.rest.steps.length > depth)) continue;
+      const d = beliefDistance(e.belief, belief);
+      if (d === 0) return { rest: e.rest, margin: e.margin };
+      if (!nearReuse || !(d + MARGIN_GUARD < e.margin)) continue;
+      // A near belief: the same rest, its figures on this belief.
+      const r = e.rest === null ? null : evaluate(e.rest.steps, 0, belief, h);
+      if (e.rest === null || r !== null) return { rest: r, margin: e.margin - d };
+    }
     nodes++;
     if (nodes > cap) throw new RecipeSearchCapError(cap);
     if (reporter !== undefined && nodes % RECIPE_REPORT_EVERY === 0) reporter.pass(nodes / RECIPE_REPORT_EVERY);
@@ -576,32 +720,39 @@ export function searchRecipe(an: RecipeAnalyses, start: AbstractState, bound: Re
     candidates.sort(order);
 
     let best: Rest | null = null;
+    let margin = Infinity;
+    const explored: Rest[] = [];
+    const cut: Candidate[] = [];
     for (const c of candidates) {
-      if (pruning && best !== null && pruned(c, best)) continue;
+      if (pruning && best !== null && pruned(c, best)) {
+        cut.push(c);
+        continue;
+      }
       const next = normalise(c.exit);
       let value: Rest;
-      if (next === null) value = { chance: c.goal, operations: c.operations, prisms: c.prisms, steps: [c.spec], keys: [c.key] };
+      if (next === null) value = leaf(c);
       else {
         if (depth <= 1) continue;
         const sub = rest(next.belief, next.key, depth - 1, c.history);
-        if (sub === null) continue;
-        value = {
-          chance: c.goal + next.mass * sub.chance,
-          operations: c.operations + next.mass * sub.operations,
-          prisms: c.prisms + next.mass * sub.prisms,
-          steps: [c.spec, ...sub.steps],
-          keys: [c.key, ...sub.keys],
-        };
+        margin = Math.min(margin, sub.margin);
+        if (sub.rest === null) continue;
+        value = compose(c, next.mass, sub.rest);
       }
+      explored.push(value);
       if (best === null || better(safe, value, best)) best = value;
     }
-    if (known === undefined) memo.set(key, [{ depth, rest: best }]);
-    else known.push({ depth, rest: best });
-    return best;
+    if (best !== null) {
+      for (const v of explored) if (v !== best) margin = Math.min(margin, better(safe, best, v) ? betterMargin(safe, best, v) : 0);
+      for (const c of cut) margin = Math.min(margin, prunedMargin(c, best));
+    }
+    const entry: MemoEntry = { depth, belief, rest: best, margin };
+    if (known === undefined) memo.set(key, [entry]);
+    else known.push(entry);
+    return { rest: best, margin };
   };
 
   const first = normalise(new Map([[an.code(start), 1]])) as { belief: Belief; key: string };
-  const found = maxSteps <= 0 ? null : rest(first.belief, first.key, maxSteps, START_HISTORY);
+  const found = maxSteps <= 0 ? null : rest(first.belief, first.key, maxSteps, START_HISTORY).rest;
   if (found === null) return null;
   return { specs: [...found.steps], successChance: found.chance, operations: found.operations, prisms: found.prisms, nodes };
 }

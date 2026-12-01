@@ -10,8 +10,10 @@
 // kept-row model changed results on purpose; the kept-row fixture, from
 // commit 244c4a8, when the corrected Legendary rule did; the list model's
 // fixture, recorded on top of commit 3596726, when the printed route became
-// a straight recipe.) The recipe model's fixture (`solver: recipe`) was
-// recorded on top of commit f0e5cec, the final recipe solver. If the corpus
+// a straight recipe; the recipe model's first recording, on top of commit
+// f0e5cec, when the locked-row naming fix changed the affixes four entries'
+// steps name.) The recipe model's fixture (`solver: recipe`) was recorded on
+// top of commit 937064f, the final recipe solver. If the corpus
 // has to change, record it from the recording solver (see the fixture's
 // `note`) in a separate git worktree:
 //
@@ -68,7 +70,7 @@ export const RECORD = env.RECORD_EXACTNESS_FIXTURE === '1';
 /** The solver the fixture holds; compare mode checks it. */
 export const FIXTURE_SOLVER = 'recipe';
 export const FIXTURE_NOTE =
-  'Recipe model solver results (the printed straight recipe), recorded once by src/solver/exactness.test.ts (RECORD_EXACTNESS_FIXTURE=1) from the final recipe solver (on top of commit f0e5cec). Never re-record from a later solver; to change the corpus, record from that solver in a separate git worktree.';
+  'Recipe model solver results (the printed straight recipe), recorded once by src/solver/exactness.test.ts (RECORD_EXACTNESS_FIXTURE=1) from the final recipe solver (on top of commit 937064f, the locked-row naming fix). Never re-record from a later solver; to change the corpus, record from that solver in a separate git worktree.';
 
 /** State cap of the random solves; a solve beyond it is skipped at recording time. */
 export const RANDOM_CAP = 20_000;

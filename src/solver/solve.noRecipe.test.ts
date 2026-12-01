@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS } from '../rules/assumptions.ts';
 import { item, target } from '../rules/testUtil.ts';
 import type { PrismInventory, Target, ItemState } from '../rules/types.ts';
+import type * as recipeModule from './recipe.ts';
 import * as search from './recipeSearch.ts';
 import { NO_RECIPE_SHAPE, solve, type SolveOptions } from './solve.ts';
 import { recipe, syntheticIndex, THING } from './testData.ts';
@@ -9,8 +10,12 @@ import type { SolveResult } from './types.ts';
 
 // No case, probe or corpus entry reaches the no-recipe state or the recipe
 // search's node cap, so this file forces them: `searchRecipe` finds nothing,
-// or throws the cap error, when `mode` says so, and runs as is otherwise.
-let mode: 'search' | 'none' | 'capAfterFirst' = 'search';
+// or throws the cap error, or returns a recipe whose every end is a loss
+// (Remove Affix with A until X is gone, on `RISKY`), when `mode` says so, and
+// runs as is otherwise. In `allLossResidue` the evaluation of that recipe
+// also leaves a residue above zero, as the iterative evaluation of an all-loss
+// cycle does (about 6e-11).
+let mode: 'search' | 'none' | 'capAfterFirst' | 'allLoss' | 'allLossResidue' = 'search';
 let calls = 0;
 vi.mock('./recipeSearch.ts', async (importOriginal) => {
   const original = await importOriginal<typeof search>();
@@ -19,8 +24,25 @@ vi.mock('./recipeSearch.ts', async (importOriginal) => {
     searchRecipe: (...args: Parameters<typeof original.searchRecipe>) => {
       calls++;
       if (mode === 'none') return null;
+      if (mode === 'allLoss' || mode === 'allLossResidue') {
+        const x = args[0].actx.tokenOf.get('X');
+        if (x === undefined) throw new Error('no token for X');
+        return { specs: [{ kind: 'remove', recipe: 'removeAffix_A', tokens: [x] }], successChance: 0, operations: 3, prisms: 3, nodes: 0 };
+      }
       if (mode === 'capAfterFirst' && calls > 1) throw new original.RecipeSearchCapError(original.RECIPE_NODE_CAP);
       return original.searchRecipe(...args);
+    },
+  };
+});
+
+vi.mock('./recipe.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof recipeModule>();
+  return {
+    ...original,
+    evaluateRecipe: (...args: Parameters<typeof original.evaluateRecipe>) => {
+      const check = original.evaluateRecipe(...args);
+      if (mode !== 'allLossResidue' || !check.admissible) return check;
+      return { ...check, evaluation: { ...check.evaluation, successChance: 5.82e-11 } };
     },
   };
 });
@@ -95,6 +117,21 @@ describe('the no-recipe state: π* has a route and the recipe class has none', (
     expect(r.verdict).toBe('risky');
     expect(r.reference).toEqual({ verdict: 'risky', successChance: expect.closeTo(2 / 3, 9) });
     expect(r.prismsToFarm).toEqual([]);
+  });
+
+  it('treats a found recipe whose every end is a loss as no recipe, never printing a 0 % recipe', () => {
+    mode = 'allLoss';
+    const r = run(RISKY.state, RISKY.target, { B: 0 }, { index: RISKY.index, checkDependence: false });
+    expectNoRecipe(r);
+    expect(r.verdict).toBe('risky');
+    expect(r.reference).toEqual({ verdict: 'risky', successChance: expect.closeTo(2 / 3, 9) });
+  });
+
+  it('decides "no route" by the search’s exact goal mass, not by an evaluated chance a hair above zero', () => {
+    mode = 'allLossResidue';
+    const r = run(RISKY.state, RISKY.target, { B: 0 }, { index: RISKY.index, checkDependence: false });
+    expectNoRecipe(r);
+    expect(r.verdict).toBe('risky');
   });
 
   it('names the prisms π*’s risky route needs, the likeliest smallest set first, with its chance', () => {

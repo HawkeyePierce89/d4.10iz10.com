@@ -118,6 +118,20 @@ describe('the recipe search on the regression cases and probes', () => {
     }
   }, testTimeout(120_000));
 
+  it.each(entries)('%s: reusing near beliefs within their margin gives, bit for bit, the search that reuses only identical ones', (_, c) => {
+    const s = setup(c);
+    const bounds = s.safe !== null ? [s.safe, s.risky()] : [s.risky()];
+    for (const bound of bounds) {
+      const near = searchRecipe(s.an, s.start, bound, { usable: s.usable });
+      const exact = searchRecipe(s.an, s.start, bound, { usable: s.usable, nearReuse: false });
+      expect(near === null ? null : { ...near, nodes: 0 }).toEqual(exact === null ? null : { ...exact, nodes: 0 });
+      if (near === null || exact === null) continue;
+      expect(near.nodes).toBeLessThanOrEqual(exact.nodes);
+      // Case 5's ring reaches the same beliefs by different step orders: near reuse saves searches there.
+      if (c === CASES.ring) expect(near.nodes).toBeLessThan(exact.nodes);
+    }
+  }, testTimeout(120_000));
+
   it('is deterministic', () => {
     const s = setup(CASES.pants);
     const bound = s.risky();

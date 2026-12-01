@@ -236,6 +236,13 @@ interface Core {
 interface Found {
   specs: readonly RecipeStepSpec[];
   evaluation: RecipeEvaluation;
+  /**
+   * Whether the recipe reaches the goal at all: the search's own chance, a
+   * sum of exact products over the step chains' goal outcomes, is zero
+   * exactly when none is reachable. The evaluation's chance comes from an
+   * iterative evaluation and can sit a hair above zero on an all-loss cycle.
+   */
+  reachesGoal: boolean;
 }
 
 /** The recipe's exact figures; the search only returns admissible recipes, so a rejection is a solver fault. */
@@ -251,7 +258,7 @@ function findRecipe(core: Core, bound: RecipeBound, prisms: readonly string[]): 
   const { reporter } = core;
   return core.time('recipe', () => {
     const found = searchRecipe(core.an, core.start, bound, { usable: (p) => set.has(p), ...(reporter === undefined ? {} : { reporter }) });
-    return found === null ? null : { specs: found.specs, evaluation: evaluated(core, found.specs) };
+    return found === null ? null : { specs: found.specs, evaluation: evaluated(core, found.specs), reachesGoal: found.successChance > 0 };
   });
 }
 
@@ -261,10 +268,17 @@ function safeRecipe(core: Core, g: ExploredGraph, plan: SafePlan, prisms: readon
   return findRecipe(core, safeRecipeBound(core.an, g, plan), prisms);
 }
 
-/** The best risky recipe with `prisms`, on the graph `g` with every action and them and its risky plan; null when none exists. */
+/**
+ * The best risky recipe with `prisms`, on the graph `g` with every action and
+ * them and its risky plan; null when none exists. A recipe whose every end is
+ * a loss is admissible, and the search returns it when the class has nothing
+ * likelier: it is no route, so it counts as none (the no-recipe state names
+ * π*'s route instead).
+ */
 function riskyRecipe(core: Core, g: ExploredGraph, plan: RiskyPlan, prisms: readonly string[]): Found | null {
   if ((plan.success[g.start] ?? 0) <= 0) return null;
-  return findRecipe(core, riskyRecipeBound(core.an, g, plan), prisms);
+  const found = findRecipe(core, riskyRecipeBound(core.an, g, plan), prisms);
+  return found !== null && found.reachesGoal ? found : null;
 }
 
 /** A recipe's material totals as the result reports them. */
@@ -396,6 +410,8 @@ function solveCore(
       const baseActions = actionCount(base);
       const out: CheaperPrism[] = [];
       for (const prism of candidates) {
+        // Each candidate's search enters the recipe stage; its own graph and plan are prism work.
+        enter('prisms');
         const set = [...prisms, prism];
         const g = restrictGraph(fullSafe, usable(set));
         if (actionCount(g) === baseActions) continue;
@@ -435,6 +451,8 @@ function solveCore(
     // safe recipe with it; only the sets that pass it are searched.
     const sets = time('farming', () =>
       smallestSets(missing, (set) => {
+        // The previous set's search left the recipe stage; this set's graph and plan are prism work.
+        enter('prisms');
         const prisms = [...available, ...set];
         const g = set.length === missing.length ? fullSafe : restrictGraph(fullSafe, usable(prisms));
         const plan = set.length === missing.length ? fullSafePlan : planSafe(g);
@@ -485,6 +503,8 @@ function solveCore(
     // it; the sets are ranked by their recipe's chance, then its operations.
     const sets = time('farming', () =>
       smallestSets(missing, (set) => {
+        // The previous set's risky plan and search left their own stages; this set's graph is prism work.
+        enter('prisms');
         const prisms = [...available, ...set];
         const g = set.length === missing.length ? full : restrictGraph(full, usable(prisms));
         const plan = set.length === missing.length ? fullRisky : risky(g);
