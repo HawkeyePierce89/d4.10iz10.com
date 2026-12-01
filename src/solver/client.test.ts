@@ -95,7 +95,7 @@ function manualPort(): WorkerPort & { posted: SolveRequest[]; terminated: boolea
 }
 
 /** A progress snapshot told apart by its state count. */
-const snapshot = (states: number): SolveProgress => ({ stage: 'safeSearch', states, pass: null, chanceAtLeast: null, alternative: null });
+const snapshot = (states: number): SolveProgress => ({ stage: 'safeSearch', states, pass: null, alternative: null });
 
 const noDependence = { checkDependence: false };
 
@@ -640,7 +640,7 @@ describe('worker protocol', () => {
 
   it('posts the progress a failing request reported before its error response, tagged with its id', () => {
     const request: SolveRequest = { id: 11, kind: 'solve', state: c.state, target: c.target, assumptions: DEFAULT_ASSUMPTIONS, inventory: {}, options: {} };
-    const reported: SolveProgress = { stage: 'allRoutes', states: 1024, pass: null, chanceAtLeast: null, alternative: null };
+    const reported: SolveProgress = { stage: 'allRoutes', states: 1024, pass: null, alternative: null };
     const messages: ProgressMessage[] = [];
     const response = handleSolveRequest(
       request,

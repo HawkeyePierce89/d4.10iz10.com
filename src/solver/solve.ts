@@ -63,12 +63,12 @@ import { checkTarget, isGoalMet } from '../rules/target.ts';
 import { isPrismAvailable, type AssumptionId, type Assumptions, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { buildContext, toAbstract, type AbstractActionAnalysis, type AbstractContext, type AbstractState } from './abstract.ts';
 import { planSafe, type SafePlan } from './cost.ts';
+import { CUBE_MATERIAL, OCCULTIST_MATERIAL } from './mdp.ts';
 import { ExplorationCapError, GraphExplorer, restrictGraph, type ExploredGraph } from './explore.ts';
 import { createProgressReporter, type ProgressReporter, type ProgressSink, type SolveStage } from './progress.ts';
 import { evaluateRecipe, MAX_RECIPE_STEPS, RecipeAnalyses, recipeShape, toRecipe, truncateRecipe, type RecipeEvaluation, type RecipeStepSpec } from './recipe.ts';
-import { costEqual, riskyRecipeBound, safeRecipeBound, searchRecipe, type RecipeBound } from './recipeSearch.ts';
+import { costEqual, RecipeSearchCapError, riskyRecipeBound, safeRecipeBound, searchRecipe, type RecipeBound } from './recipeSearch.ts';
 import { OPTIMAL, planRisky, type RiskyPlan } from './risky.ts';
-import { toExpectedMaterials } from './steps.ts';
 import type { CheaperPrism, CostWarning, ExpectedMaterials, PrismShortfall, RiskyAlternative, RouteReference, SolveReason, SolveResult, VerdictKind } from './types.ts';
 
 export interface SolveOptions {
@@ -267,9 +267,14 @@ function riskyRecipe(core: Core, g: ExploredGraph, plan: RiskyPlan, prisms: read
   return findRecipe(core, riskyRecipeBound(core.an, g, plan), prisms);
 }
 
+/** A recipe's material totals as the result reports them. */
 function materialsOf(found: Found): ExpectedMaterials {
-  const e = found.evaluation;
-  return toExpectedMaterials(e.operations, e.prisms, e.materials);
+  const { operations, prisms, materials } = found.evaluation;
+  const byPrism: Record<string, number> = {};
+  for (const [k, v] of Object.entries(materials)) {
+    if (k !== CUBE_MATERIAL && k !== OCCULTIST_MATERIAL && v > 0) byPrism[k] = v;
+  }
+  return { operations, prisms, cube: materials[CUBE_MATERIAL] ?? 0, occultist: materials[OCCULTIST_MATERIAL] ?? 0, byPrism };
 }
 
 /** The fields of a result that describe the printed recipe: the recipe as printed, the full recipe's shape and its own figures. */
@@ -355,7 +360,7 @@ function solveCore(
   const explorer = new GraphExplorer(actx, start, options.cap, reporter === undefined ? undefined : (count) => reporter.states(count));
   const enter = (stage: SolveStage): void => reporter?.stage(stage, explorer.examinedCount);
   const core: Core = { time, actx, an: new RecipeAnalyses(actx), start, state, inventory, reporter, onPrinted: options.onPrinted };
-  const risky = (g: ExploredGraph) => planRisky(g, reporter === undefined ? undefined : { reporter });
+  const risky = (g: ExploredGraph) => planRisky(g, reporter);
   const inHand = missing.length === 0 ? undefined : usable(available);
   const safeOnly = (keep?: (a: AbstractActionAnalysis) => boolean) => (a: AbstractActionAnalysis) => a.safe && (keep === undefined || keep(a));
 
@@ -421,6 +426,10 @@ function solveCore(
   const fullSafePlan = fullSafe === null ? null : time('planSafe', () => planSafe(fullSafe));
   fullSafeGraph = fullSafe;
   const unrestrictedSafe = unrestrictedSafeAtHand || (fullSafe !== null && fullSafePlan?.win.win[fullSafe.start] === true);
+  // The sets of missing prisms π* has a safe route with, and a route at all
+  // with (and its chance): the no-recipe state names the smallest.
+  const safeRoutes: { set: readonly string[] }[] = [];
+  const routes: { set: readonly string[]; chance: number }[] = [];
   if (fullSafe !== null && fullSafePlan !== null && fullSafePlan.win.win[fullSafe.start] === true) {
     // The unrestricted safe plan with a set is a necessary condition for a
     // safe recipe with it; only the sets that pass it are searched.
@@ -429,6 +438,7 @@ function solveCore(
         const prisms = [...available, ...set];
         const g = set.length === missing.length ? fullSafe : restrictGraph(fullSafe, usable(prisms));
         const plan = set.length === missing.length ? fullSafePlan : planSafe(g);
+        if (plan.win.win[g.start] === true) safeRoutes.push({ set });
         const found = safeRecipe(core, g, plan, prisms);
         return found === null ? null : { g, found };
       }),
@@ -478,6 +488,8 @@ function solveCore(
         const prisms = [...available, ...set];
         const g = set.length === missing.length ? full : restrictGraph(full, usable(prisms));
         const plan = set.length === missing.length ? fullRisky : risky(g);
+        const chance = plan.success[g.start] ?? 0;
+        if (chance > 0) routes.push({ set, chance });
         const found = riskyRecipe(core, g, plan, prisms);
         return found === null ? null : { found, unrestricted: plan.success[g.start] ?? 0 };
       }),
@@ -502,9 +514,28 @@ function solveCore(
   }
   if (fullChance <= 0 && !unrestrictedSafe) return emptyResult('impossible', [{ kind: 'unreachable' }]);
 
-  // The unrestricted solver has a route and the recipe class has none.
-  const reference: RouteReference = unrestrictedSafe ? SAFE_REFERENCE : { verdict: 'risky', successChance: atHandChance > 0 ? atHandChance : fullChance };
-  return { ...emptyResult(reference.verdict), shape: NO_RECIPE_SHAPE, reference, noRecipe: true };
+  // The unrestricted solver has a route and the recipe class has none: the
+  // verdict, the chance and the prisms to farm are π*'s. No recipe was found
+  // with any set, so every set was tried above: the smallest ones are named.
+  const noRecipe = (verdict: VerdictKind, reference: RouteReference, farm: readonly (readonly string[])[]): SolveResult => ({
+    ...emptyResult(verdict),
+    shape: NO_RECIPE_SHAPE,
+    reference,
+    noRecipe: true,
+    prismsToFarm: farm[0] ?? [],
+    farmOptions: farm,
+  });
+  if (unrestrictedSafeAtHand) return noRecipe('safe', SAFE_REFERENCE, []);
+  if (unrestrictedSafe) return noRecipe('safeNeedsPrisms', SAFE_REFERENCE, smallest(safeRoutes).map((r) => r.set));
+  if (atHandChance > 0) return noRecipe('risky', { verdict: 'risky', successChance: atHandChance }, []);
+  const ranked = smallest(routes).sort((x, y) => y.chance - x.chance);
+  return noRecipe('risky', { verdict: 'risky', successChance: ranked[0]?.chance ?? fullChance }, ranked.map((r) => r.set));
+}
+
+/** The entries with the fewest prisms, in their order. */
+function smallest<T extends { set: readonly string[] }>(xs: readonly T[]): T[] {
+  const min = Math.min(...xs.map((x) => x.set.length));
+  return xs.filter((x) => x.set.length === min);
 }
 
 /** The core options of a main solve: its progress reporter. */
@@ -611,10 +642,11 @@ export function checkDependence(
         ...(reporter === undefined ? {} : { reporter }),
       });
     } catch (error) {
-      // The alternative can explore more states than the main solve (and hit
-      // the cap). The main result stands; independence is not shown, so the
-      // result is marked as depending on the rule. Anything else is a bug.
-      if (!(error instanceof ExplorationCapError)) throw error;
+      // The alternative can explore more states or search more recipes than
+      // the main solve (and hit a cap). The main result stands; independence
+      // is not shown, so the result is marked as depending on the rule.
+      // Anything else is a bug.
+      if (!(error instanceof ExplorationCapError) && !(error instanceof RecipeSearchCapError)) throw error;
       dependsOn.push(id);
       continue;
     }

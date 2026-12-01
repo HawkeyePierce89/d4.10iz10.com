@@ -202,9 +202,9 @@ describe('the plan flow', () => {
   });
 
   describe('progress, cancel and retry', () => {
-    const snapshot = (pass: number | null = null): SolveProgress => ({ stage: 'safeSearch', states: 2048, pass, chanceAtLeast: null, alternative: null });
+    const snapshot = (pass: number | null = null): SolveProgress => ({ stage: 'safeSearch', states: 2048, pass, alternative: null });
     const progressOf = (state: PlanFlowState, request: 'solve' | 'dependence', p = snapshot()): PlanFlowEvent => ({ type: 'progress', ticket: state.ticket, request, progress: p });
-    const dependenceProgress = (): SolveProgress => ({ stage: 'riskyChance', states: null, pass: 3, chanceAtLeast: null, alternative: { index: 1, count: 2 } });
+    const dependenceProgress = (): SolveProgress => ({ stage: 'riskyChance', states: null, pass: 3, alternative: { index: 1, count: 2 } });
 
     it('keeps the running solve’s progress for its ticket and shows it while solving', () => {
       const flow = initialFlow(planner);

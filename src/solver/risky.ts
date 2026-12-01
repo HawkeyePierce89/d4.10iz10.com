@@ -8,14 +8,11 @@
 // Every action costs at least one operation, so a finite-cost policy ends
 // with certainty; a policy that ends while using only probability-optimal
 // actions reaches the goal with the optimal probability.
-//
-// Any other stationary policy on the plan's cost MDP is evaluated from a
-// start by `riskyPolicyUse`.
 
-import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, policyValuesOf, SELF_LOOP_ONLY, type PolicyCost, type SspResult } from './cost.ts';
+import { backwardOrder, ConvergenceError, lexicographicSsp, MAX_SWEEPS, SELF_LOOP_ONLY, type SspResult } from './cost.ts';
 import { FAIL, type Mdp, type MdpAction } from './mdp.ts';
 import type { ProgressReporter } from './progress.ts';
-import { almostSureWinning, mdpEdges, policyReachable, reachesGoalByAnyAction } from './winning.ts';
+import { almostSureWinning, mdpEdges, reachesGoalByAnyAction } from './winning.ts';
 
 const TOLERANCE = 1e-13;
 /** Relative tolerance under which a success chance counts as optimal. */
@@ -104,27 +101,11 @@ export interface RiskyPlan {
   policy: readonly number[];
 }
 
-/** How a risky search reports progress. */
-export interface RiskyProgress {
-  reporter: ProgressReporter;
-  /**
-   * The state whose running success value is reported with each pass (a
-   * lower bound on its maximal chance). The solve sets it nowhere: that
-   * value bounds the unrestricted route, not the printed recipe.
-   */
-  chanceAt?: number;
-}
-
 /** The `riskyChance` and `riskyCost` stages of a risky search, with the pass of each iteration. */
-export function planRisky(mdp: Mdp, report?: RiskyProgress): RiskyPlan {
+export function planRisky(mdp: Mdp, reporter?: ProgressReporter): RiskyPlan {
   const n = mdp.goal.length;
-  const reporter = report?.reporter;
-  const chanceAt = report?.chanceAt;
   reporter?.stage('riskyChance');
-  const success = maxSuccessProbability(
-    mdp,
-    reporter === undefined ? undefined : (sweep, v) => reporter.pass(sweep, chanceAt === undefined ? undefined : v[chanceAt]),
-  );
+  const success = maxSuccessProbability(mdp, reporter === undefined ? undefined : (sweep) => reporter.pass(sweep));
   reporter?.stage('riskyCost');
   const lost = mdp.goal.map((g, s) => g !== true && (success[s] ?? 0) <= 0);
   const sink = n;
@@ -165,64 +146,4 @@ export function planRisky(mdp: Mdp, report?: RiskyProgress): RiskyPlan {
   }
   policy[sink] = -1;
   return { success, lost, costMdp, sink, optimal, ssp, policy };
-}
-
-interface PolicyTotals {
-  loss: Float64Array;
-  operations: Float64Array;
-  prisms: Float64Array;
-  byKey: ReadonlyMap<string, Float64Array>;
-}
-
-function policyTotals(mdp: RiskyMdp, policy: readonly number[], keys: readonly string[], only?: ReadonlySet<number>): PolicyTotals {
-  const costs: PolicyCost[] = [
-    { name: 'loss', cost: (a) => (a as RiskyMdpAction).loss },
-    { name: 'operations', cost: (a) => a.operations },
-    { name: 'prisms', cost: (a) => a.prisms },
-    ...keys.map((k) => ({ name: k, cost: (a: MdpAction) => a.materials[k] ?? 0 })),
-  ];
-  const [loss, operations, prisms, ...byKey] = policyValuesOf(mdp, policy, costs, only) as [Float64Array, Float64Array, Float64Array, ...Float64Array[]];
-  return { loss, operations, prisms, byKey: new Map(keys.map((k, i) => [k, byKey[i] as Float64Array] as const)) };
-}
-
-/** A stationary policy on a risky plan's cost MDP, evaluated from a start. */
-export interface RiskyPolicyUse {
-  /** The chance the route reaches the goal; 0 when it does not end with certainty. */
-  successChance: number;
-  /** Expected operations to the end of the route (goal, failure or a lost state); Infinity when it may never end. */
-  operations: number;
-  prisms: number;
-  /** Per material key, as in `Materials`; only the materials the policy uses. */
-  materials: Record<string, number>;
-}
-
-/**
- * Evaluates any stationary policy (an action index per state of the cost
- * MDP, -1 where the route ends) from `start`, over the states it reaches:
- * its chance of reaching the goal and its expected use to the end of the
- * route. A policy that may loop forever gets Infinity operations and chance
- * 0; one whose evaluation does not settle throws `ConvergenceError`.
- */
-export function riskyPolicyUse(plan: RiskyPlan, policy: readonly number[], start: number): RiskyPolicyUse {
-  const { costMdp } = plan;
-  const reachable = policyReachable(costMdp, policy, start);
-  const keySet = new Set<string>();
-  for (const s of reachable) {
-    const a = costMdp.goal[s] === true ? undefined : costMdp.actions[s]?.[policy[s] ?? -1];
-    if (a !== undefined) for (const [k, amount] of Object.entries(a.materials)) if (amount > 0) keySet.add(k);
-  }
-  const keys = [...keySet].sort();
-  const totals = policyTotals(costMdp, policy, keys, new Set(reachable));
-  const operations = totals.operations[start] ?? Infinity;
-  const materials: Record<string, number> = {};
-  for (const [k, values] of totals.byKey) {
-    const v = values[start] ?? 0;
-    if (v > 0) materials[k] = v;
-  }
-  return {
-    successChance: Number.isFinite(operations) ? Math.min(1, Math.max(0, 1 - (totals.loss[start] ?? 1))) : 0,
-    operations,
-    prisms: totals.prisms[start] ?? Infinity,
-    materials,
-  };
 }

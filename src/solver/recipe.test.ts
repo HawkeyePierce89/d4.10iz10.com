@@ -8,7 +8,9 @@ import {
   evaluateRecipe,
   propagateRecipe,
   RecipeAnalyses,
+  recipeShape,
   toRecipe,
+  truncateRecipe,
   type RecipeEvaluation,
   type RecipeRejection,
   type RecipeStepSpec,
@@ -54,9 +56,13 @@ function evaluated(s: Setup, specs: readonly RecipeStepSpec[]): RecipeEvaluation
   return r.evaluation;
 }
 
+/** The product chain's rejection of `specs`; the incremental propagation the search builds on must reject it the same way. */
 function rejection(s: Setup, specs: readonly RecipeStepSpec[]): RecipeRejection | null {
   const r = evaluateRecipe(s.an, s.start, specs);
-  return r.admissible ? null : r.rejection;
+  const p = propagateRecipe(s.an, s.start, specs);
+  const found = r.admissible ? null : r.rejection;
+  expect(p.admissible ? null : p.rejection).toEqual(found);
+  return found;
 }
 
 function close(actual: number, expected: number, tol = 1e-9): void {
@@ -135,6 +141,21 @@ describe('recipe evaluation by hand', () => {
       expect(f?.lossChance).toBe(0);
     }
     expect(s7?.keptHits).toEqual(s.tok(...OFFENSIVE).sort((a, b) => a - b));
+  });
+
+  it('cuts a printed recipe past the limit, counting the omitted steps', () => {
+    const full = toRecipe(s.actx, s.state, ringRecipe(s), e);
+    expect(full.steps).toHaveLength(7);
+    expect(truncateRecipe(full, 7)).toBe(full);
+    expect(truncateRecipe(full)).toBe(full);
+    const cut = truncateRecipe(full, 5);
+    expect(cut.steps).toEqual(full.steps.slice(0, 5));
+    expect(cut.omittedSteps).toBe(2);
+    expect(cut.goal).toEqual(full.goal);
+    // Cutting a cut recipe adds to the count.
+    expect(truncateRecipe(cut, 2).omittedSteps).toBe(5);
+    // The shape is the full recipe's: the solve takes it before the cut.
+    expect(recipeShape(cut)).not.toEqual(recipeShape(full));
   });
 
   it('prints the steps with the starting names, the aims and the repairs', () => {

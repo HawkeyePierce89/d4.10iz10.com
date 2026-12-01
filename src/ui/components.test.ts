@@ -483,8 +483,11 @@ describe('the plan panel', () => {
     // In the verdict block, before the plan.
     expect(html.risky.indexOf(line)).toBeLessThan(html.risky.indexOf('</section>'));
     expect(html.risky.indexOf(line)).toBeLessThan(html.risky.indexOf('id="plan-heading"'));
-    const safeRef = render({ ...results.safe, verdict: 'safeNeedsPrisms', reference: { verdict: 'safe', successChance: 1 } });
+    const safeRef = render({ ...results.risky, reference: { verdict: 'safe', successChance: 1 } });
     expect(safeRef).toContain(`<p class="reference">${escaped(STRINGS.recipe.referenceSafe)}</p>`);
+    // Beside a safe recipe that needs farming: a safe route with the prisms at hand.
+    const atHand = render({ ...results.safe, verdict: 'safeNeedsPrisms', reference: { verdict: 'safe', successChance: 1 } });
+    expect(atHand).toContain(`<p class="reference">${escaped(STRINGS.recipe.referenceSafeAtHand)}</p>`);
     expect(html.safe).not.toContain('class="reference"');
   });
 
@@ -581,7 +584,7 @@ describe('planning progress, Cancel and retry', () => {
   const axe = REGRESSION.axeNoAdept;
   const result = solve(axe.state, axe.target, DEFAULT_ASSUMPTIONS, axe.inventory, { checkDependence: false });
   const flags = READY;
-  const exploring: SolveProgress = { stage: 'allRoutes', states: 123456, pass: null, chanceAtLeast: null, alternative: null };
+  const exploring: SolveProgress = { stage: 'allRoutes', states: 123456, pass: null, alternative: null };
   const calls: string[] = [];
   const panel = (status: PlanPanelProps['status'], elapsedMs: number) =>
     createElement(PlanPanel, {
@@ -644,7 +647,7 @@ describe('planning progress, Cancel and retry', () => {
   });
 
   it('shows the running dependence check with its alternative, and cancels it', () => {
-    const progress: SolveProgress = { stage: 'riskyChance', states: 900, pass: 7, chanceAtLeast: null, alternative: { index: 2, count: 2 } };
+    const progress: SolveProgress = { stage: 'riskyChance', states: 900, pass: 7, alternative: { index: 2, count: 2 } };
     const status = { kind: 'ready' as const, result, ...flags, dependencePending: true, dependenceProgress: progress };
     const html = render(status, 1500);
     expect(html).toContain(BADGE_TEXT.safe.label);

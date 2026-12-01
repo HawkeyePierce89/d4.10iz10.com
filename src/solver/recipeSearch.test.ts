@@ -17,7 +17,7 @@ import { ALL_CASES, ALL_PROBES, CASES, type RegressionCase } from './regressionC
 import { OPTIMAL } from './risky.ts';
 import { bestReference, enumerateRecipes, type ReferenceRecipe } from './testRecipeReference.ts';
 import { RANDOM_SETS, randomInput } from './testExactness.ts';
-import { setup, type SearchInput as Input, type Setup } from './testRecipeSearch.ts';
+import { setup, type SearchInput as Input } from './testRecipeSearch.ts';
 import { testTimeout } from './testTimeouts.ts';
 
 /** Every prism at zero except the named ones. */
@@ -82,13 +82,12 @@ describe('the search equals the exhaustive reference', () => {
     .filter(({ input }) => input.target.affixes.filter((a) => !input.state.rows.some((r) => r.affix === a)).length === 2)
     .slice(0, 12);
 
+  it('takes 12 corpus inputs', () => {
+    expect(corpus).toHaveLength(12);
+  });
+
   it.each(corpus.map((c) => [`${c.set.id} slot ${c.slot}`, c.input] as const))('corpus %s', (_, input) => {
-    let s: Setup;
-    try {
-      s = setup(input);
-    } catch {
-      return; // an invalid or impossible random item has no recipe to compare
-    }
+    const s = setup(input);
     const all = enumerateRecipes(s.an, s.start, 3, s.usable);
     if (s.safe !== null) expectSame(searchRecipe(s.an, s.start, s.safe, { usable: s.usable, maxSteps: 3 }), bestReference(all, 'safe'));
     expectSame(searchRecipe(s.an, s.start, s.risky(), { usable: s.usable, maxSteps: 3 }), bestReference(all, 'risky'));
@@ -140,8 +139,18 @@ describe('the recipe search on the regression cases and probes', () => {
   it('keeps to the step limit and finds nothing with none', () => {
     const s = setup(CASES.junkBoots);
     expect(searchRecipe(s.an, s.start, s.safe as RecipeBound, { usable: s.usable, maxSteps: 0 })).toBeNull();
-    const short = searchRecipe(s.an, s.start, s.safe as RecipeBound, { usable: s.usable, maxSteps: 3 });
-    expect(short?.specs.length ?? 0).toBeLessThanOrEqual(3);
+    const full = searchRecipe(s.an, s.start, s.safe as RecipeBound, { usable: s.usable });
+    if (full === null) throw new Error('no safe recipe');
+    // A limit the best recipe fits finds it; one step less finds a shorter recipe or none.
+    // (The node count differs: a tighter limit prunes more.)
+    const fits = searchRecipe(s.an, s.start, s.safe as RecipeBound, { usable: s.usable, maxSteps: full.specs.length });
+    expect(fits === null ? null : { ...fits, nodes: 0 }).toEqual({ ...full, nodes: 0 });
+    const short = searchRecipe(s.an, s.start, s.safe as RecipeBound, { usable: s.usable, maxSteps: full.specs.length - 1 });
+    if (short !== null) {
+      expect(short.specs.length).toBeLessThan(full.specs.length);
+      // The best recipe ranks first: the shorter one costs at least as much.
+      expect(short.operations).toBeGreaterThanOrEqual(full.operations * (1 - 1e-9));
+    }
   });
 
   it('returns the empty recipe from the goal', () => {

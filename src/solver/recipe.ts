@@ -122,7 +122,8 @@ export class RecipeAnalyses {
 // --- Step semantics ---------------------------------------------------------
 
 /** Rows (the locked one too) holding a token of `tokens`. */
-function countOf(s: AbstractState, tokens: readonly number[]): number {
+/** How many of `tokens` the state holds, the enchanted row included. */
+export function countOf(s: AbstractState, tokens: readonly number[]): number {
   let n = s.enchanted !== null && tokens.includes(s.enchanted) ? 1 : 0;
   for (const t of s.live) if (tokens.includes(t)) n++;
   return n;
@@ -352,8 +353,6 @@ export interface RecipeEvaluation {
   /** Per material key, as in `Materials`; only the materials the recipe uses. */
   materials: Record<string, number>;
   steps: readonly StepFigures[];
-  /** Cursors of the product chain. */
-  cursors: number;
 }
 
 export type RecipeCheck = { admissible: true; evaluation: RecipeEvaluation } | { admissible: false; rejection: RecipeRejection };
@@ -621,7 +620,7 @@ export function evaluateRecipe(an: RecipeAnalyses, start: AbstractState, specs: 
   const emptySteps = (): StepFigures[] =>
     specs.map(() => ({ reachChance: 0, operations: 0, prisms: 0, lossChance: 0, keptHits: [], count: null, expectedTries: 0, named: [], leftover: false, locked: false }));
   if (n === 0) {
-    return { admissible: true, evaluation: { successChance: 1, operations: 0, prisms: 0, materials: {}, steps: emptySteps(), cursors: 0 } };
+    return { admissible: true, evaluation: { successChance: 1, operations: 0, prisms: 0, materials: {}, steps: emptySteps() } };
   }
 
   const policy = mdp.goal.map((g) => (g ? -1 : 0));
@@ -681,7 +680,6 @@ export function evaluateRecipe(an: RecipeAnalyses, start: AbstractState, specs: 
       prisms: at(2),
       materials,
       steps,
-      cursors: n,
     },
   };
 }

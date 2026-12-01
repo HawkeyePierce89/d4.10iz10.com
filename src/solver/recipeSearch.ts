@@ -60,7 +60,7 @@ import { isAbstractGoal, stateCode, type AbstractActionAnalysis, type AbstractCo
 import { lexicographicSsp, type SafePlan } from './cost.ts';
 import type { ExploredGraph } from './explore.ts';
 import type { ProgressReporter } from './progress.ts';
-import { propagateStep, stepDone, type RecipeAnalyses, type RecipeStepSpec, type StepFlow } from './recipe.ts';
+import { countOf, propagateStep, stepDone, type RecipeAnalyses, type RecipeStepSpec, type StepFlow } from './recipe.ts';
 import { OPTIMAL, type RiskyPlan } from './risky.ts';
 
 /** The most steps a printed recipe has. */
@@ -154,12 +154,6 @@ function matches(actx: AbstractContext, recipe: RecipeData, t: number): boolean 
 /** Target tokens a craft can roll. */
 function producible(actx: AbstractContext, recipe: RecipeData): number[] {
   return sortedUnique(actx.goalTokens.filter((t) => t >= 0 && matches(actx, recipe, t)));
-}
-
-function countOf(s: AbstractState, tokens: readonly number[]): number {
-  let n = s.enchanted !== null && tokens.includes(s.enchanted) ? 1 : 0;
-  for (const t of s.live) if (tokens.includes(t)) n++;
-  return n;
 }
 
 function has(s: AbstractState, t: number): boolean {
@@ -479,10 +473,12 @@ interface Candidate {
   operations: number;
   prisms: number;
   exit: Map<number, number>;
-  /** Upper bound on the chance (1 when safe) and lower bounds on the costs of any recipe that starts with the step. */
+  /**
+   * Upper bound on the chance (1 when safe) and lower bound on the operations
+   * of any recipe that starts with the step; `prisms` is its own lower bound.
+   */
   chanceBound: number;
   operationsBound: number;
-  prismsBound: number;
 }
 
 /**
@@ -546,7 +542,7 @@ export function searchRecipe(an: RecipeAnalyses, start: AbstractState, bound: Re
       }
     }
     if (safe) chanceBound = 1;
-    return { spec, key: stepKey(spec), history: historyAfter(actx, h, spec), goal, operations, prisms, exit, chanceBound, operationsBound, prismsBound: prisms };
+    return { spec, key: stepKey(spec), history: historyAfter(actx, h, spec), goal, operations, prisms, exit, chanceBound, operationsBound };
   };
 
   /** No recipe that starts with `c` can rank above `best`. Ties on chance and operations are never pruned: steps and keys decide them. */
@@ -556,11 +552,11 @@ export function searchRecipe(an: RecipeAnalyses, start: AbstractState, bound: Re
       if (c.chanceBound > best.chance + OPTIMAL) return false;
     }
     if (!costEqual(c.operationsBound, best.operations)) return c.operationsBound > best.operations;
-    return safe && !costEqual(c.prismsBound, best.prisms) && c.prismsBound > best.prisms;
+    return safe && !costEqual(c.prisms, best.prisms) && c.prisms > best.prisms;
   };
 
   const order = (a: Candidate, b: Candidate): number =>
-    b.chanceBound - a.chanceBound || a.operationsBound - b.operationsBound || a.prismsBound - b.prismsBound || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    b.chanceBound - a.chanceBound || a.operationsBound - b.operationsBound || a.prisms - b.prisms || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
   const rest = (belief: Belief, beliefKey: string, depth: number, h: RecipeHistory): Rest | null => {
     const key = `${beliefKey}#${historyKey(h)}`;

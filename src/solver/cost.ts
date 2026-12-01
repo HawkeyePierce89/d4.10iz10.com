@@ -349,16 +349,9 @@ export interface PolicyCost {
  * Expected cost to the goal from every state under a stationary policy
  * (`-1` where it has no action), for each named cost; Infinity where the
  * policy does not reach the goal with certainty. The policy is compiled once
- * and every cost is iterated in the same sweeps; `onSweep` is called after
- * each.
+ * and every cost is iterated in the same sweeps.
  */
-export function policyValuesOf(
-  mdp: Mdp,
-  policy: readonly number[],
-  costs: readonly PolicyCost[],
-  only?: ReadonlySet<number>,
-  onSweep?: () => void,
-): Float64Array[] {
+export function policyValuesOf(mdp: Mdp, policy: readonly number[], costs: readonly PolicyCost[], only?: ReadonlySet<number>): Float64Array[] {
   const single = policy.map((a, s) => (a >= 0 && mdp.goal[s] !== true && (only === undefined || only.has(s)) ? [a] : []));
   return valueIteration(
     compile(
@@ -368,7 +361,6 @@ export function policyValuesOf(
     ),
     mdp.goal,
     costs.map((c) => c.name),
-    onSweep,
   );
 }
 

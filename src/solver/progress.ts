@@ -28,13 +28,6 @@ export interface SolveProgress {
   states: number | null;
   /** Pass of the running iteration (a value-iteration or policy-evaluation sweep), from 1. */
   pass: number | null;
-  /**
-   * A running lower bound on a chance, when the iteration's caller passes
-   * one (`pass`'s `startValue`), only once it is positive. No solve does: the
-   * risky search's running value bounds the unrestricted route's chance, not
-   * the printed recipe's, so it is no bound on the chance the result shows.
-   */
-  chanceAtLeast: number | null;
   /** The alternative of a possibility assumption being re-solved by the dependence check, from 1. */
   alternative: { index: number; count: number } | null;
 }
@@ -42,12 +35,16 @@ export interface SolveProgress {
 export type ProgressSink = (progress: SolveProgress) => void;
 
 export interface ProgressReporter {
-  /** Enters a stage: the pass and the chance are cleared; `states` updates the state count. */
+  /** Enters a stage: the pass is cleared; `states` updates the state count. */
   stage(stage: SolveStage, states?: number): void;
   /** The distinct states examined so far. */
   states(count: number): void;
-  /** The pass of the running iteration, with the start state's running value where it is a lower bound to show. */
-  pass(pass: number, startValue?: number): void;
+  /**
+   * The pass of the running iteration. No running chance is reported: the
+   * risky search's running value bounds the unrestricted route's chance, not
+   * the printed recipe's, so it is no bound on the chance the result shows.
+   */
+  pass(pass: number): void;
   /** Starts the re-solve of alternative `index` of `count`: the stage restarts and the figures are cleared. */
   alternative(index: number, count: number): void;
 }
@@ -76,13 +73,12 @@ export function throttleSink(sink: ProgressSink, clock: () => number, intervalMs
  * The reporter does not throttle: the worker wraps its sink in `throttleSink`.
  */
 export function createProgressReporter(sink: ProgressSink): ProgressReporter {
-  const snapshot: SolveProgress = { stage: 'safeSearch', states: null, pass: null, chanceAtLeast: null, alternative: null };
+  const snapshot: SolveProgress = { stage: 'safeSearch', states: null, pass: null, alternative: null };
   const emit = (): void => sink({ ...snapshot, alternative: snapshot.alternative === null ? null : { ...snapshot.alternative } });
   return {
     stage(stage, states) {
       snapshot.stage = stage;
       snapshot.pass = null;
-      snapshot.chanceAtLeast = null;
       if (states !== undefined) snapshot.states = states;
       emit();
     },
@@ -90,9 +86,8 @@ export function createProgressReporter(sink: ProgressSink): ProgressReporter {
       snapshot.states = count;
       emit();
     },
-    pass(pass, startValue) {
+    pass(pass) {
       snapshot.pass = pass;
-      snapshot.chanceAtLeast = startValue !== undefined && startValue > 0 ? startValue : null;
       emit();
     },
     alternative(index, count) {
@@ -100,16 +95,7 @@ export function createProgressReporter(sink: ProgressSink): ProgressReporter {
       snapshot.stage = 'safeSearch';
       snapshot.states = null;
       snapshot.pass = null;
-      snapshot.chanceAtLeast = null;
       emit();
     },
   };
-}
-
-/** Margin below a running value, against floating-point noise, before it is shown as a lower bound. */
-export const CHANCE_FLOOR_MARGIN = 1e-6;
-
-/** A running lower bound `value` (a probability) as the percentage the page shows: one decimal, rounded down, never above the bound. */
-export function chanceFloorPercent(value: number): number {
-  return Math.max(0, Math.floor((value - CHANCE_FLOOR_MARGIN) * 1000) / 10);
 }

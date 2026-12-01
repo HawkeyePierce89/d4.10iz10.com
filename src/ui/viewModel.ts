@@ -21,10 +21,11 @@ import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS } from '../rules/assum
 import { classifyRows } from '../rules/classify.ts';
 import { MAX_ROWS, type AssumptionId, type Assumptions } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
-import { chanceFloorPercent, type SolveProgress, type SolveStage } from '../solver/progress.ts';
+import type { SolveProgress, SolveStage } from '../solver/progress.ts';
+import { RecipeSearchCapError } from '../solver/recipeSearch.ts';
 import type { ExpectedMaterials, SolveReason, SolveResult, VerdictKind } from '../solver/types.ts';
 import { legalAffixNames } from './affixOptions.ts';
-import { formatChance, formatEstimate, formatNumber, prismName } from './format.ts';
+import { formatChance, formatEstimate, prismName } from './format.ts';
 import type { InventoryInput, PlannerState } from './reducer.ts';
 import { recipeView, type RecipeView } from './recipeView.ts';
 import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS, type BadgeKind } from './strings.ru.ts';
@@ -53,8 +54,10 @@ export interface VerdictLineView {
   text: string;
 }
 
-export function verdictLine(verdict: VerdictKind): VerdictLineView {
-  return { kind: verdict, ...BADGE_TEXT[verdict], text: STRINGS.verdict[verdict] };
+/** `ofRecipe`: the verdict is a printed recipe's, not the unrestricted route's of the no-recipe state. */
+export function verdictLine(verdict: VerdictKind, ofRecipe = false): VerdictLineView {
+  const recipeText: Partial<Record<VerdictKind, string>> = STRINGS.verdict.ofRecipe;
+  return { kind: verdict, ...BADGE_TEXT[verdict], text: (ofRecipe ? recipeText[verdict] : undefined) ?? STRINGS.verdict[verdict] };
 }
 
 
@@ -194,11 +197,16 @@ function alternativeView(index: GameIndex, result: SolveResult): AlternativeView
   return { heading: STRINGS.recipe.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsLine: materialsLine(alt.materials) };
 }
 
-/** The reference line: a safe route, or a risky one with its chance. */
+/**
+ * The reference line: a safe route, or a risky one with its chance. Beside a
+ * safe recipe that needs farming, the safe route is one with the prisms at
+ * hand: it is not more reliable, it needs no farming.
+ */
 export function referenceText(result: SolveResult): string | null {
   const ref = result.reference;
   if (ref === null || result.noRecipe) return null;
-  return ref.verdict === 'safe' ? STRINGS.recipe.referenceSafe : STRINGS.recipe.referenceRisky(formatChance(ref.successChance));
+  if (ref.verdict === 'risky') return STRINGS.recipe.referenceRisky(formatChance(ref.successChance));
+  return result.verdict === 'safeNeedsPrisms' ? STRINGS.recipe.referenceSafeAtHand : STRINGS.recipe.referenceSafe;
 }
 
 /** The chance line of a risky verdict: the printed recipe's, or the reference's in the no-recipe state. */
@@ -216,7 +224,7 @@ export function resultView(index: GameIndex, result: SolveResult, flow: ResultFl
   const checked = result.dependenceChecked && !pending && !cancelled;
   return {
     verdict: result.verdict,
-    line: verdictLine(result.verdict),
+    line: verdictLine(result.verdict, result.recipe !== null),
     dependsOnBadge: checked && result.dependsOn.length > 0 ? badge('dependsOn') : null,
     successChance: successChanceText(result),
     reference: referenceText(result),
@@ -276,7 +284,7 @@ export interface ProgressView {
  * What the page shows while a request runs: the short text at once, and
  * after `PROGRESS_DETAIL_DELAY_MS` the stage, its counters, the elapsed
  * time and the Cancel button. Exploration has no total, so no percentage or
- * "N of M" is shown for it; the chance is a lower bound, rounded down.
+ * "N of M" is shown for it. No running chance is shown.
  */
 export function progressView(progress: SolveProgress | null, elapsedMs: number, request: 'solve' | 'dependence'): ProgressView {
   const text = request === 'solve' ? STRINGS.verdict.solving : STRINGS.verdict.dependencePending;
@@ -286,7 +294,6 @@ export function progressView(progress: SolveProgress | null, elapsedMs: number, 
   const counters: string[] = [];
   if (progress.states !== null && EXPLORING_STAGES.has(progress.stage)) counters.push(STRINGS.progress.states(COUNT.format(progress.states)));
   if (progress.pass !== null) counters.push(STRINGS.progress.pass(progress.pass));
-  if (progress.chanceAtLeast !== null) counters.push(STRINGS.progress.chanceAtLeast(formatNumber(chanceFloorPercent(progress.chanceAtLeast))));
   const a = progress.alternative;
   return {
     text,
@@ -304,6 +311,7 @@ export function progressView(progress: SolveProgress | null, elapsedMs: number, 
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ExplorationCapError) return STRINGS.verdict.capError(error.cap);
+  if (error instanceof RecipeSearchCapError) return STRINGS.verdict.recipeCapError(error.cap);
   return `${STRINGS.verdict.error} ${error instanceof Error ? error.message : String(error)}`;
 }
 

@@ -8,6 +8,7 @@ import { item, prismId, target } from '../rules/testUtil.ts';
 import { isPrismAvailable, type AssumptionId, type ItemState, type PrismInventory, type Target } from '../rules/types.ts';
 import { ExplorationCapError } from '../solver/explore.ts';
 import type { SolveProgress } from '../solver/progress.ts';
+import { RecipeSearchCapError } from '../solver/recipeSearch.ts';
 import { CASES as REGRESSION } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
 import { recipe, syntheticIndex, THING } from '../solver/testData.ts';
@@ -182,7 +183,7 @@ describe('verdict badges', () => {
     for (const [name, kind] of Object.entries(expected) as [CaseName, BadgeKind][]) {
       const v = view(name);
       expect(v.verdict).toBe(kind);
-      expect(v.line).toEqual(verdictLine(kind as Exclude<BadgeKind, 'dependsOn'>));
+      expect(v.line).toEqual(verdictLine(kind as Exclude<BadgeKind, 'dependsOn'>, result(name).recipe !== null));
       const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v, onCancel: noop, onRetryDependence: noop }));
       expect(html).toContain(BADGE_TEXT[kind].glyph);
       expect(html).toContain(BADGE_TEXT[kind].label);
@@ -235,11 +236,11 @@ describe('a cancelled or unchecked dependence check', () => {
 });
 
 describe('planning progress', () => {
-  const snapshot = (p: Partial<SolveProgress>): SolveProgress => ({ stage: 'safeSearch', states: null, pass: null, chanceAtLeast: null, alternative: null, ...p });
+  const snapshot = (p: Partial<SolveProgress>): SolveProgress => ({ stage: 'safeSearch', states: null, pass: null, alternative: null, ...p });
   const group = (n: number): string => new Intl.NumberFormat('ru-RU').format(n);
 
   it('shows only the short text, with no Cancel, for the first 300 ms', () => {
-    const p = snapshot({ stage: 'riskyChance', pass: 4, chanceAtLeast: 0.4 });
+    const p = snapshot({ stage: 'riskyChance', pass: 4 });
     expect(PROGRESS_DETAIL_DELAY_MS).toBe(300);
     for (const ms of [0, 120, 299]) {
       expect(progressView(p, ms, 'solve')).toEqual({ text: STRINGS.verdict.solving, detail: null, cancel: false });
@@ -291,12 +292,7 @@ describe('planning progress', () => {
     expect(d.counters).toEqual([STRINGS.progress.pass(5)]);
   });
 
-  it('shows the lower-bound chance rounded down, never above the bound', () => {
-    const chance = (v: number): string | undefined => must(progressView(snapshot({ stage: 'riskyChance', pass: 2, chanceAtLeast: v }), 500, 'solve').detail).counters[1];
-    expect(chance(0.25)).toBe(STRINGS.progress.chanceAtLeast('24,9'));
-    expect(chance(1 / 3)).toBe(STRINGS.progress.chanceAtLeast('33,3'));
-    expect(chance(0.99999999)).toBe(STRINGS.progress.chanceAtLeast('99,9'));
-    expect(chance(0.0000004)).toBe(STRINGS.progress.chanceAtLeast('0'));
+  it('shows the pass of a running iteration and no running chance', () => {
     expect(must(progressView(snapshot({ stage: 'riskyChance', pass: 2 }), 500, 'solve').detail).counters).toEqual([STRINGS.progress.pass(2)]);
   });
 
@@ -412,6 +408,11 @@ describe('the printed list', () => {
     expect(STRINGS.recipe.referenceRisky(formatChance(0.8))).toContain(formatChance(0.8));
     expect(resultView(gameIndex, { ...base, reference: { verdict: 'safe', successChance: 1 } }).reference).toBe(STRINGS.recipe.referenceSafe);
     expect(STRINGS.recipe.referenceSafe).toContain('Есть маршрут надёжнее');
+    // Beside a safe recipe that needs farming, π*'s safe route is not more reliable: it needs no farming.
+    const farm = result('farm');
+    expect(farm.verdict).toBe('safeNeedsPrisms');
+    expect(resultView(gameIndex, { ...farm, reference: { verdict: 'safe', successChance: 1 } }).reference).toBe(STRINGS.recipe.referenceSafeAtHand);
+    expect(STRINGS.recipe.referenceSafeAtHand).not.toContain('надёжнее');
     // The solver's own results: the line exactly when it names a reference.
     for (const name of ['safe', 'risky', 'farm', 'done'] as const) {
       const r = result(name);
@@ -628,6 +629,7 @@ describe('plan panel, errors and footer', () => {
 
   it('describes solver errors', () => {
     expect(errorMessage(new ExplorationCapError(10))).toBe(STRINGS.verdict.capError(10));
+    expect(errorMessage(new RecipeSearchCapError(20))).toBe(STRINGS.verdict.recipeCapError(20));
     expect(errorMessage(new Error('x'))).toBe(`${STRINGS.verdict.error} x`);
     expect(errorMessage('y')).toBe(`${STRINGS.verdict.error} y`);
   });
@@ -740,6 +742,18 @@ describe('the verdict line', () => {
     }
     expect(view('safe').line).toEqual(verdictLine('safe'));
     expect(view('risky').line.kind).toBe('risky');
+  });
+
+  it('speaks of the printed recipe where a verdict of the unrestricted route would contradict the reference line', () => {
+    // A risky or farmed recipe can sit beside a safe route at hand that no short recipe writes.
+    expect(view('risky').line).toEqual(verdictLine('risky', true));
+    expect(verdictLine('risky', true).text).toBe(STRINGS.verdict.ofRecipe.risky);
+    expect(view('farm').line.text).toBe(STRINGS.verdict.ofRecipe.safeNeedsPrisms);
+    expect(view('safe').line.text).toBe(STRINGS.verdict.safe);
+    // The no-recipe state's verdict is the unrestricted route's own.
+    const noRecipe: SolveResult = { ...result('risky'), noRecipe: true, recipe: null, shape: ['noRecipe'], materials: null, reference: { verdict: 'risky', successChance: 0.4 } };
+    expect(resultView(gameIndex, noRecipe).line.text).toBe(STRINGS.verdict.risky);
+    expect(resultView(gameIndex, { ...noRecipe, verdict: 'safeNeedsPrisms', reference: { verdict: 'safe', successChance: 1 } }).line.text).toBe(STRINGS.verdict.safeNeedsPrisms);
   });
 });
 

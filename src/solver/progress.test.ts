@@ -6,7 +6,7 @@ import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS, POSSIBILITY_ASSUMPTIONS, alternativeValue } from '../rules/assumptions.ts';
 import { buildContext, toAbstract } from './abstract.ts';
 import { GraphExplorer, STATES_REPORT_EVERY } from './explore.ts';
-import { chanceFloorPercent, createProgressReporter, throttleSink, type SolveProgress, type SolveStage } from './progress.ts';
+import { createProgressReporter, throttleSink, type SolveProgress, type SolveStage } from './progress.ts';
 import { RecipeAnalyses } from './recipe.ts';
 import { RECIPE_REPORT_EVERY, riskyRecipeBound, searchRecipe } from './recipeSearch.ts';
 import { ALL_CASES, CASES, PROBES, type RegressionCase } from './regressionCases.ts';
@@ -48,15 +48,6 @@ function expectStatesMonotone(reports: readonly SolveProgress[]): void {
   }
 }
 
-/**
- * No report of a solve carries a running chance: the risky search's running
- * value bounds the unrestricted route's chance (π*), not the printed
- * recipe's, so it is no lower bound on the chance the result shows.
- */
-function expectNoChance(reports: readonly SolveProgress[]): void {
-  expect(reports.every((r) => r.chanceAtLeast === null)).toBe(true);
-}
-
 /** The possibility assumptions the dependence check re-solves under the default settings. */
 const ALTERNATIVES = POSSIBILITY_ASSUMPTIONS.filter((id) => alternativeValue(id, DEFAULT_ASSUMPTIONS[id]) !== undefined).length;
 
@@ -66,47 +57,45 @@ describe('progress reporter', () => {
     const posts: { t: number; p: SolveProgress }[] = [];
     const r = createProgressReporter(throttleSink((p) => posts.push({ t: now, p }), () => now));
     r.stage('safeSearch', 0);
-    expect(posts).toEqual([{ t: 0, p: { stage: 'safeSearch', states: 0, pass: null, chanceAtLeast: null, alternative: null } }]);
+    expect(posts).toEqual([{ t: 0, p: { stage: 'safeSearch', states: 0, pass: null, alternative: null } }]);
     now = 10;
     r.states(1024);
     now = 50;
     r.stage('allRoutes', 2048);
     now = 99;
     r.stage('riskyChance');
-    r.pass(1, 0.25);
+    r.pass(1);
     expect(posts).toHaveLength(1);
     now = 100;
-    r.pass(2, 0.5);
+    r.pass(2);
     now = 150;
-    r.pass(3, 0.6);
+    r.pass(3);
     now = 199;
     r.stage('riskyCost');
     expect(posts).toHaveLength(2);
-    expect(posts[1]).toEqual({ t: 100, p: { stage: 'riskyChance', states: 2048, pass: 2, chanceAtLeast: 0.5, alternative: null } });
+    expect(posts[1]).toEqual({ t: 100, p: { stage: 'riskyChance', states: 2048, pass: 2, alternative: null } });
     // A stage change between posts goes out with the next allowed report.
     now = 200;
     r.pass(1);
-    expect(posts[2]).toEqual({ t: 200, p: { stage: 'riskyCost', states: 2048, pass: 1, chanceAtLeast: null, alternative: null } });
+    expect(posts[2]).toEqual({ t: 200, p: { stage: 'riskyCost', states: 2048, pass: 1, alternative: null } });
     now = 450;
     r.alternative(2, 2);
-    expect(posts[3]).toEqual({ t: 450, p: { stage: 'safeSearch', states: null, pass: null, chanceAtLeast: null, alternative: { index: 2, count: 2 } } });
+    expect(posts[3]).toEqual({ t: 450, p: { stage: 'safeSearch', states: null, pass: null, alternative: { index: 2, count: 2 } } });
     expect(posts).toHaveLength(4);
   });
 
-  it('keeps the chance only where it is positive, and clears the pass and the chance on a stage change', () => {
+  it('clears the pass on a stage change', () => {
     const { reports, sink } = recorder();
     const r = createProgressReporter(sink);
     r.stage('riskyChance', 5);
-    r.pass(1, 0);
+    r.pass(1);
     r.pass(2);
-    r.pass(3, 0.125);
     r.stage('riskyCost');
-    expect(reports.map((p) => [p.stage, p.states, p.pass, p.chanceAtLeast])).toEqual([
-      ['riskyChance', 5, null, null],
-      ['riskyChance', 5, 1, null],
-      ['riskyChance', 5, 2, null],
-      ['riskyChance', 5, 3, 0.125],
-      ['riskyCost', 5, null, null],
+    expect(reports.map((p) => [p.stage, p.states, p.pass])).toEqual([
+      ['riskyChance', 5, null],
+      ['riskyChance', 5, 1],
+      ['riskyChance', 5, 2],
+      ['riskyCost', 5, null],
     ]);
   });
 
@@ -124,7 +113,7 @@ describe('progress reporter', () => {
     const sink = throttleSink((p) => posted.push(p.pass ?? -1), () => now, 100);
     const at = (t: number, pass: number) => {
       now = t;
-      sink({ stage: 'riskyChance', states: null, pass, chanceAtLeast: null, alternative: null });
+      sink({ stage: 'riskyChance', states: null, pass, alternative: null });
     };
     at(1_000, 1);
     at(1_050, 2);
@@ -132,13 +121,6 @@ describe('progress reporter', () => {
     at(1_150, 4);
     at(1_250, 5);
     expect(posted).toEqual([1, 3, 5]);
-  });
-
-  it('shows a lower bound rounded down to a tenth of a percent, below it by the noise margin', () => {
-    expect(chanceFloorPercent(0.8242063492063756)).toBe(82.4);
-    expect(chanceFloorPercent(0.5)).toBe(49.9);
-    expect(chanceFloorPercent(1)).toBe(99.9);
-    expect(chanceFloorPercent(1e-7)).toBe(0);
   });
 });
 
@@ -173,8 +155,6 @@ describe('progress of a solve', () => {
         if (off.verdict === 'safeNeedsPrisms') expect(stages(offReports)).toEqual(expect.arrayContaining(['safeSearch', 'prisms', 'recipe']));
         // Every result with a recipe ends by searching for it.
         if (off.recipe !== null) expect(offReports[offReports.length - 1]?.stage).toBe('recipe');
-        expectNoChance(offReports);
-        expectNoChance(onReports);
         // The check's re-solves: every alternative in turn, after the main solve's reports.
         const alt = onReports.filter((r) => r.alternative !== null);
         expect(onReports.slice(0, onReports.length - alt.length).every((r) => r.alternative === null)).toBe(true);
@@ -193,7 +173,6 @@ describe('progress of a solve', () => {
       const { result } = profileSolve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { progress: sink });
       expect(result.verdict).toBe('risky');
       expect(stages(reports)).toEqual(['safeSearch', 'allRoutes', 'riskyChance', 'riskyCost', 'recipe']);
-      expectNoChance(reports);
     },
     TIMEOUT_MS,
   );
@@ -225,7 +204,6 @@ describe('progress of a solve', () => {
         expect(s.length).toBeGreaterThan(1);
         expect(s.slice(1).map((r) => r.pass)).toEqual(s.slice(1).map((_, i) => i + 1));
       }
-      expectNoChance(reports);
       // Between two stage changes, no report skips more than 1024 states or one sweep.
       for (const s of stretches) {
         for (let i = 1; i < s.length; i++) {
@@ -247,8 +225,8 @@ describe('progress of a solve', () => {
       const { reports, sink } = recorder();
       const withSink = checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape: main.shape }, { progress: sink });
       expect(withSink).toEqual(checkDependence(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { verdict: main.verdict, shape: main.shape }));
-      expect(reports[0]).toEqual({ stage: 'safeSearch', states: null, pass: null, chanceAtLeast: null, alternative: { index: 1, count: ALTERNATIVES } });
-      expect(reports.every((r) => r.alternative !== null && r.chanceAtLeast === null)).toBe(true);
+      expect(reports[0]).toEqual({ stage: 'safeSearch', states: null, pass: null, alternative: { index: 1, count: ALTERNATIVES } });
+      expect(reports.every((r) => r.alternative !== null)).toBe(true);
       const indexes = reports.map((r) => r.alternative?.index ?? 0);
       for (let i = 1; i < indexes.length; i++) expect(indexes[i]).toBeGreaterThanOrEqual(indexes[i - 1] as number);
       expect([...new Set(indexes)]).toEqual(Array.from({ length: ALTERNATIVES }, (_, i) => i + 1));

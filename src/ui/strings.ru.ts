@@ -103,10 +103,16 @@ export const STRINGS = {
     retry: 'Рассчитать снова',
     error: 'Не удалось построить план:',
     capError: (cap: number) => `Слишком много состояний (больше ${cap}). Упростите цель или предмет.`,
+    recipeCapError: (cap: number) => `Слишком много вариантов рецепта (больше ${cap}). Упростите цель или предмет.`,
     done: 'Цель уже достигнута: на предмете есть все нужные свойства.',
     safe: 'Есть безопасный маршрут: он не меняет сохраняемые свойства и доходит до цели наверняка.',
     safeNeedsPrisms: 'Безопасный маршрут есть, но для него нужны призмы, которых у вас нет.',
     risky: 'Безопасного маршрута нет. Любой путь может изменить сохраняемое свойство.',
+    /** The verdicts of a printed recipe where they differ: the reference line may still name a better route. */
+    ofRecipe: {
+      safeNeedsPrisms: 'Безопасный рецепт есть, но для него нужны призмы, которых у вас нет.',
+      risky: 'Безопасного короткого рецепта нет: шаги ниже могут изменить сохраняемое свойство.',
+    } satisfies Partial<Record<'safe' | 'safeNeedsPrisms' | 'risky', string>>,
     impossible: 'Цель недостижима.',
     farmHeading: 'Добыть призмы:',
     farmAlternatives: 'Другие подходящие наборы призм:',
@@ -143,7 +149,6 @@ export const STRINGS = {
     states: (count: string) => `Просмотрено состояний: ${count}`,
     pass: (pass: number) => `Проход ${pass}`,
     /** `percent` is already formatted. */
-    chanceAtLeast: (percent: string) => `Шанс без потерь: пока не меньше ${percent} %`,
     alternative: (index: number, count: number) => `Проверяю вариант ${index} из ${count}`,
     elapsed: (seconds: number) => `Прошло ${seconds} с`,
     cancel: 'Отмена',
@@ -199,11 +204,14 @@ export const STRINGS = {
     riskLabel: 'Рискованный шаг',
     truncated: (steps: number) =>
       `Рецепт длинный: не показано ещё ${steps} ${ruPlural(steps, 'шаг', 'шага', 'шагов')}. Выполните показанные шаги, затем обновите текущий предмет — план будет пересчитан от него.`,
-    replan: 'Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
+    /** Under the list: the steps run in order, and a step whose aim already holds when you reach it is skipped. */
+    replan: 'Шаги выполняются по порядку. Шаг, цель которого уже есть на предмете, пропускается. Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
     /** `chance` is already formatted. */
     alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас: шанс без потерь ${chance}`,
     /** The unrestricted route, when it is clearly better than the printed recipe; `chance` is already formatted. */
     referenceSafe: 'Есть маршрут надёжнее: безопасный. Коротким рецептом он не записывается, поэтому здесь не показан.',
+    /** A farmed safe recipe whose unrestricted route is safe with the prisms at hand. */
+    referenceSafeAtHand: 'Есть безопасный маршрут и с призмами, которые у вас есть. Коротким рецептом он не записывается, поэтому здесь не показан.',
     referenceRisky: (chance: string) => `Есть маршрут надёжнее: шанс без потерь ${chance}. Коротким рецептом он не записывается, поэтому здесь не показан.`,
     /** The no-recipe state: a route exists, but no short recipe does. */
     noRecipe: 'Для этого предмета короткий рецепт не найден, поэтому список шагов не показан.',
