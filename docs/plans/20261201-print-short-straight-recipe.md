@@ -245,11 +245,11 @@ Remaining ties break on a deterministic canonical step order. There is no cost m
 
 ### Task 9: Update documentation
 
-- [ ] README:
+- [x] README:
   - the page and "How the route is chosen" describe the recipe class, the ranking, the `reference` line, the no-recipe state, the 20-step cap and the step wording;
   - drop the decision-list, margin and exception sections;
   - update the performance table and the exactness paragraph (the new recording commit, the retired staged-list fixture).
-- [ ] `CLAUDE.md`:
+- [x] `CLAUDE.md`:
   - the `SolveResult` fields (`recipe`, `shape`, `alternative`, `reference`, `noRecipe`) and `DependenceMain`;
   - `recipeView.ts` / `RecipeList`;
   - the recipe invariants (admissibility, exact figures, risks summing, no nested list), the search's exactness rule, any canonical-form narrowing from the Task 2 gate, the node cap, the new perf rule, the fixture (`solver: recipe`);
@@ -513,8 +513,14 @@ Acceptance criteria:
    - The fixture was recorded once with `RECORD_EXACTNESS_FIXTURE=1` on top of `f0e5cec`, `solver: recipe` (Task 7 notes), and the comparison suites pass.
    - Performance: `perf.test.ts` passes. The three misses (case 5, case 8, the empty amulet) are in `KNOWN_OVER_TARGET`, with the cause measured in the Task 6 notes (`planRisky`, which misses without the recipe search already).
 7. Met: typecheck, test, coverage and build above.
-8. Pending: README and `CLAUDE.md` are Task 9, the next task.
+8. Met in Task 9: README and `CLAUDE.md` describe the recipe model (see the Task 9 notes).
 9. Met: the browser check above.
+
+### Documentation (Task 9)
+
+- README: the intro, "Safe and risky" (the verdict is the recipe's, with the reference line), "How the route is chosen" (π\* as the reference, the recipe class and its canonical form with the narrowing's cost, the ranking and search order, the exact search, the node cap, the reference line with its frequency, the no-recipe state, the gap to π\*), "The printed recipe" (step wording, naming, risk mark, the 20-step cap, the ring's five steps), the progress stages (the `recipe` stage, no running chance), the dependence check's shape, the prism-count section, the code layout, the performance table and rules, and the exactness paragraph (`solver: recipe` on top of `f0e5cec`, the retired `staged-list` fixture). The decision-list, margin, budget and exception sections are gone.
+- The README performance table is a fresh run of `perf.test.ts` on this state (best of 3, machine kept awake): case 5 3,847 ms (2,609 without the search), case 8 3,924 ms (2,498), the empty amulet 7,651 ms (6,341); the dependence check 14.7 s, 14.6 s and 20.8 s; the largest progress gaps 105, 110 and 415 ms. The largest safe recipe in the exactness corpus is 173 operations (general 140).
+- `CLAUDE.md`: the `SolveResult` fields (`recipe`, `shape`, `alternative`, `reference`, `noRecipe`) and `DependenceMain`, the test-only options, `recipeView.ts` / `RecipeList`, the recipe invariants (flat list, admissibility, exact figures, risks summing, ranking), the search's exactness rule and the canonical-form narrowing, the step caps and `RECIPE_NODE_CAP`, the reference rule, the walk test, the recipe-cost perf rule, the `recipe` progress stage and the fixture (`solver: recipe`, the retired `staged-list`). The decision-list, margin and budget rules are removed.
 
 ## Post-Completion
 
