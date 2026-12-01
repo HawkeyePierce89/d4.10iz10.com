@@ -108,7 +108,7 @@ export const STRINGS = {
     safe: 'Есть безопасный маршрут: он не меняет сохраняемые свойства и доходит до цели наверняка.',
     safeNeedsPrisms: 'Безопасный маршрут есть, но для него нужны призмы, которых у вас нет.',
     risky: 'Безопасного маршрута нет. Любой путь может изменить сохраняемое свойство.',
-    /** The verdicts of a printed recipe where they differ: the reference line may still name a better route. */
+    /** The verdicts of a printed recipe where they differ: the unrestricted route may still be better. */
     ofRecipe: {
       safeNeedsPrisms: 'Безопасный рецепт есть, но для него нужны призмы, которых у вас нет.',
       risky: 'Безопасного короткого рецепта нет: шаги ниже могут изменить сохраняемое свойство.',
@@ -117,13 +117,7 @@ export const STRINGS = {
     farmHeading: 'Добыть призмы:',
     farmAlternatives: 'Другие подходящие наборы призм:',
     riskyFarm: 'Лучшему рискованному маршруту нужны призмы, которых у вас нет:',
-    successChance: 'Шанс дойти до цели без потерь',
     reasonsHeading: 'Почему:',
-    dependsHeading: 'Вердикт или план зависят от непроверенного правила:',
-    dependencePending: 'Проверяю зависимость от непроверенных правил…',
-    dependenceCancelled: 'Проверка зависимости от непроверенных правил отменена: план на них не проверен.',
-    retryDependence: 'Проверить снова',
-    estimatesNote: 'Шансы и расход — оценки. Они опираются на допущения:',
     shortfallHeading: 'Призм может не хватить (это не мешает маршруту):',
     shortfall: (prism: string, expected: string, count: number) => `${prism}: ожидаемый расход ${expected}, у вас ${count}.`,
     costWarning: (operations: string) =>
@@ -134,7 +128,7 @@ export const STRINGS = {
     costWarningCheaperUnknown: 'Не удалось проверить, сделает ли маршрут дешевле недостающая призма: со всеми призмами вариантов слишком много.',
   },
 
-  /** What the page shows while a solve or a dependence check runs. */
+  /** What the page shows while a solve runs. */
   progress: {
     /** The solver's stages (`SolveStage`), as the player reads them. */
     stages: {
@@ -148,8 +142,6 @@ export const STRINGS = {
     /** `count` is already formatted, digits grouped. */
     states: (count: string) => `Просмотрено состояний: ${count}`,
     pass: (pass: number) => `Проход ${pass}`,
-    /** `percent` is already formatted. */
-    alternative: (index: number, count: number) => `Проверяю вариант ${index} из ${count}`,
     elapsed: (seconds: number) => `Прошло ${seconds} с`,
     cancel: 'Отмена',
   },
@@ -208,11 +200,6 @@ export const STRINGS = {
     replan: 'Шаги выполняются по порядку. Шаг, цель которого уже есть на предмете, пропускается. Если выпало что-то неожиданное, исправьте текущий предмет: план пересчитается.',
     /** `chance` is already formatted. */
     alternative: (chance: string) => `Рискованный маршрут с призмами, которые есть сейчас: шанс без потерь ${chance}`,
-    /** The unrestricted route, when it is clearly better than the printed recipe; `chance` is already formatted. */
-    referenceSafe: 'Есть маршрут надёжнее: безопасный. Коротким рецептом он не записывается, поэтому здесь не показан.',
-    /** A farmed safe recipe whose unrestricted route is safe with the prisms at hand. */
-    referenceSafeAtHand: 'Есть безопасный маршрут и с призмами, которые у вас есть. Коротким рецептом он не записывается, поэтому здесь не показан.',
-    referenceRisky: (chance: string) => `Есть маршрут надёжнее: шанс без потерь ${chance}. Коротким рецептом он не записывается, поэтому здесь не показан.`,
     /** The no-recipe state: a route exists, but no short recipe does. */
     noRecipe: 'Для этого предмета короткий рецепт не найден, поэтому список шагов не показан.',
   },
@@ -295,16 +282,13 @@ export function stateProblemText(problem: StateProblem): string {
   }
 }
 
-export type BadgeKind = VerdictKind | 'dependsOn';
-
 /** Glyph and label of each verdict badge: the states differ without colour. */
-export const BADGE_TEXT: Readonly<Record<BadgeKind, { glyph: string; label: string }>> = {
+export const BADGE_TEXT: Readonly<Record<VerdictKind, { glyph: string; label: string }>> = {
   done: { glyph: '★', label: 'Готово' },
   safe: { glyph: '✔', label: 'Безопасно' },
   safeNeedsPrisms: { glyph: '◇', label: 'Безопасно, если добыть призму' },
   risky: { glyph: '⚠', label: 'Рискованно' },
   impossible: { glyph: '✖', label: 'Невозможно' },
-  dependsOn: { glyph: '?', label: 'Зависит от непроверенного правила' },
 };
 
 /**

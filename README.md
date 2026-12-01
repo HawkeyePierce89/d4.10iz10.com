@@ -57,11 +57,11 @@ Remaining ties break on a fixed canonical order of the steps. There is no cost m
 
 **The search** (`src/solver/recipeSearch.ts`) is exact over the class: a depth-first branch-and-bound over beliefs (the distributions over the items a recipe can be at when a step starts), memoised, and pruned only by admissible bounds from π\* (its maximal chance, its minimal safe operations). The same belief reached by different step orders differs by a few rounding errors; the memo reuses a searched belief's best rest on such a near belief only within a margin the search measured there (the distance at which none of its comparisons could turn), so the result is, bit for bit, the one a memo reused only on identical beliefs gives, at a quarter of its time on the slowest entries. A rule or bound that could change the result is not used. A recipe has at most 20 steps (`RECIPE_MAX_STEPS`). A deterministic cap of 1,000,000 expanded beliefs (`RECIPE_NODE_CAP`) is a safety net, not a cut: reaching it is an error, and no regression case, probe or corpus input reaches it. The tests compare the search with an exhaustive enumerator on small inputs (`src/solver/testRecipeReference.ts`) and with the search with its bounds off on the cases, the probes and a corpus sample.
 
-**The reference line.** The printed recipe is compared with π\* over the same prisms. When π\* is safe and the recipe is not (or the recipe needs farming and π\* is safe with the prisms at hand), or when π\*'s chance beats the recipe's by more than one point (`REFERENCE_MARGIN` in `src/solver/solve.ts`), the verdict block adds one line: "Есть маршрут надёжнее: …", with π\*'s chance, and that it cannot be written as a short recipe, so it is not shown. Beside a farmed safe recipe the line says instead that a safe route exists with the prisms at hand (it needs no farming; it is not more reliable). The verdict lines of a printed risky or farmed recipe speak of the recipe ("Безопасного короткого рецепта нет…", "Безопасный рецепт есть, но…"), so they never contradict the reference line. On the 81 measured inputs (the regression cases and probes and 70 seeded random items; `src/solver/recipe.bounds.test.ts` logs the figures) it appears on 40: on 2 of the 39 safe recipes, both farmed with a safe route at hand, and on 38 of the 42 risky ones.
+**The reference.** The printed recipe is compared with π\* over the same prisms. When π\* is safe and the recipe is not (or the recipe needs farming and π\* is safe with the prisms at hand), or when π\*'s chance beats the recipe's by more than one point (`REFERENCE_MARGIN` in `src/solver/solve.ts`), the result carries π\*'s verdict and chance as `reference`. The page does not show it: π\* cannot be written as a short recipe, and the verdict block holds only the verdict and what the player acts on. The verdict lines of a printed risky or farmed recipe speak of the recipe ("Безопасного короткого рецепта нет…", "Безопасный рецепт есть, но…"), so they never deny a better unrestricted route. On the 81 measured inputs (the regression cases and probes and 70 seeded random items; `src/solver/recipe.bounds.test.ts` logs the figures) a result carries it on 40: on 2 of the 39 safe recipes, both farmed with a safe route at hand, and on 38 of the 42 risky ones.
 
-**No recipe.** When π\* has a route but the class has none, the page prints no list. The verdict, the chance and the prisms to farm are π\*'s (safe if you farm, with the smallest set, when π\* is safe only with missing prisms; risky with the likeliest smallest set when its route needs them), one plain line says that no short recipe was found for this item, and no separate reference line is shown, since π\* is the verdict itself. This is a gap of the class, not a verdict of its own; no regression case, probe or corpus input is in this state.
+**No recipe.** When π\* has a route but the class has none, the page prints no list. The verdict and the prisms to farm are π\*'s (safe if you farm, with the smallest set, when π\* is safe only with missing prisms; risky with the likeliest smallest set when its route needs them), and one plain line says that no short recipe was found for this item. This is a gap of the class, not a verdict of its own; no regression case, probe or corpus input is in this state.
 
-Every figure on the page describes the printed recipe, not π\*: the success chance, the expected operations and prisms, the prism shortfalls and the cost warning's estimate come from the recipe's own exact evaluation, and each step's reach chance, expected operations and loss chance come from its expected visits. The steps' loss chances add up to the chance of loss.
+Every figure of a result describes the printed recipe, not π\*: the success chance (which the page does not show), the expected operations and prisms, the prism shortfalls and the cost warning's estimate come from the recipe's own exact evaluation, and each step's reach chance, expected operations and loss chance come from its expected visits. The steps' loss chances add up to the chance of loss.
 
 The gap to π\* with the recipe's own prisms, on the same 81 inputs:
 
@@ -86,7 +86,7 @@ The page reads top to bottom:
 - a header with the title and the reset button;
 - one line with the item type and the rarity;
 - two columns: the current affixes on the left and the wanted affixes on the right (one column below about 640 px). Each affix is one compact row with a remove button; a kept affix carries a lock mark and its own colour in both lists. A current row also has a small toggle for "enchanted at the Occultist" (at most one row). Each list adds affixes through one autocomplete field (a WAI-ARIA combobox) that offers only the affixes legal on the item type and not yet in the list, with the typed parts marked in each name. Typing or focusing opens the list; ArrowDown and ArrowUp move through it (wrapping around); Enter adds the highlighted affix, or the only match when exactly one fits; a click or tap on an option adds it; Escape closes the list and keeps the text; Tab closes it without adding. Free text is never added. An affix is never changed in place, it is removed and another added;
-- the plan: one verdict line, followed by what belongs to the verdict (the reasons, the success chance of a risky route, the prisms to farm, the shortfall and cost warnings, the dependence badge, or a note while the dependence on unverified rules is being checked); the reference line when the unrestricted route is clearly better, or the no-recipe line; then the recipe as a numbered list (see below). The list appears as soon as the plan is computed, without a click;
+- the plan: one verdict line, followed by what belongs to the verdict (the no-recipe line, the reasons, the prisms to farm, the cost and shortfall warnings) and nothing else: no success chance, no line about a better unrestricted route, no unverified-rule badge or list and no note about estimates; then the recipe as a numbered list (see below). The list appears as soon as the plan is computed, without a click;
 - a collapsed **"Дополнительно"** (Advanced) section with the prism counts, the unverified rules and the data footer. Its header stays plain while everything is at its default. When a rule is changed or a prism count is entered, it shows a short notice, for example "изменено: 1 правило, заданы запасы 2 призм", so a setting that changes the plan is never hidden.
 
 ### The printed recipe
@@ -110,7 +110,7 @@ Only a step whose own crafts can change a kept affix carries a risk mark, inside
 - the truncation line, when steps were left out (see below);
 - the order and re-plan line: the steps run in order, a step whose aim is already on the item when you reach it is skipped, and if something unexpected drops, edit the current item and the plan is recomputed.
 
-Under "safe if you farm", a collapsed block holds the at-hand risky recipe and its chance. The verdict block holds the reference line, when π\* is clearly better, and the no-recipe line.
+Under "safe if you farm", a collapsed block holds the at-hand risky recipe and its chance. The verdict block holds the no-recipe line.
 
 The page prints at most 20 steps (`MAX_RECIPE_STEPS` in `src/solver/recipe.ts`), the same limit the search has, so a recipe is never cut in practice. If one were, the truncation line would say how many steps were left out and tell you to do the shown steps, then update the current item and plan again. On the regression cases and probes a recipe has 1 to 7 steps, in the exactness corpus at most 9.
 
@@ -122,24 +122,23 @@ The rare ring with four affixes (regression case 8), every prism at hand, prints
 4. Add Affix + Aggressive Tuning Prism: на предмете нужно 3 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier»; если выпало другое — Focused Reroll + Aggressive Tuning Prism, повторять, пока не выпадет нужное — в среднем 2,6 (risk mark: «Critical Strike Chance», «Vulnerable Damage Multiplier», ≈ 77,8 %)
 5. Add Affix + Pragmatic Tuning Prism: нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное — в среднем 3
 
-Its chance is about 22.2 %, with the reference line at 82.4 %.
+Its chance is about 22.2 %, against 82.4 % for the unrestricted route; the page shows neither figure, only the step's risk mark.
 
-The list's lines carry no "(оценка)": the verdict block's note says that every chance and expected count is an estimate, and every other percentage on the page keeps the label. The styles have light and dark colour schemes (`prefers-color-scheme`) with text contrast of at least 4.5:1 (checked by `src/ui/styles.test.ts`) and visible focus outlines.
+The list's lines carry no "(оценка)"; every other chance and expected count on the page keeps the label. The styles have light and dark colour schemes (`prefers-color-scheme`) with text contrast of at least 4.5:1 (checked by `src/ui/styles.test.ts`) and visible focus outlines.
 
 ### While the plan is computed
 
-While a plan is being computed the page says "Планирую…" (or, after the plan is shown, that the dependence on unverified rules is being checked). After 300 ms, so a fast solve flashes nothing, it adds what the solver is doing and a "Отмена" (Cancel) button:
+While a plan is being computed the page says "Планирую…". After 300 ms, so a fast solve flashes nothing, it adds what the solver is doing and a "Отмена" (Cancel) button:
 
 - the stage: "Ищу безопасный маршрут" (the search through safe actions with the prisms at hand), "Просматриваю все маршруты, включая рискованные", "Оцениваю шанс рискованного маршрута", "Считаю расход рискованного маршрута" (the cost search over the routes of maximal chance), "Сравниваю варианты с недостающими призмами" and "Составляю список шагов" (the recipe search, one pass per 256 beliefs expanded);
 - in the exploring stages, the number of states examined so far ("Просмотрено состояний: N"). It has no total, because the size of the state space is not known in advance, so there is no percentage and no "N из M";
 - the pass of the running iteration ("Проход N"), whenever the stage has one;
 - no running chance: the success-chance iteration's running value bounds π\*'s chance, not the printed recipe's, so it is no lower bound on the chance the plan will show, and only the pass is shown;
-- during the dependence check, which alternative of an unverified rule is being solved ("Проверяю вариант k из n"), while the plan stays on screen;
 - the elapsed time in whole seconds ("Прошло N с").
 
-The stage and the alternative sit in a polite live region, so a screen reader announces a stage change; the counters and the elapsed time sit beside it, outside the region.
+The stage sits in a polite live region, so a screen reader announces a stage change; the counters and the elapsed time sit beside it, outside the region.
 
-"Отмена" during the main solve stops it and shows "Расчёт отменён." with a "Рассчитать снова" (run again) button, which runs the same solve from the start. "Отмена" during the dependence check keeps the plan and marks it as not checked against the unverified rules, with no dependence badge and no list of rules, and offers "Проверить снова" (check again). Any edit plans afresh.
+"Отмена" stops the solve and shows "Расчёт отменён." with a "Рассчитать снова" (run again) button, which runs the same solve from the start. Any edit plans afresh.
 
 ### Interface and session
 
@@ -179,7 +178,7 @@ npm run preview        # serve dist/ locally
 - `src/data/`: the data file schema, the generated `barbarian.json` and the indexes built from it.
 - `src/rules/`: the game rules on concrete items: assumptions, row classification, legal actions with their outcomes, target checks.
 - `src/solver/`: the abstract state space, exploration, the safe and risky verdicts, cost ranking, the printed recipe (`recipe.ts`: the recipe model, its semantics, admissibility, exact evaluation and the step cap; `recipeSearch.ts`: the exact search over the canonical class), progress reporting (`progress.ts`: the stages and the reporter the solver's loops feed) and the Web Worker client.
-- `src/ui/`: React components, a pure reducer, view model, recipe view (`recipeView.ts`: a recipe as one Russian line per step, laid out by the hook-free `RecipeList`) and plan flow (`planFlow.ts`: the solve, the deferred dependence check, progress, cancel and retry), the affix combobox's logic (`combobox.ts`), the Russian string table and session persistence.
+- `src/ui/`: React components, a pure reducer, view model, recipe view (`recipeView.ts`: a recipe as one Russian line per step, laid out by the hook-free `RecipeList`) and plan flow (`planFlow.ts`: the solve, its progress, cancel and retry), the affix combobox's logic (`combobox.ts`), the Russian string table and session persistence.
 
 `src/rules` and `src/solver` do not depend on the UI or React. They contain no affix, prism, recipe or item-type names. Everything game-specific comes from the generated data file.
 
@@ -262,7 +261,7 @@ One reported rule is deliberately not modelled: that Focused Reroll with the Ade
 
 Dependence on assumptions is reported in each result:
 
-- **Possibility assumptions** (`families`, `chaoticDestination`): the solver solves again with the alternative value. If the verdict or the printed recipe's shape changes (`recipeShape`, per step: the kind, the craft and prism or the Occultist, the named affixes, the aim and the repair; figures left out), the result is marked as depending on that assumption. This check runs after the plan is shown, as a separate request (`checkDependence` in `src/solver/solve.ts`). Until it completes, the verdict says that the dependence on unverified rules is being checked, in place of the badge and the list of rules. If you cancel the check, the plan stays and is marked as not checked against these rules until you check again or edit. A result carries `dependenceChecked`, so an empty `dependsOn` is never read as independence. A done verdict, and an impossible verdict on an invalid item, are settled before any assumption is read and need no check.
+- **Possibility assumptions** (`families`, `chaoticDestination`): the solver solves again with the alternative value. If the verdict or the printed recipe's shape changes (`recipeShape`, per step: the kind, the craft and prism or the Occultist, the named affixes, the aim and the repair; figures left out), the result is marked as depending on that assumption. The check is a separate request (`checkDependence` in `src/solver/solve.ts`; `dependence` on the solver client). The page does not request it and does not show which rules a result depends on: it solves with the check off. A result carries `dependenceChecked`, so an empty `dependsOn` is never read as independence. A done verdict, and an impossible verdict on an invalid item, are settled before any assumption is read and need no check.
 - **Probability assumptions** (`sourceRowProbability`, `weights`, `occultistOffer`): they never change the verdict. Every probability and expected count is labelled as an estimate.
 
 ## How prism counts are used
@@ -275,7 +274,7 @@ The over-consumption warning does not block anything. It appears when you have e
 
 ## Solver performance
 
-Solve times in Node, measured by the performance test (`src/solver/perf.test.ts`; to see the figures, run `npx vitest run src/solver/perf.test.ts --silent=false --reporter=verbose`). The main result is the plan the page shows first, with the dependence check off, the best of 3 solves, the recipe search included. "Without the search" is the same solve less its `recipe` phase: the reference solve (exploration, π\*'s safe and risky plans). The `recipe` column is the search's own time. The dependence check is the deferred request the page sends after the main result (one run). The probes are the ring of case 5 and the pants of case 4 with every prism at zero, and an empty amulet with a four-affix target.
+Solve times in Node, measured by the performance test (`src/solver/perf.test.ts`; to see the figures, run `npx vitest run src/solver/perf.test.ts --silent=false --reporter=verbose`). The main result is the plan the page shows first, with the dependence check off, the best of 3 solves, the recipe search included. "Without the search" is the same solve less its `recipe` phase: the reference solve (exploration, π\*'s safe and risky plans). The `recipe` column is the search's own time. The dependence check is the separate request, which the page does not send (one run). The probes are the ring of case 5 and the pants of case 4 with every prism at zero, and an empty amulet with a four-affix target.
 
 | Case | Verdict | Main result (target) | Without the search | `recipe` | Dependence check |
 |---|---|---|---|---|---|
@@ -301,23 +300,23 @@ The solver's results are pinned by an exactness fixture. Every result of the rec
 
 ### In the browser
 
-The page logs every solver request to the console (`console.info`): its kind (`solve` or `dependence`), the verdict, the outcome, the time on the page and the compute time in the worker, for example `solver solve (safe): ok; 812 ms on the page, 790 ms in the worker`.
+The page logs every solver request to the console (`console.info`): its kind (`solve`; `dependence` for a dependence check, which the page does not request), the verdict, the outcome, the time on the page and the compute time in the worker, for example `solver solve (safe): ok; 812 ms on the page, 790 ms in the worker`.
 
 Figures in Chrome, measured on `npm run build && npm run preview` in a normal session with no automation extension and the tab in the foreground, read from those log lines:
 
-| Case | First plan | Dependence check |
-|---|---|---|
-| 4 legendary pants | _to be measured_ | _to be measured_ |
-| 5 rare ring | _to be measured_ | _to be measured_ |
-| 8 rare ring, four affixes | _to be measured_ | _to be measured_ |
-| probe: 5 rare ring, no prisms | _to be measured_ | _to be measured_ |
-| probe: 4 legendary pants, no prisms | _to be measured_ | _to be measured_ |
-| probe: empty amulet, four-affix target | _to be measured_ | _to be measured_ |
+| Case | First plan |
+|---|---|
+| 4 legendary pants | _to be measured_ |
+| 5 rare ring | _to be measured_ |
+| 8 rare ring, four affixes | _to be measured_ |
+| probe: 5 rare ring, no prisms | _to be measured_ |
+| probe: 4 legendary pants, no prisms | _to be measured_ |
+| probe: empty amulet, four-affix target | _to be measured_ |
 
 Earlier plans took about five times as long in the browser as in Node. The project-side causes found and fixed:
 
 - The solver client replaced the worker on every cancel, even of a request the worker had not started yet. Every edit while a plan was pending, and React StrictMode's double effect in `npm run dev`, made the next plan run on a new, cold worker. A cold first solve takes about 35% longer than a warm one (measured before the kept-row model, when case 5 was safe: 852 to 877 ms against 621 to 643 ms for case 5 with the built bundle in Node). Now the worker holds one request at a time and the others wait in the client. Cancelling a request that was not posted keeps the loaded worker warm; only cancelling the running request replaces it, because a synchronous solve cannot be interrupted.
-- The dependence check ran inside every solve and tripled its time. It now runs after the main result is shown.
+- The dependence check ran inside every solve and tripled its time. It became a separate request, and the page no longer requests it.
 
 These were checked and are not causes:
 

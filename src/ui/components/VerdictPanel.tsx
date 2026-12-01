@@ -1,18 +1,5 @@
-import { progressView, type BadgeView, type ProgressView, type ResultView } from '../viewModel.ts';
+import type { ResultView } from '../viewModel.ts';
 import { STRINGS } from '../strings.ru.ts';
-import { ProgressStatus } from './ProgressStatus.tsx';
-
-/** A verdict badge: a glyph and a text label, so states differ without colour. */
-export function Badge({ badge }: { badge: BadgeView }) {
-  return (
-    <span className={`badge badge-${badge.kind}`} data-verdict={badge.kind}>
-      <span className="badge-glyph" aria-hidden="true">
-        {badge.glyph}
-      </span>{' '}
-      <span className="badge-label">{badge.label}</span>
-    </span>
-  );
-}
 
 function List({ items, className }: { items: readonly string[]; className?: string }) {
   return (
@@ -26,14 +13,15 @@ function List({ items, className }: { items: readonly string[]; className?: stri
 
 export interface VerdictPanelProps {
   view: ResultView;
-  /** The running dependence check's progress; without it, its short text alone is shown while it runs. */
-  dependence?: ProgressView | null;
-  onCancel: () => void;
-  onRetryDependence: () => void;
 }
 
-/** The verdict: one line (glyph, label, meaning), then what the player must know about it. */
-export function VerdictPanel({ view, dependence = null, onCancel, onRetryDependence }: VerdictPanelProps) {
+/**
+ * The verdict: one line (glyph, label, meaning), then what the player must do
+ * about it (prisms to farm, a cost warning, a shortfall). The chance, the
+ * reference route and the unconfirmed rules a result depends on are not
+ * shown: the list's risky steps carry their own marks.
+ */
+export function VerdictPanel({ view }: VerdictPanelProps) {
   const { line } = view;
   return (
     <section className="verdict" aria-labelledby="verdict-heading">
@@ -46,14 +34,7 @@ export function VerdictPanel({ view, dependence = null, onCancel, onRetryDepende
         </span>{' '}
         <strong className="verdict-label">{line.label}.</strong> <span className="verdict-text">{line.text}</span>
       </p>
-      {view.dependsOnBadge !== null && (
-        <p className="badges">
-          <Badge badge={view.dependsOnBadge} />
-        </p>
-      )}
-      {view.successChance !== null && <p>{view.successChance}</p>}
       {view.noRecipe !== null && <p className="no-recipe">{view.noRecipe}</p>}
-      {view.reference !== null && <p className="reference">{view.reference}</p>}
 
       {view.reasons.length > 0 && (
         <>
@@ -94,32 +75,6 @@ export function VerdictPanel({ view, dependence = null, onCancel, onRetryDepende
           </p>
           <List items={view.shortfalls.map((s) => s.text)} />
         </div>
-      )}
-
-      {view.dependencePending !== null && (
-        <ProgressStatus view={dependence ?? progressView(null, 0, 'dependence')} className="hint dependence-pending" onCancel={onCancel} />
-      )}
-
-      {view.dependenceCancelled !== null && (
-        <div className="hint dependence-cancelled">
-          <p role="status">{view.dependenceCancelled}</p>
-          <button type="button" className="dependence-retry" onClick={onRetryDependence}>
-            {STRINGS.verdict.retryDependence}
-          </button>
-        </div>
-      )}
-
-      {view.dependsOn.length > 0 && (
-        <div className="depends">
-          <p>{STRINGS.verdict.dependsHeading}</p>
-          <List items={view.dependsOn} />
-        </div>
-      )}
-
-      {view.estimateAssumptions.length > 0 && (
-        <p className="hint">
-          {STRINGS.verdict.estimatesNote} {view.estimateAssumptions.join(', ')}.
-        </p>
       )}
     </section>
   );

@@ -406,24 +406,6 @@ summary:focus-visible {
   --verdict-color: var(--color-impossible);
 }
 
-.badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-/* Glyph and label carry the meaning; colour is only a hint. */
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-3);
-  border: 2px dashed currentColor;
-  border-radius: 999px;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
 .warning {
   border-left: 3px solid var(--color-risky);
   padding: var(--space-2) var(--space-3);
@@ -431,15 +413,10 @@ summary:focus-visible {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
-.dependence-pending .progress-status {
-  font-style: italic;
-}
-
 /* A running request: the live status line, then its counters, elapsed time
    and Cancel button on one wrapping line. */
 .progress-detail,
-.plan-cancelled,
-.dependence-cancelled {
+.plan-cancelled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

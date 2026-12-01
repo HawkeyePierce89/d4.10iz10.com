@@ -26,7 +26,7 @@ import { formatChance, materialsLine, resultView } from './viewModel.ts';
 
 const noop = (): void => {};
 /** The plan panel's controls with no request running. */
-const idle = { elapsedMs: 0, onCancel: noop, onRetry: noop, onRetryDependence: noop };
+const idle = { elapsedMs: 0, onCancel: noop, onRetry: noop };
 
 /** A solver that never answers: a server render runs no effects anyway. */
 const silentSolver = { solve: () => new Promise<SolveResult>(noop), dependence: () => new Promise<AssumptionId[]>(noop), dispose: noop };
@@ -351,9 +351,6 @@ function escaped(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 }
 
-/** Ready with no dependence request running. */
-const READY = { dependencePending: false, dependenceCancelled: false, dependenceProgress: null };
-
 describe('the plan panel', () => {
   const solved = (c: { state: PlannerState['item']; target: PlannerState['target']; inventory: PlannerState['inventory'] }): SolveResult =>
     solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
@@ -368,7 +365,7 @@ describe('the plan panel', () => {
     impossible: solved(REGRESSION.amulet),
     done: solved({ state: item('Boots', ['Movement Speed', 'Strength']), target: target('Movement Speed', 'Strength'), inventory: {} }),
   };
-  const render = (result: SolveResult): string => renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result, ...READY }, ...idle }));
+  const render = (result: SolveResult): string => renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result }, ...idle }));
   const html = Object.fromEntries(Object.entries(results).map(([k, r]) => [k, render(r)])) as Record<keyof typeof results, string>;
 
   it('solves each verdict the panel is shown for', () => {
@@ -475,23 +472,32 @@ describe('the plan panel', () => {
     expect(html.safe).not.toContain('list-truncated');
   });
 
-  it('names a clearly better unrestricted route in one line of the verdict block', () => {
+  it('shows no chance line, no better-route line, no unconfirmed-rule text and no estimates note', () => {
+    const REMOVED: readonly string[] = ['Шанс дойти до цели без потерь', 'Есть маршрут надёжнее', 'непроверенн', 'Шансы и расход — оценки'];
+    const expectNone = (page: string, name: string): void => {
+      for (const text of REMOVED) expect(page, `${name}: ${text}`).not.toContain(text);
+      for (const cls of ['class="reference"', 'class="badge', 'class="estimates', 'dependence']) expect(page, `${name}: ${cls}`).not.toContain(cls);
+    };
+    // Case 4's pants: a risky recipe beside a better unrestricted route.
     const ref = results.risky.reference;
     if (ref === null) throw new Error('case 4 has no reference');
-    const line = `<p class="reference">${escaped(STRINGS.recipe.referenceRisky(formatChance(ref.successChance)))}</p>`;
-    expect(html.risky).toContain(line);
-    // In the verdict block, before the plan.
-    expect(html.risky.indexOf(line)).toBeLessThan(html.risky.indexOf('</section>'));
-    expect(html.risky.indexOf(line)).toBeLessThan(html.risky.indexOf('id="plan-heading"'));
-    const safeRef = render({ ...results.risky, reference: { verdict: 'safe', successChance: 1 } });
-    expect(safeRef).toContain(`<p class="reference">${escaped(STRINGS.recipe.referenceSafe)}</p>`);
-    // Beside a safe recipe that needs farming: a safe route with the prisms at hand.
-    const atHand = render({ ...results.safe, verdict: 'safeNeedsPrisms', reference: { verdict: 'safe', successChance: 1 } });
-    expect(atHand).toContain(`<p class="reference">${escaped(STRINGS.recipe.referenceSafeAtHand)}</p>`);
-    expect(html.safe).not.toContain('class="reference"');
+    expect(results.risky.verdict).toBe('risky');
+    expectNone(html.risky, 'risky');
+    // Every variant of the reference, and a checked result that depends on an unconfirmed rule.
+    expectNone(render({ ...results.risky, reference: { verdict: 'risky', successChance: 0.8 } }), 'risky reference');
+    expectNone(render({ ...results.risky, reference: { verdict: 'safe', successChance: 1 } }), 'safe reference');
+    expectNone(render({ ...results.safe, verdict: 'safeNeedsPrisms', reference: { verdict: 'safe', successChance: 1 } }), 'safe at hand');
+    expectNone(render({ ...results.risky, dependsOn: ['families'], dependenceChecked: true }), 'depends on a rule');
+    for (const [kind, page] of Object.entries(html)) expectNone(page, kind);
+    // What stays: the verdict line, the recipe with its risk marks and the materials line.
+    expect(html.risky.match(/class="verdict-line/g)).toHaveLength(1);
+    expect(html.risky).toContain(BADGE_TEXT.risky.label);
+    expect(html.risky).toContain('class="warning list-risk"');
+    expect(html.risky).toContain('class="materials-line"');
+    expect(html.risky).toContain(escaped(STRINGS.recipe.replan));
   });
 
-  it('shows the reference verdict and chance and one plain line, and no list, when no short recipe exists', () => {
+  it('shows the reference verdict and one plain line, and no list, when no short recipe exists', () => {
     const noRecipe: SolveResult = {
       ...results.risky,
       noRecipe: true,
@@ -505,7 +511,8 @@ describe('the plan panel', () => {
     const page = render(noRecipe);
     expect(page).toContain(BADGE_TEXT.risky.label);
     expect(page).toContain(`<p class="no-recipe">${escaped(STRINGS.recipe.noRecipe)}</p>`);
-    expect(page).toContain(escaped(`${STRINGS.verdict.successChance}: ${formatChance(0.42)}`));
+    expect(page).toContain(escaped(STRINGS.verdict.risky));
+    expect(page).not.toContain('Шанс дойти до цели без потерь');
     expect(page).not.toContain('<ol');
     expect(page).not.toContain('id="plan-heading"');
     expect(page).not.toContain('class="reference"');
@@ -520,7 +527,7 @@ describe('the plan panel', () => {
 describe('the printed recipe of every regression case and probe', () => {
   const entries = [...ALL_CASES, ...ALL_PROBES].map((c) => {
     const result = solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
-    const page = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result, ...READY }, ...idle }));
+    const page = renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result }, ...idle }));
     return { name: c.name, result, page };
   });
   /** The text of each printed `<ol>`, tags stripped and entities decoded. */
@@ -583,7 +590,6 @@ describe('the printed recipe of every regression case and probe', () => {
 describe('planning progress, Cancel and retry', () => {
   const axe = REGRESSION.axeNoAdept;
   const result = solve(axe.state, axe.target, DEFAULT_ASSUMPTIONS, axe.inventory, { checkDependence: false });
-  const flags = READY;
   const exploring: SolveProgress = { stage: 'allRoutes', states: 123456, pass: null, alternative: null };
   const calls: string[] = [];
   const panel = (status: PlanPanelProps['status'], elapsedMs: number) =>
@@ -593,7 +599,6 @@ describe('planning progress, Cancel and retry', () => {
       elapsedMs,
       onCancel: () => calls.push('cancel'),
       onRetry: () => calls.push('retry'),
-      onRetryDependence: () => calls.push('retryDependence'),
     });
   const render = (status: PlanPanelProps['status'], elapsedMs: number): string => renderToStaticMarkup(panel(status, elapsedMs));
   /** The contents of every polite live region in a markup. */
@@ -633,7 +638,7 @@ describe('planning progress, Cancel and retry', () => {
     expect(html.indexOf('class="progress-detail"')).toBeGreaterThan(html.indexOf('class="progress-status"'));
   });
 
-  it('cancels the running main solve from its Cancel button', () => {
+  it('cancels the running solve from its Cancel button', () => {
     expect(click({ kind: 'solving', progress: exploring }, 1000, 'progress-cancel')).toEqual(['cancel']);
     expect(buttons({ kind: 'solving', progress: exploring }, 100, 'progress-cancel')).toHaveLength(0);
   });
@@ -646,31 +651,13 @@ describe('planning progress, Cancel and retry', () => {
     expect(click({ kind: 'cancelled' }, 0, 'plan-retry')).toEqual(['retry']);
   });
 
-  it('shows the running dependence check with its alternative, and cancels it', () => {
-    const progress: SolveProgress = { stage: 'riskyChance', states: 900, pass: 7, alternative: { index: 2, count: 2 } };
-    const status = { kind: 'ready' as const, result, ...flags, dependencePending: true, dependenceProgress: progress };
-    const html = render(status, 1500);
+  it('shows a ready plan with no running request: no live progress, no button', () => {
+    const html = render({ kind: 'ready', result }, 1500);
     expect(html).toContain(BADGE_TEXT.safe.label);
     expect(html).toContain(STRINGS.recipe.heading);
-    const live = liveRegions(html).find((t) => t.includes(STRINGS.verdict.dependencePending)) ?? '';
-    expect(live).toContain(STRINGS.progress.alternative(2, 2));
-    expect(live).toContain(STRINGS.progress.stages.riskyChance);
-    expect(live).not.toContain(STRINGS.progress.pass(7));
-    expect(html).toContain(STRINGS.progress.pass(7));
-    // Not an exploring stage: no state count.
-    expect(html).not.toContain('Просмотрено');
-    expect(click(status, 1500, 'progress-cancel')).toEqual(['cancel']);
-  });
-
-  it('marks a cancelled dependence check as not checked, with a check-again button and no badge', () => {
-    const status = { kind: 'ready' as const, result: { ...result, dependsOn: ['families' as const], dependenceChecked: false }, ...flags, dependenceCancelled: true };
-    const html = render(status, 0);
-    expect(html).toContain(STRINGS.verdict.dependenceCancelled);
-    expect(html).toContain(STRINGS.verdict.retryDependence);
-    expect(html).not.toContain(BADGE_TEXT.dependsOn.label);
-    expect(html).not.toContain(STRINGS.verdict.dependsHeading);
-    expect(html).not.toContain(STRINGS.verdict.dependencePending);
-    expect(click(status, 0, 'dependence-retry')).toEqual(['retryDependence']);
+    expect(html).not.toContain('class="progress');
+    expect(html).not.toContain(STRINGS.progress.cancel);
+    expect(html).not.toContain('<button');
   });
 });
 

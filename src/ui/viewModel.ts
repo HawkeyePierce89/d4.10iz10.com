@@ -4,17 +4,19 @@
 // here without a DOM.
 //
 // - Every chance and every expected count carries the estimate label, except
-//   inside the printed list, whose lines carry none (the estimates note covers them).
+//   inside the printed list, whose lines carry none.
 // - Every verdict has a glyph and a text label, so the states differ
-//   without colour; dependence on an unverified rule is a badge of its own.
-// - A prism shortfall is a non-blocking warning: it never changes the badge.
+//   without colour.
+// - A prism shortfall is a non-blocking warning: it never changes the verdict.
 // - The route is the numbered recipe (`recipeView.ts`), one line per step,
 //   with the materials line and the re-plan line under it; nothing on the page asks for the
 //   outcome of a step.
-// - The verdict block names the unrestricted route in one line when it is
-//   clearly better than the recipe (`reference`). In the no-recipe state the
-//   verdict and chance are the reference's, one plain line says no short
-//   recipe was found, and no list is printed.
+// - The verdict block holds the verdict line and what the player must act on
+//   (reasons, prisms to farm, the cost warning, shortfalls). The route's
+//   chance, the unrestricted route (`reference`) and the unconfirmed rules a
+//   result depends on are not shown. In the no-recipe state the verdict is
+//   the unrestricted route's, one plain line says no short recipe was found,
+//   and no list is printed.
 
 import type { GameIndex } from '../data/gameData.ts';
 import { ASSUMPTIONS, ASSUMPTION_IDS, DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
@@ -28,23 +30,13 @@ import { legalAffixNames } from './affixOptions.ts';
 import { formatChance, formatEstimate, prismName } from './format.ts';
 import type { InventoryInput, PlannerState } from './reducer.ts';
 import { recipeView, type RecipeView } from './recipeView.ts';
-import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS, type BadgeKind } from './strings.ru.ts';
+import { ASSUMPTION_TEXT, BADGE_TEXT, itemTypeLabel, solveReasonText, stateProblemText, STRINGS } from './strings.ru.ts';
 
 // --- Numbers and names ------------------------------------------------------
 
 export { formatChance, formatEstimate, operationName, prismName } from './format.ts';
 
-// --- Badges -----------------------------------------------------------------
-
-export interface BadgeView {
-  kind: BadgeKind;
-  glyph: string;
-  label: string;
-}
-
-export function badge(kind: BadgeKind): BadgeView {
-  return { kind, ...BADGE_TEXT[kind] };
-}
+// --- The verdict line --------------------------------------------------------
 
 /** The plan's one verdict line: the verdict's glyph and label, then what it means. */
 export interface VerdictLineView {
@@ -122,16 +114,6 @@ export interface CostWarningView {
 export interface ResultView {
   verdict: VerdictKind;
   line: VerdictLineView;
-  /**
-   * The "depends on an unverified rule" badge when the result depends on one;
-   * null otherwise, and while the dependence check is pending (an empty or
-   * stale list says nothing yet).
-   */
-  dependsOnBadge: BadgeView | null;
-  /** Risky only: the chance the recommended route reaches the goal without a loss (the reference's in the no-recipe state). */
-  successChance: string | null;
-  /** "There is a more reliable route": the unrestricted route's figure, when it is clearly better than the printed recipe; null otherwise and in the no-recipe state. */
-  reference: string | null;
   /** The no-recipe state: the plain line that no short recipe was found; null otherwise. */
   noRecipe: string | null;
   reasons: readonly string[];
@@ -139,16 +121,8 @@ export interface ResultView {
   farm: readonly string[];
   /** Other smallest prism sets that also work, as lines. */
   farmAlternatives: readonly string[];
-  /** Labels of the unverified rules the verdict or the list depend on; empty while the check is pending. */
-  dependsOn: readonly string[];
-  /** "Checking dependence on unverified rules…" while that check runs; null once it answered. */
-  dependencePending: string | null;
-  /** The dependence check was cancelled: the "not checked" notice; null otherwise. */
-  dependenceCancelled: string | null;
-  /** Labels of the assumptions the estimates rest on; empty when there are no numbers. */
-  estimateAssumptions: readonly string[];
   shortfalls: readonly ShortfallView[];
-  /** Safe and safe if you farm: the route is impractically expensive; the badge stays safe. */
+  /** Safe and safe if you farm: the route is impractically expensive; the verdict stays safe. */
   costWarning: CostWarningView | null;
   /** The printed route as a numbered recipe; null for done, impossible and the no-recipe state. */
   list: RecipeView | null;
@@ -168,12 +142,6 @@ export interface AlternativeView {
   heading: string;
   list: RecipeView;
   materialsLine: string;
-}
-
-/** Where the shown result stands in the page's planning flow (`planFlow.ts`). */
-export interface ResultFlow {
-  dependencePending?: boolean;
-  dependenceCancelled?: boolean;
 }
 
 function costWarningView(index: GameIndex, result: SolveResult): CostWarningView | null {
@@ -197,45 +165,14 @@ function alternativeView(index: GameIndex, result: SolveResult): AlternativeView
   return { heading: STRINGS.recipe.alternative(formatChance(alt.successChance)), list: recipeView(index, alt.recipe), materialsLine: materialsLine(alt.materials) };
 }
 
-/**
- * The reference line: a safe route, or a risky one with its chance. Beside a
- * safe recipe that needs farming, the safe route is one with the prisms at
- * hand: it is not more reliable, it needs no farming.
- */
-export function referenceText(result: SolveResult): string | null {
-  const ref = result.reference;
-  if (ref === null || result.noRecipe) return null;
-  if (ref.verdict === 'risky') return STRINGS.recipe.referenceRisky(formatChance(ref.successChance));
-  return result.verdict === 'safeNeedsPrisms' ? STRINGS.recipe.referenceSafeAtHand : STRINGS.recipe.referenceSafe;
-}
-
-/** The chance line of a risky verdict: the printed recipe's, or the reference's in the no-recipe state. */
-function successChanceText(result: SolveResult): string | null {
-  if (result.verdict !== 'risky') return null;
-  const chance = result.noRecipe && result.reference !== null ? result.reference.successChance : result.successChance;
-  return `${STRINGS.verdict.successChance}: ${formatChance(chance)}`;
-}
-
-export function resultView(index: GameIndex, result: SolveResult, flow: ResultFlow = {}): ResultView {
-  const pending = flow.dependencePending === true;
-  const cancelled = !pending && flow.dependenceCancelled === true;
-  // Only a checked result says anything about dependence: an empty list of an
-  // unchecked one is not independence.
-  const checked = result.dependenceChecked && !pending && !cancelled;
+export function resultView(index: GameIndex, result: SolveResult): ResultView {
   return {
     verdict: result.verdict,
     line: verdictLine(result.verdict, result.recipe !== null),
-    dependsOnBadge: checked && result.dependsOn.length > 0 ? badge('dependsOn') : null,
-    successChance: successChanceText(result),
-    reference: referenceText(result),
     noRecipe: result.noRecipe ? STRINGS.recipe.noRecipe : null,
     reasons: result.reasons.flatMap((r) => reasonText(index, r)),
     farm: result.prismsToFarm.map((p) => prismName(index, p)),
     farmAlternatives: result.farmOptions.slice(1).map((set) => set.map((p) => prismName(index, p)).join(' + ')),
-    dependsOn: checked ? result.dependsOn.map((id) => ASSUMPTION_TEXT[id].label) : [],
-    dependencePending: pending ? STRINGS.verdict.dependencePending : null,
-    dependenceCancelled: cancelled ? STRINGS.verdict.dependenceCancelled : null,
-    estimateAssumptions: result.estimates ? result.estimateAssumptions.map((id) => ASSUMPTION_TEXT[id].label) : [],
     shortfalls: result.prismShortfalls.map((s) => {
       const prism = prismName(index, s.prism);
       const expected = formatEstimate(s.expected);
@@ -263,16 +200,14 @@ const COUNT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
 export interface ProgressDetailView {
   /** The stage name; null before the first report. */
   stage: string | null;
-  /** "вариант k из n" of the dependence check; null otherwise. */
-  alternative: string | null;
-  /** The state count (exploring stages only), the pass, the lower-bound chance: whichever the report carries. */
+  /** The state count (exploring stages only) and the pass: whichever the report carries. */
   counters: readonly string[];
   /** Whole seconds since the request started. */
   elapsed: string;
 }
 
 export interface ProgressView {
-  /** The short text: "Планирую…" or the dependence-pending text. */
+  /** The short text: "Планирую…". */
   text: string;
   /** The detail; null for the first `PROGRESS_DETAIL_DELAY_MS` of a request. */
   detail: ProgressDetailView | null;
@@ -281,30 +216,20 @@ export interface ProgressView {
 }
 
 /**
- * What the page shows while a request runs: the short text at once, and
+ * What the page shows while the solve runs: the short text at once, and
  * after `PROGRESS_DETAIL_DELAY_MS` the stage, its counters, the elapsed
  * time and the Cancel button. Exploration has no total, so no percentage or
  * "N of M" is shown for it. No running chance is shown.
  */
-export function progressView(progress: SolveProgress | null, elapsedMs: number, request: 'solve' | 'dependence'): ProgressView {
-  const text = request === 'solve' ? STRINGS.verdict.solving : STRINGS.verdict.dependencePending;
+export function progressView(progress: SolveProgress | null, elapsedMs: number): ProgressView {
+  const text = STRINGS.verdict.solving;
   if (elapsedMs < PROGRESS_DETAIL_DELAY_MS) return { text, detail: null, cancel: false };
   const elapsed = STRINGS.progress.elapsed(Math.floor(elapsedMs / 1000));
-  if (progress === null) return { text, detail: { stage: null, alternative: null, counters: [], elapsed }, cancel: true };
+  if (progress === null) return { text, detail: { stage: null, counters: [], elapsed }, cancel: true };
   const counters: string[] = [];
   if (progress.states !== null && EXPLORING_STAGES.has(progress.stage)) counters.push(STRINGS.progress.states(COUNT.format(progress.states)));
   if (progress.pass !== null) counters.push(STRINGS.progress.pass(progress.pass));
-  const a = progress.alternative;
-  return {
-    text,
-    detail: {
-      stage: STRINGS.progress.stages[progress.stage],
-      alternative: a === null ? null : STRINGS.progress.alternative(a.index, a.count),
-      counters,
-      elapsed,
-    },
-    cancel: true,
-  };
+  return { text, detail: { stage: STRINGS.progress.stages[progress.stage], counters, elapsed }, cancel: true };
 }
 
 // --- Errors ---------------------------------------------------------------

@@ -13,8 +13,6 @@ export interface PlanControls {
   onCancel: () => void;
   /** Runs the cancelled main solve again. */
   onRetry: () => void;
-  /** Runs the cancelled dependence check again. */
-  onRetryDependence: () => void;
 }
 
 export interface PlanPanelProps extends PlanControls {
@@ -61,9 +59,9 @@ export function RoutePanel({ view }: { view: ResultView }) {
 }
 
 /** The plan for the current item: the verdict line and what belongs to it, then the numbered recipe. */
-export function PlanPanel({ index, status, elapsedMs, onCancel, onRetry, onRetryDependence }: PlanPanelProps) {
+export function PlanPanel({ index, status, elapsedMs, onCancel, onRetry }: PlanPanelProps) {
   if (status.kind === 'noTarget') return <p className="plan-status">{STRINGS.verdict.noTarget}</p>;
-  if (status.kind === 'solving') return <ProgressStatus view={progressView(status.progress, elapsedMs, 'solve')} className="plan-status" onCancel={onCancel} />;
+  if (status.kind === 'solving') return <ProgressStatus view={progressView(status.progress, elapsedMs)} className="plan-status" onCancel={onCancel} />;
   if (status.kind === 'cancelled') {
     return (
       <div className="plan-status plan-cancelled">
@@ -75,11 +73,10 @@ export function PlanPanel({ index, status, elapsedMs, onCancel, onRetry, onRetry
     );
   }
   if (status.kind === 'error') return <p className="plan-status problems" role="alert">{status.message}</p>;
-  const view = resultView(index, status.result, status);
-  const dependence = status.dependencePending ? progressView(status.dependenceProgress, elapsedMs, 'dependence') : null;
+  const view = resultView(index, status.result);
   return (
     <div className="plan">
-      <VerdictPanel view={view} dependence={dependence} onCancel={onCancel} onRetryDependence={onRetryDependence} />
+      <VerdictPanel view={view} />
       <RoutePanel view={view} />
     </div>
   );
