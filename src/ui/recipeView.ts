@@ -65,9 +65,12 @@ export function appliesText(applies: RecipeApplies): string {
  */
 export function rowText(applies: RecipeApplies): string {
   const named = [...new Set(applies.named)];
-  const options = named.length + (applies.leftover ? 1 : 0) + (applies.locked ? 1 : 0);
+  // An enchant of the locked row that names a starting affix names what that
+  // row holds: the two are one row, not two options.
+  const lockedOnly = applies.locked && named.length === 0;
+  const options = named.length + (applies.leftover ? 1 : 0) + (lockedOnly ? 1 : 0);
   if (options === 1 && named.length === 1) return quoted(named);
-  if (options === 1 && applies.locked) return STRINGS.recipe.locked;
+  if (options === 1 && lockedOnly) return STRINGS.recipe.locked;
   if (options === 1 && applies.leftover) return STRINGS.recipe.leftover;
   return STRINGS.recipe.extra;
 }

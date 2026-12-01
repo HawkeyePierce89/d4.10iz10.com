@@ -223,6 +223,23 @@ describe('repairs and the Occultist by hand', () => {
       risk: null,
     });
   });
+
+  it('names only the rows a step can act on when the locked row shares a token with an unlocked one', () => {
+    const t = target('Critical Strike Chance');
+    const s = setup(item('Ring', ['All Damage Multiplier+ench', 'Fire Damage Multiplier']), t);
+    const [shared, other] = s.tok('All Damage Multiplier', 'Fire Damage Multiplier');
+    expect(shared).toBe(other);
+    const into = s.tok('Critical Strike Chance')[0] as number;
+    const specs: RecipeStepSpec[] = [
+      { kind: 'remove', recipe: rid('removeAffix', AGGRESSIVE), tokens: [shared as number] },
+      { kind: 'enchant', row: 'locked', into },
+    ];
+    const [remove, enchant] = toRecipe(s.actx, s.state, specs, evaluated(s, specs)).steps;
+    // The Cube skips the locked row: the removal acts on the unlocked one only.
+    expect(remove?.appliesTo).toEqual({ named: ['Fire Damage Multiplier'], leftover: false, locked: false });
+    // The enchant acts on the locked row only, which still holds its starting affix.
+    expect(enchant?.appliesTo).toEqual({ named: ['All Damage Multiplier'], leftover: false, locked: true });
+  });
 });
 
 describe('recipe invariants', () => {

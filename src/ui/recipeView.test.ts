@@ -102,6 +102,7 @@ describe('recipeView: one plain line per step', () => {
     // The row earlier rolls decide: the unwanted affix left, never a list of what it could be.
     expect(text({ ...s, appliesTo: applies(['Thorns', 'Life on Kill'], true) })).toBe('Оккультист: зачаровывать лишнее свойство, пока не предложат «Armor» — в среднем 8,1');
     expect(text({ ...s, expectedTries: 1 })).toBe('Оккультист: зачаровывать «Thorns», пока не предложат «Armor»');
+    expect(text({ ...s, appliesTo: applies(['Thorns'], false, true) })).toBe('Оккультист: зачаровывать «Thorns», пока не предложат «Armor» — в среднем 8,1');
   });
 
   it('rowText names one row: the starting affix, the locked row, a leftover, or the extra affix', () => {
@@ -109,7 +110,10 @@ describe('recipeView: one plain line per step', () => {
     expect(rowText(applies(['Thorns', 'Thorns']))).toBe('«Thorns»');
     expect(rowText(applies([], false, true))).toBe(STRINGS.recipe.locked);
     expect(rowText(applies([], true))).toBe(STRINGS.recipe.leftover);
-    expect(rowText(applies(['Thorns'], false, true))).toBe(STRINGS.recipe.extra);
+    // The locked row still holding its starting affix: one row, named.
+    expect(rowText(applies(['Thorns'], false, true))).toBe('«Thorns»');
+    // The locked row holding its starting affix or one rolled along the way.
+    expect(rowText(applies(['Thorns'], true, true))).toBe(STRINGS.recipe.extra);
     expect(rowText(applies([]))).toBe(STRINGS.recipe.extra);
   });
 

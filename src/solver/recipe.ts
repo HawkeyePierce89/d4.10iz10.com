@@ -338,8 +338,10 @@ export interface StepFigures {
   count: number | null;
   /** Expected operations in the step when it is done: `operations / reachChance`, 0 for a step never done. */
   expectedTries: number;
-  /** Unwanted tokens the step's actions can act on while the row is still one of the starting item's own, ascending. */
+  /** Unwanted tokens the step's actions can act on while an unlocked row is still one of the starting item's own, ascending. */
   named: readonly number[];
+  /** The step can act on the locked row while it is still the starting item's own unwanted locked row. */
+  namedLocked: boolean;
   /** The step can act on an unwanted row rolled along the way (not one of the starting item's own). */
   leftover: boolean;
   /** The step acts on the locked row. */
@@ -532,13 +534,16 @@ function withoutOne(list: readonly number[], t: number): number[] {
 
 interface Applies {
   named: Set<number>[];
+  namedLocked: boolean[];
   leftover: boolean[];
   locked: boolean[];
 }
 
 /**
- * Per step, the unwanted rows its actions can act on: those that can still be
- * the starting item's own (`named`, by token), whether one can be a row
+ * Per step, the unwanted rows its actions can act on: the unlocked rows that
+ * can still be the starting item's own (`named`, by token), whether the
+ * locked row can still be the starting item's own (`namedLocked`; a lock
+ * only ever locks a wanted row, so that is the starting locked row), whether one can be a row
  * rolled along the way (`leftover`), and whether the locked row is one
  * (`locked`). The walk follows every reachable cursor with every origin its
  * rows can have: where an outcome changes a row whose token is on an original
@@ -546,7 +551,12 @@ interface Applies {
  * matters here, not chances. The recipe must be admissible.
  */
 function appliesWalk(an: RecipeAnalyses, specs: readonly RecipeStepSpec[], start: AbstractState): Applies {
-  const out: Applies = { named: specs.map(() => new Set<number>()), leftover: specs.map(() => false), locked: specs.map(() => false) };
+  const out: Applies = {
+    named: specs.map(() => new Set<number>()),
+    namedLocked: specs.map(() => false),
+    leftover: specs.map(() => false),
+    locked: specs.map(() => false),
+  };
   const kept = (t: number): boolean => an.actx.tokens[t]?.kept === true;
   const seen = new Set<string>();
   const queue: { code: number; step: number; phase: number; origin: Origin }[] = [];
@@ -575,7 +585,7 @@ function appliesWalk(an: RecipeAnalyses, specs: readonly RecipeStepSpec[], start
       else if (src.enchanted) {
         out.locked[step] = true;
         if (!kept(src.token)) {
-          if (origin.enchanted) out.named[step]?.add(src.token);
+          if (origin.enchanted) out.namedLocked[step] = true;
           else out.leftover[step] = true;
         }
         // Keeping the locked row leaves it as it is; anything else replaces it.
@@ -618,7 +628,7 @@ export function evaluateRecipe(an: RecipeAnalyses, start: AbstractState, specs: 
   const { mdp, cursors, analyses } = chain;
   const n = cursors.length;
   const emptySteps = (): StepFigures[] =>
-    specs.map(() => ({ reachChance: 0, operations: 0, prisms: 0, lossChance: 0, keptHits: [], count: null, expectedTries: 0, named: [], leftover: false, locked: false }));
+    specs.map(() => ({ reachChance: 0, operations: 0, prisms: 0, lossChance: 0, keptHits: [], count: null, expectedTries: 0, named: [], namedLocked: false, leftover: false, locked: false }));
   if (n === 0) {
     return { admissible: true, evaluation: { successChance: 1, operations: 0, prisms: 0, materials: {}, steps: emptySteps() } };
   }
@@ -667,6 +677,7 @@ export function evaluateRecipe(an: RecipeAnalyses, start: AbstractState, specs: 
     f.count = counts[k] ?? null;
     f.expectedTries = f.reachChance > 0 ? f.operations / f.reachChance : 0;
     f.named = [...(applies.named[k] as Set<number>)].sort((p, q) => p - q);
+    f.namedLocked = applies.namedLocked[k] as boolean;
     f.leftover = applies.leftover[k] as boolean;
     f.locked = applies.locked[k] as boolean;
   });
@@ -913,7 +924,8 @@ export function toRecipe(actx: AbstractContext, startItem: ItemState, specs: rea
   const steps: RecipeStep[] = specs.map((spec, k) => {
     const f = evaluation.steps[k] as StepFigures;
     const tokens = new Set(f.named);
-    const named = startItem.rows.filter((r) => tokens.has(actx.tokenOf.get(r.affix) ?? -1)).map((r) => r.affix);
+    // An unlocked row's token never names the locked row, nor the other way round.
+    const named = startItem.rows.filter((r) => (r.enchanted ? f.namedLocked : tokens.has(actx.tokenOf.get(r.affix) ?? -1))).map((r) => r.affix);
     let want: RecipeWant | null = null;
     let repair: RecipeRepair | null = null;
     let craft: RecipeCraft | null = null;
