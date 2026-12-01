@@ -2,13 +2,14 @@ import { useEffect, useMemo, useReducer, useState } from 'react';
 import { gameIndex, type GameIndex } from '../data/gameData.ts';
 import { createSolverClient, type SolverClient } from '../solver/client.ts';
 import type { SolveProgress } from '../solver/progress.ts';
+import { Icon } from './components/Icon.tsx';
 import { ItemBasics, ItemEditor } from './components/ItemEditor.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Advanced } from './components/Settings.tsx';
 import { TargetEditor } from './components/TargetEditor.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
 import { browserStorage, loadSession, saveSession, type SessionStorage } from './session.ts';
-import { STRINGS } from './strings.ru.ts';
+import { STRINGS } from './strings.en.ts';
 import { editEvent, flowStatus, initialFlow, planFlowReducer, runningRequest } from './planFlow.ts';
 import { errorMessage, PROGRESS_DETAIL_DELAY_MS } from './viewModel.ts';
 
@@ -106,11 +107,12 @@ export function App({ index = gameIndex, storage = browserStorage(), solver }: A
   return (
     <main className="app">
       <header className="app-header">
-        <div>
+        <div className="app-title">
           <h1>{STRINGS.appTitle}</h1>
           <p className="hint">{STRINGS.appSubtitle}</p>
         </div>
-        <button type="button" title={STRINGS.session.resetTitle} onClick={() => dispatch({ type: 'reset' })}>
+        <button type="button" className="reset" title={STRINGS.session.resetTitle} onClick={() => dispatch({ type: 'reset' })}>
+          <Icon name="rotate-ccw" />
           {STRINGS.session.reset}
         </button>
       </header>

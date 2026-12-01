@@ -3,10 +3,11 @@ import type { GameIndex } from '../../data/gameData.ts';
 import { checkItemState } from '../../rules/state.ts';
 import type { ItemState, Rarity, Target } from '../../rules/types.ts';
 import type { PlannerAction } from '../reducer.ts';
-import { itemTypeLabel, RARITY_LABELS, stateProblemText, STRINGS } from '../strings.ru.ts';
+import { RARITY_LABELS, stateProblemText, STRINGS } from '../strings.en.ts';
 import { affixListsView } from '../viewModel.ts';
 import { AffixCombobox } from './AffixCombobox.tsx';
 import { AffixRow } from './AffixRow.tsx';
+import { Icon } from './Icon.tsx';
 
 export interface ItemBasicsProps {
   index: GameIndex;
@@ -16,34 +17,40 @@ export interface ItemBasicsProps {
 
 const RARITIES: readonly Rarity[] = ['nonLegendary', 'legendary'];
 
-/** One line above the lists: the item type and the rarity. */
+/** One line above the lists: the item type and the rarity, each a native select with a drawn chevron. */
 export function ItemBasics({ index, item, dispatch }: ItemBasicsProps) {
   return (
     <div className="item-line">
       <div className="field">
         <label htmlFor="item-type">{STRINGS.item.itemType}</label>
-        <select id="item-type" value={item.itemType} onChange={(e) => dispatch({ type: 'setItemType', itemType: e.target.value })}>
-          {index.itemTypes.map((t) => (
-            <option key={t.id} value={t.id}>
-              {`${itemTypeLabel(t.id, t.name)} (${t.name})`}
-            </option>
-          ))}
-        </select>
+        <span className="select">
+          <select id="item-type" value={item.itemType} onChange={(e) => dispatch({ type: 'setItemType', itemType: e.target.value })}>
+            {index.itemTypes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron-down" />
+        </span>
       </div>
       <div className="field">
         <label htmlFor="item-rarity">{STRINGS.item.rarity}</label>
-        <select
-          id="item-rarity"
-          value={item.rarity}
-          aria-describedby="item-rarity-hint"
-          onChange={(e) => dispatch({ type: 'setRarity', rarity: e.target.value as Rarity })}
-        >
-          {RARITIES.map((r) => (
-            <option key={r} value={r}>
-              {RARITY_LABELS[r]}
-            </option>
-          ))}
-        </select>
+        <span className="select">
+          <select
+            id="item-rarity"
+            value={item.rarity}
+            aria-describedby="item-rarity-hint"
+            onChange={(e) => dispatch({ type: 'setRarity', rarity: e.target.value as Rarity })}
+          >
+            {RARITIES.map((r) => (
+              <option key={r} value={r}>
+                {RARITY_LABELS[r]}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron-down" />
+        </span>
       </div>
       <p id="item-rarity-hint" className="hint">
         {STRINGS.item.rarityHint}
@@ -74,8 +81,14 @@ export function ItemEditor({ index, item, target, dispatch }: ItemEditorProps) {
           {list.rows.map((row) => (
             <AffixRow key={row.key} row={row} removeLabel={STRINGS.item.removeRowLabel(row.affix)} onRemove={() => dispatch({ type: 'removeRow', index: row.index })}>
               <label title={STRINGS.item.enchantedTitle} className="toggle enchanted-toggle">
-                <input type="checkbox" checked={row.enchanted} onChange={() => dispatch({ type: 'toggleEnchanted', index: row.index })} />
-                {STRINGS.item.enchanted}
+                <span className="checkbox">
+                  <input type="checkbox" checked={row.enchanted} onChange={() => dispatch({ type: 'toggleEnchanted', index: row.index })} />
+                  <Icon name="check" size={10} />
+                </span>
+                <span>
+                  <span className="toggle-lead">{STRINGS.item.enchantedLead} </span>
+                  {STRINGS.item.enchanted}
+                </span>
               </label>
             </AffixRow>
           ))}

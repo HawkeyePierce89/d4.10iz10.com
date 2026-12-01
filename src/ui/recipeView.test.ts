@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { gameIndex } from '../data/gameData.ts';
 import { DEFAULT_ASSUMPTIONS } from '../rules/assumptions.ts';
-import { prismId } from '../rules/testUtil.ts';
+import { item, prismId, target } from '../rules/testUtil.ts';
 import { CASES } from '../solver/regressionCases.ts';
 import { solve } from '../solver/solve.ts';
 import type { Recipe, RecipeCraft, RecipeStep } from '../solver/types.ts';
 import { formatPercent } from './format.ts';
 import { recipeView, rowText, stepText } from './recipeView.ts';
-import { STRINGS } from './strings.ru.ts';
+import { STRINGS } from './strings.en.ts';
 import { FORBIDDEN_IN_LIST } from './testRecipe.ts';
 
 const PROTECTOR = prismId("Protector's Tuning Prism");
@@ -36,11 +36,11 @@ const applies = (named: string[], leftover = false, locked = false): RecipeStep[
 describe('recipeView: one plain line per step', () => {
   it('remove: the craft on the named affixes, with a fixed count, or until all of them are gone', () => {
     const s = step({ kind: 'remove', craft: craft('removeAffix'), appliesTo: applies(['Maximum Life', 'Life on Kill']), count: 2, expectedTries: 2 });
-    expect(text(s)).toBe("Remove Affix + Protector's Tuning Prism: «Maximum Life», «Life on Kill» — 2 раза");
-    expect(text({ ...s, count: 1 })).toBe("Remove Affix + Protector's Tuning Prism: «Maximum Life», «Life on Kill» — 1 раз");
+    expect(text(s)).toBe("Remove Affix + Protector's Tuning Prism: “Maximum Life”, “Life on Kill” — 2 times");
+    expect(text({ ...s, count: 1 })).toBe("Remove Affix + Protector's Tuning Prism: “Maximum Life”, “Life on Kill” — 1 time");
     // No prism, a rolled leftover, a count that varies: the average, one short number.
     const leftover = step({ kind: 'remove', craft: craft('removeAffix', null), appliesTo: applies(['Thorns'], true), expectedTries: 2.25 });
-    expect(text(leftover)).toBe(`Remove Affix без призмы: «Thorns», ${STRINGS.recipe.leftover} — повторять, пока все они не уйдут, в среднем 2,3`);
+    expect(text(leftover)).toBe(`Remove Affix without a prism: “Thorns”, ${STRINGS.recipe.leftover} — repeat until all of them are gone, 2.3 on average`);
   });
 
   it('change: repeated until a wanted affix drops, or what is needed and the repair', () => {
@@ -52,19 +52,19 @@ describe('recipeView: one plain line per step', () => {
       expectedTries: 3.5,
     });
     expect(text(s)).toBe(
-      `Chaotic Reroll + Protector's Tuning Prism: «Fire Resistance», ${STRINGS.recipe.leftover} — повторять, пока не выпадет одно из «Armor», «Maximum Life» — в среднем 3,5`,
+      `Chaotic Reroll + Protector's Tuning Prism: “Fire Resistance”, ${STRINGS.recipe.leftover} — repeat until one of “Armor”, “Maximum Life” appears — 3.5 on average`,
     );
-    expect(text({ ...s, want: { affixes: ['Armor'], need: 1 } })).toContain('— повторять, пока не выпадет «Armor» — в среднем 3,5');
+    expect(text({ ...s, want: { affixes: ['Armor'], need: 1 } })).toContain('— repeat until “Armor” appears — 3.5 on average');
     // Several wanted affixes needed at once: the item must hold that many.
     expect(text({ ...s, want: { affixes: ['Armor', 'Maximum Life', 'Thorns'], need: 2 } })).toContain(
-      '— повторять, пока на предмете не будет 2 из «Armor», «Maximum Life», «Thorns» — в среднем 3,5',
+      '— repeat until the item has 2 of “Armor”, “Maximum Life”, “Thorns” — 3.5 on average',
     );
     // With a repair, the own craft is done once: the line says what is needed, then the repair.
     const repaired = { ...s, want: { affixes: ['Armor'], need: 1 }, repair: { kind: 'reroll' as const, craft: craft('focusedReroll') } };
     expect(text(repaired)).toBe(
-      `Chaotic Reroll + Protector's Tuning Prism: «Fire Resistance», ${STRINGS.recipe.leftover} — нужно «Armor»; если выпало другое — Focused Reroll + Protector's Tuning Prism, повторять, пока не выпадет нужное — в среднем 3,5`,
+      `Chaotic Reroll + Protector's Tuning Prism: “Fire Resistance”, ${STRINGS.recipe.leftover} — need “Armor”; if something else rolls — Focused Reroll + Protector's Tuning Prism, repeat until the right one appears — 3.5 on average`,
     );
-    expect(text(repaired)).not.toContain('повторять, пока не выпадет «Armor»');
+    expect(text(repaired)).not.toContain('repeat until “Armor” appears');
   });
 
   it('add: what is needed, and the repair when something else drops', () => {
@@ -76,42 +76,42 @@ describe('recipeView: one plain line per step', () => {
       expectedTries: 2.6,
     });
     expect(text(s)).toBe(
-      "Add Affix + Protector's Tuning Prism: нужно одно из «Armor», «Maximum Life»; если выпало другое — Focused Reroll + Protector's Tuning Prism, повторять, пока не выпадет нужное — в среднем 2,6",
+      "Add Affix + Protector's Tuning Prism: need one of “Armor”, “Maximum Life”; if something else rolls — Focused Reroll + Protector's Tuning Prism, repeat until the right one appears — 2.6 on average",
     );
     const removeAndAdd = { ...s, want: { affixes: ['Armor'], need: 1 }, repair: { kind: 'removeAndAdd' as const, craft: craft('removeAffix') }, count: 1, expectedTries: 1 };
     expect(text(removeAndAdd)).toBe(
-      "Add Affix + Protector's Tuning Prism: нужно «Armor»; если выпало другое — Remove Affix + Protector's Tuning Prism, затем снова Add Affix + Protector's Tuning Prism; повторять, пока не выпадет нужное",
+      "Add Affix + Protector's Tuning Prism: need “Armor”; if something else rolls — Remove Affix + Protector's Tuning Prism, then Add Affix + Protector's Tuning Prism again; repeat until the right one appears",
     );
     // A fixed count above one is said as such.
-    expect(text({ ...removeAndAdd, count: 3, expectedTries: 3 })).toMatch(/ — 3 раза$/);
-    expect(text({ ...s, want: { affixes: ['Armor', 'Maximum Life', 'Thorns'], need: 2 } })).toContain('на предмете нужно 2 из «Armor», «Maximum Life», «Thorns»;');
+    expect(text({ ...removeAndAdd, count: 3, expectedTries: 3 })).toMatch(/ — 3 times$/);
+    expect(text({ ...s, want: { affixes: ['Armor', 'Maximum Life', 'Thorns'], need: 2 } })).toContain('the item needs 2 of “Armor”, “Maximum Life”, “Thorns”;');
   });
 
   it('lock: keep the wanted affix, or the one an "any of" step obtained', () => {
-    expect(text(step({ kind: 'lock', want: { affixes: ['Armor'], need: 1 }, count: 1 }))).toBe('Оккультист: закрепить «Armor»');
+    expect(text(step({ kind: 'lock', want: { affixes: ['Armor'], need: 1 }, count: 1 }))).toBe('Occultist: lock “Armor”');
     const any = text(step({ kind: 'lock', want: { affixes: ['Armor', 'Thorns'], need: 1 }, count: 1 }));
-    expect(any).toBe(`Оккультист: закрепить ${STRINGS.recipe.obtained}`);
-    expect(any).toBe('Оккультист: закрепить полученное свойство');
+    expect(any).toBe(`Occultist: lock ${STRINGS.recipe.obtained}`);
+    expect(any).toBe('Occultist: lock the obtained affix');
   });
 
   it('enchant: one row until a wanted affix is offered, with the average tries', () => {
     const s = step({ kind: 'enchant', appliesTo: applies(['Thorns']), want: { affixes: ['Armor'], need: 1 }, count: 1, expectedTries: 8.13 });
-    expect(text(s)).toBe('Оккультист: зачаровывать «Thorns», пока не предложат «Armor» — в среднем 8,1');
-    expect(text({ ...s, appliesTo: applies([], false, true) })).toBe(`Оккультист: зачаровывать ${STRINGS.recipe.locked}, пока не предложат «Armor» — в среднем 8,1`);
-    expect(text({ ...s, appliesTo: applies([], true) })).toBe(`Оккультист: зачаровывать ${STRINGS.recipe.leftover}, пока не предложат «Armor» — в среднем 8,1`);
+    expect(text(s)).toBe('Occultist: enchant “Thorns” until “Armor” is offered — 8.1 on average');
+    expect(text({ ...s, appliesTo: applies([], false, true) })).toBe(`Occultist: enchant ${STRINGS.recipe.locked} until “Armor” is offered — 8.1 on average`);
+    expect(text({ ...s, appliesTo: applies([], true) })).toBe(`Occultist: enchant ${STRINGS.recipe.leftover} until “Armor” is offered — 8.1 on average`);
     // The row earlier rolls decide: the unwanted affix left, never a list of what it could be.
-    expect(text({ ...s, appliesTo: applies(['Thorns', 'Life on Kill'], true) })).toBe('Оккультист: зачаровывать лишнее свойство, пока не предложат «Armor» — в среднем 8,1');
-    expect(text({ ...s, expectedTries: 1 })).toBe('Оккультист: зачаровывать «Thorns», пока не предложат «Armor»');
-    expect(text({ ...s, appliesTo: applies(['Thorns'], false, true) })).toBe('Оккультист: зачаровывать «Thorns», пока не предложат «Armor» — в среднем 8,1');
+    expect(text({ ...s, appliesTo: applies(['Thorns', 'Life on Kill'], true) })).toBe('Occultist: enchant the extra affix until “Armor” is offered — 8.1 on average');
+    expect(text({ ...s, expectedTries: 1 })).toBe('Occultist: enchant “Thorns” until “Armor” is offered');
+    expect(text({ ...s, appliesTo: applies(['Thorns'], false, true) })).toBe('Occultist: enchant “Thorns” until “Armor” is offered — 8.1 on average');
   });
 
   it('rowText names one row: the starting affix, the locked row, a leftover, or the extra affix', () => {
-    expect(rowText(applies(['Thorns']))).toBe('«Thorns»');
-    expect(rowText(applies(['Thorns', 'Thorns']))).toBe('«Thorns»');
+    expect(rowText(applies(['Thorns']))).toBe('“Thorns”');
+    expect(rowText(applies(['Thorns', 'Thorns']))).toBe('“Thorns”');
     expect(rowText(applies([], false, true))).toBe(STRINGS.recipe.locked);
     expect(rowText(applies([], true))).toBe(STRINGS.recipe.leftover);
     // The locked row still holding its starting affix: one row, named.
-    expect(rowText(applies(['Thorns'], false, true))).toBe('«Thorns»');
+    expect(rowText(applies(['Thorns'], false, true))).toBe('“Thorns”');
     // The locked row holding its starting affix or one rolled along the way.
     expect(rowText(applies(['Thorns'], true, true))).toBe(STRINGS.recipe.extra);
     expect(rowText(applies([]))).toBe(STRINGS.recipe.extra);
@@ -124,8 +124,12 @@ describe('recipeView: one plain line per step', () => {
     const view = recipeView(gameIndex, recipe);
     expect(view.steps.map((s) => s.kind)).toEqual(['remove', 'remove']);
     expect(view.steps[0]?.risk).toBeNull();
-    expect(view.steps[1]?.risk).toBe('Риск: этот шаг может изменить «Armor», «Maximum Life»; шанс потери на этом шаге ≈ 12,5 %');
-    expect(view.steps[1]?.risk).toBe(STRINGS.recipe.risk('«Armor», «Maximum Life»', formatPercent(0.125)));
+    expect(view.steps[1]?.risk).toBe('Risk: this step may change “Armor”, “Maximum Life”; chance of losing one of them on this step ≈ 12.5%');
+    expect(view.steps[1]?.risk).toBe(STRINGS.recipe.risk('“Armor”, “Maximum Life”', 2, formatPercent(0.125)));
+    // One kept affix: "it", as the design words it.
+    expect(recipeView(gameIndex, { ...recipe, steps: [{ ...risky, risk: { affixes: ['Thorns'], lossChance: 0.185 } }] }).steps[0]?.risk).toBe(
+      'Risk: this step may change “Thorns”; chance of losing it on this step ≈ 18.5%',
+    );
     expect(view.steps[1]?.text).toBe(text(risky));
     expect(view.truncated).toBeNull();
   });
@@ -134,9 +138,9 @@ describe('recipeView: one plain line per step', () => {
     const s = step({ kind: 'lock', want: { affixes: ['Armor'], need: 1 } });
     const view = recipeView(gameIndex, { goal: ['Armor'], steps: [s], omittedSteps: 5 });
     expect(view.truncated).toBe(STRINGS.recipe.truncated(5));
-    expect(view.truncated).toContain('5 шагов');
-    expect(STRINGS.recipe.truncated(1)).toContain('1 шаг.');
-    expect(STRINGS.recipe.truncated(3)).toContain('3 шага.');
+    expect(view.truncated).toContain('5 more steps are not shown.');
+    expect(STRINGS.recipe.truncated(1)).toContain('1 more step is not shown.');
+    expect(STRINGS.recipe.truncated(3)).toContain('3 more steps are not shown.');
   });
 
   it('uses none of the forbidden wordings for any step kind', () => {
@@ -205,13 +209,38 @@ describe("the player's ring (case 8), every prism at hand", () => {
   it('reads as the player wants it: one short line per step', () => {
     const view = recipeView(gameIndex, recipe);
     expect(view.steps.map((s) => s.text)).toEqual([
-      'Оккультист: зачаровывать «Maximum Life», пока не предложат «Critical Strike Damage Multiplier» — в среднем 8,1',
-      "Remove Affix + Protector's Tuning Prism: «Life on Kill», «Fire Resistance» — 2 раза",
-      'Focused Reroll + Aggressive Tuning Prism: «Strength», выпавшее свойство — повторять, пока на предмете не будет 2 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier» — в среднем 4,5',
-      'Add Affix + Aggressive Tuning Prism: на предмете нужно 3 из «Critical Strike Chance», «Critical Strike Damage Multiplier», «Vulnerable Damage Multiplier»; если выпало другое — Focused Reroll + Aggressive Tuning Prism, повторять, пока не выпадет нужное — в среднем 2,6',
-      'Add Affix + Pragmatic Tuning Prism: нужно «Cooldown Reduction»; если выпало другое — Focused Reroll + Pragmatic Tuning Prism, повторять, пока не выпадет нужное — в среднем 3',
+      'Occultist: enchant “Maximum Life” until “Critical Strike Damage Multiplier” is offered — 8.1 on average',
+      "Remove Affix + Protector's Tuning Prism: “Life on Kill”, “Fire Resistance” — 2 times",
+      'Focused Reroll + Aggressive Tuning Prism: “Strength”, the rolled affix — repeat until the item has 2 of “Critical Strike Chance”, “Critical Strike Damage Multiplier”, “Vulnerable Damage Multiplier” — 4.5 on average',
+      'Add Affix + Aggressive Tuning Prism: the item needs 3 of “Critical Strike Chance”, “Critical Strike Damage Multiplier”, “Vulnerable Damage Multiplier”; if something else rolls — Focused Reroll + Aggressive Tuning Prism, repeat until the right one appears — 2.6 on average',
+      'Add Affix + Pragmatic Tuning Prism: need “Cooldown Reduction”; if something else rolls — Focused Reroll + Pragmatic Tuning Prism, repeat until the right one appears — 3 on average',
     ]);
     // The risk mark stands on the step whose own craft can hit a kept affix.
     expect(view.steps.map((s) => s.risk !== null)).toEqual([false, false, false, true, false]);
+  });
+});
+
+// The page design's example: its plan's lines are the design's own wording.
+describe("the design's example (a Helm), every prism at hand", () => {
+  const ITEM = item('Helm', ['Armor', 'Cooldown Reduction', 'Fortify Generation', 'Fury Regeneration']);
+  const TARGET = target('Cold Resistance', 'Healing Received', 'Impairment Reduction', 'Thorns');
+  const result = solve(ITEM, TARGET, DEFAULT_ASSUMPTIONS, {}, { checkDependence: false });
+
+  it('prints the design text node by node, the risk line included', () => {
+    expect(result.verdict).toBe('risky');
+    const recipe = result.recipe;
+    if (recipe === null) throw new Error('no recipe for the design example');
+    const view = recipeView(gameIndex, recipe);
+    expect(view.steps.map((s) => s.text)).toEqual([
+      'Remove Affix + Resourceful Tuning Prism: “Fury Regeneration” — 1 time',
+      'Remove Affix + Pragmatic Tuning Prism: “Cooldown Reduction”, “Fortify Generation” — 2 times',
+      'Add Affix + Pragmatic Tuning Prism: need one of “Healing Received”, “Impairment Reduction”, “Thorns”; if something else rolls — Focused Reroll + Pragmatic Tuning Prism, repeat until the right one appears — 2.7 on average',
+      'Add Affix + Aggressive Tuning Prism: need “Thorns”; if something else rolls — Focused Reroll + Aggressive Tuning Prism, repeat until the right one appears — 4 on average',
+      'Add Affix + Pragmatic Tuning Prism: the item needs 2 of “Healing Received”, “Impairment Reduction”, “Thorns”; if something else rolls — Focused Reroll + Pragmatic Tuning Prism, repeat until the right one appears — 2.1 on average',
+      'Add Affix + Chromatic Tuning Prism: need “Cold Resistance”; if something else rolls — Focused Reroll + Chromatic Tuning Prism, repeat until the right one appears — 6.5 on average',
+      'Occultist: enchant “Armor” until “Healing Received” is offered — 8.2 on average',
+      'Occultist: enchant “Armor” until “Impairment Reduction” is offered — 7.1 on average',
+    ]);
+    expect(view.steps.map((s) => s.risk)).toEqual([null, null, null, null, 'Risk: this step may change “Thorns”; chance of losing it on this step ≈ 18.5%', null, null, null]);
   });
 });

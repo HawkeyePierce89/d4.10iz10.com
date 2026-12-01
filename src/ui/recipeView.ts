@@ -1,6 +1,6 @@
 // The printed route as the page shows it: a `Recipe` (the solver's straight
-// recipe) turned into one short line per step, with Russian connecting text
-// and English game names. Pure: the list component only lays it out.
+// recipe) turned into one short line per step, with the game names as the
+// data file has them. Pure: the list component only lays it out.
 //
 // A step line states the craft (operation and prism) or the Occultist, the
 // affixes it acts on, and when it is done:
@@ -15,19 +15,18 @@
 // tries, one short number.
 //
 // Naming: an affix of the starting item is named; an affix a roll left is
-// "выпавшее свойство"; the one unwanted row a single-row step acts on, when
-// earlier rolls decide which it is, is "лишнее свойство"; the wanted affix an
-// "any of" step obtained is "полученное свойство".
+// "the rolled affix"; the one unwanted row a single-row step acts on, when
+// earlier rolls decide which it is, is "the extra affix"; the wanted affix an
+// "any of" step obtained is "the obtained affix".
 //
 // Only a step that can lose a kept affix carries a risk line, with the
-// affixes and the loss chance. No brackets, no "(оценка)", no conditions
-// joined by "и" or "или", no nested lists: the verdict block says that the
-// figures are estimates.
+// affixes and the loss chance. No brackets, no "(estimate)", no conditions
+// joined by "and" or "or", no nested lists.
 
 import type { GameIndex } from '../data/gameData.ts';
 import type { Recipe, RecipeApplies, RecipeCraft, RecipeStep, RecipeStepKind, RecipeWant } from '../solver/types.ts';
 import { formatNumber, formatPercent, operationName, prismName, quoted } from './format.ts';
-import { STRINGS } from './strings.ru.ts';
+import { STRINGS } from './strings.en.ts';
 
 export interface RecipeStepView {
   kind: RecipeStepKind;
@@ -43,7 +42,7 @@ export interface RecipeView {
   truncated: string | null;
 }
 
-/** A craft as a phrase: "Remove Affix + Protector's Tuning Prism", or "Remove Affix без призмы". */
+/** A craft as a phrase: "Remove Affix + Protector's Tuning Prism", or "Remove Affix without a prism". */
 export function craftText(index: GameIndex, craft: RecipeCraft): string {
   const op = operationName(index, craft.operation);
   return craft.prism === null ? `${op} ${STRINGS.recipe.noPrism}` : `${op} + ${prismName(index, craft.prism)}`;
@@ -61,7 +60,7 @@ export function appliesText(applies: RecipeApplies): string {
 /**
  * The one row a single-row step (an enchant) acts on: the starting affix or
  * the locked row when it can only be that one; otherwise the unwanted affix
- * earlier rolls left, "лишнее свойство", never a list of what it could be.
+ * earlier rolls left, "the extra affix", never a list of what it could be.
  */
 export function rowText(applies: RecipeApplies): string {
   const named = [...new Set(applies.named)];
@@ -75,7 +74,7 @@ export function rowText(applies: RecipeApplies): string {
   return STRINGS.recipe.extra;
 }
 
-/** What a step aims at: one affix, "одно из …", or "N из …". */
+/** What a step aims at: one affix, "one of …", or "N of …". */
 export function wantText(want: RecipeWant): string {
   const names = quoted([...new Set(want.affixes)]);
   if (want.affixes.length <= 1) return names;
@@ -101,12 +100,12 @@ function repairText(index: GameIndex, step: RecipeStep, craft: string): string |
   return step.repair.kind === 'reroll' ? STRINGS.recipe.repairReroll(repair) : STRINGS.recipe.repairRemoveAndAdd(repair, craft);
 }
 
-/** "нужно …" for an aim. */
+/** "need …" for an aim. */
 function needText(want: RecipeWant): string {
   return holdsSeveral(want) ? STRINGS.recipe.needHolds(wantText(want)) : STRINGS.recipe.need(wantText(want));
 }
 
-/** "повторять, пока не выпадет …" for an aim. */
+/** "repeat until … appears" for an aim. */
 function untilText(want: RecipeWant): string {
   return holdsSeveral(want) ? STRINGS.recipe.untilHolds(wantText(want)) : STRINGS.recipe.untilWant(wantText(want));
 }
@@ -159,7 +158,8 @@ export function stepText(index: GameIndex, step: RecipeStep): string {
 /** A risky step's mark: the kept affixes it can change and its loss chance; null for a safe step. */
 export function riskText(step: RecipeStep): string | null {
   if (step.risk === null) return null;
-  return STRINGS.recipe.risk(quoted([...new Set(step.risk.affixes)]), formatPercent(step.risk.lossChance));
+  const affixes = [...new Set(step.risk.affixes)];
+  return STRINGS.recipe.risk(quoted(affixes), affixes.length, formatPercent(step.risk.lossChance));
 }
 
 /** The recipe as the page prints it, with the truncation line when the cap left steps out. */

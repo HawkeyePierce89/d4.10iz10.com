@@ -16,12 +16,12 @@ import type { CheaperPrism, SolveResult, VerdictKind } from '../solver/types.ts'
 import { App } from './App.tsx';
 import { PlanPanel } from './components/PlanPanel.tsx';
 import { Settings } from './components/Settings.tsx';
-import { VerdictPanel } from './components/VerdictPanel.tsx';
+import { VERDICT_ICONS, VerdictPanel } from './components/VerdictPanel.tsx';
 import { initialState, makeReducer, type PlannerState } from './reducer.ts';
-import { formatPercent } from './format.ts';
+import { formatApprox, formatPercent } from './format.ts';
 import { recipeView } from './recipeView.ts';
 import { saveSession } from './session.ts';
-import { ASSUMPTION_TEXT, BADGE_TEXT, ruPlural, STRINGS } from './strings.ru.ts';
+import { ASSUMPTION_TEXT, BADGE_TEXT, plural, STRINGS } from './strings.en.ts';
 import { serializeSession } from './session.ts';
 import { MemoryStorage } from './testStorage.ts';
 import {
@@ -33,7 +33,7 @@ import {
   formatChance,
   formatEstimate,
   materialLines,
-  materialsLine,
+  materialsSummary,
   parseCountInput,
   prismCountsView,
   prismName,
@@ -124,35 +124,46 @@ const ALL_CASES = Object.keys(CASES) as CaseName[];
 
 describe('number formatting', () => {
   it('labels every chance and count as an estimate', () => {
-    expect(formatChance(1 / 3)).toBe(`≈ 33,3 % ${EST}`);
-    expect(formatChance(1)).toBe(`≈ 100 % ${EST}`);
-    expect(formatChance(0)).toBe(`≈ 0 % ${EST}`);
-    expect(formatChance(0.00001)).toBe(`< 0,1 % ${EST}`);
-    expect(formatChance(0.99999)).toBe(`> 99,9 % ${EST}`);
-    expect(formatEstimate(3.456)).toBe(`≈ 3,5 ${EST}`);
+    expect(EST).toBe('(estimate)');
+    expect(formatChance(1 / 3)).toBe(`≈ 33.3% ${EST}`);
+    expect(formatChance(1)).toBe(`≈ 100% ${EST}`);
+    expect(formatChance(0)).toBe(`≈ 0% ${EST}`);
+    expect(formatChance(0.00001)).toBe(`< 0.1% ${EST}`);
+    expect(formatChance(0.99999)).toBe(`> 99.9% ${EST}`);
+    expect(formatEstimate(3.456)).toBe(`≈ 3.5 ${EST}`);
+    // A decimal point and grouped thousands, as the design prints 20.6.
+    expect(formatEstimate(20.62)).toBe(`≈ 20.6 ${EST}`);
+    expect(formatEstimate(2850.04)).toBe(`≈ 2,850 ${EST}`);
   });
 
   it('formats a bare percentage for the printed list', () => {
-    expect(formatPercent(1 / 3)).toBe('≈ 33,3 %');
-    expect(formatPercent(0.00001)).toBe('< 0,1 %');
-    expect(formatPercent(0.99999)).toBe('> 99,9 %');
+    expect(formatPercent(1 / 3)).toBe('≈ 33.3%');
+    expect(formatPercent(0.185)).toBe('≈ 18.5%');
+    expect(formatPercent(0.00001)).toBe('< 0.1%');
+    expect(formatPercent(0.99999)).toBe('> 99.9%');
     expect(formatChance(0.25)).toBe(`${formatPercent(0.25)} ${EST}`);
   });
 
-  // The printed list never says "(оценка)" (the ticket forbids it there).
-  // Everything else does.
+  // The printed list never says "(estimate)" (the ticket forbids it there).
+  // Everything else does; the materials summary says it once, after its chips.
   it('carries the estimate label on every percentage string outside the printed list, and none inside it', () => {
-    const outside = (v: ResultView): string[] => strings({ ...v, list: null, alternative: v.alternative === null ? null : { ...v.alternative, list: null } });
+    const outside = (v: ResultView): string[] =>
+      strings({ ...v, list: null, materialsSummary: null, alternative: v.alternative === null ? null : { ...v.alternative, list: null, materialsSummary: null } });
     const inside = (v: ResultView): string[] => strings([v.list, v.alternative?.list ?? null]);
     for (const name of ALL_CASES) {
       for (const s of outside(view(name)).filter((s) => s.includes('%') || s.includes('≈'))) expect(s, `${name}: ${s}`).toContain(EST);
       for (const s of inside(view(name))) expect(s, `${name}: ${s}`).not.toContain(EST);
+      for (const summary of [view(name).materialsSummary, view(name).alternative?.materialsSummary ?? null]) {
+        if (summary === null) continue;
+        expect(summary.note, name).toBe(EST);
+        for (const chip of summary.chips) expect(chip, name).toMatch(/≈ [\d.,]+$/);
+      }
     }
     // The checks above are not vacuous.
     // Each risk mark of a risky list, with its bare percentage.
     const risks = must(view('risky').list).steps.filter((i) => i.risk !== null);
     expect(risks.length).toBeGreaterThan(0);
-    for (const r of risks) expect(r.risk).toMatch(/≈ [\d,]+ %$|< 0,1 %$|> 99,9 %$/);
+    for (const r of risks) expect(r.risk).toMatch(/≈ [\d.]+%$|< 0\.1%$|> 99\.9%$/);
     // A chance outside a list: the heading of the collapsed at-hand route.
     const farmed = REGRESSION.axeEnchantedNoAdept;
     const chances = outside(resultView(gameIndex, solve(farmed.state, farmed.target, DEFAULT_ASSUMPTIONS, farmed.inventory, { checkDependence: false }))).filter((s) => s.includes('%'));
@@ -166,12 +177,12 @@ describe('number formatting', () => {
 describe('verdict badges', () => {
   const kinds: VerdictKind[] = ['done', 'safe', 'safeNeedsPrisms', 'risky', 'impossible'];
 
-  it('gives each state a glyph and a text label, all distinct', () => {
+  it('gives each state an icon and a text label, all distinct', () => {
     for (const k of kinds) {
-      expect(BADGE_TEXT[k].glyph.length, k).toBeGreaterThan(0);
-      expect(BADGE_TEXT[k].label, k).toMatch(/[А-Яа-яЁё]/);
+      expect(VERDICT_ICONS[k].length, k).toBeGreaterThan(0);
+      expect(BADGE_TEXT[k].label, k).toMatch(/^[A-Z][a-z]/);
     }
-    expect(new Set(kinds.map((k) => BADGE_TEXT[k].glyph)).size).toBe(kinds.length);
+    expect(new Set(kinds.map((k) => VERDICT_ICONS[k])).size).toBe(kinds.length);
     expect(new Set(kinds.map((k) => BADGE_TEXT[k].label)).size).toBe(kinds.length);
   });
 
@@ -189,7 +200,7 @@ describe('verdict badges', () => {
       expect(v.verdict).toBe(kind);
       expect(v.line).toEqual(verdictLine(kind, result(name).recipe !== null));
       const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
-      expect(html).toContain(BADGE_TEXT[kind].glyph);
+      expect(html).toMatch(new RegExp(`^<section class="verdict verdict-${kind}"[^>]*><svg class="icon verdict-icon" data-icon="${VERDICT_ICONS[kind]}"[^>]*aria-hidden="true"`));
       expect(html).toContain(BADGE_TEXT[kind].label);
     }
   });
@@ -197,7 +208,7 @@ describe('verdict badges', () => {
 
 describe('planning progress', () => {
   const snapshot = (p: Partial<SolveProgress>): SolveProgress => ({ stage: 'safeSearch', states: null, pass: null, alternative: null, ...p });
-  const group = (n: number): string => new Intl.NumberFormat('ru-RU').format(n);
+  const group = (n: number): string => n.toLocaleString('en-US');
 
   it('shows only the short text, with no Cancel, for the first 300 ms', () => {
     const p = snapshot({ stage: 'riskyChance', pass: 4 });
@@ -217,6 +228,7 @@ describe('planning progress', () => {
     });
     // Digits grouped.
     expect(v.detail?.counters[0]).not.toContain('12345');
+    expect(v.detail?.counters[0]).toBe('States explored: 12,345');
     expect(progressView(null, 300)).toEqual({ text: STRINGS.verdict.solving, detail: { stage: null, counters: [], elapsed: STRINGS.progress.elapsed(0) }, cancel: true });
   });
 
@@ -225,7 +237,7 @@ describe('planning progress', () => {
       const d = must(progressView(snapshot({ stage, states: 4_000_000 }), 61_000).detail);
       const text = [d.stage, ...d.counters, d.elapsed].join(' ');
       expect(text, stage).not.toContain('%');
-      expect(text, stage).not.toContain(' из ');
+      expect(text, stage).not.toMatch(/\d of \d/);
       expect(d.counters, stage).toEqual([STRINGS.progress.states(group(4_000_000))]);
     }
   });
@@ -257,17 +269,17 @@ describe('planning progress', () => {
 
 describe('verdict details', () => {
   it('gives the reasons for an impossible target', () => {
-    expect(view('duplicate').reasons).toEqual([expect.stringContaining('«Weapon Damage»')]);
-    expect(view('family').reasons[0]).toContain('«Life On Hit»');
+    expect(view('duplicate').reasons).toEqual([expect.stringContaining('“Weapon Damage”')]);
+    expect(view('family').reasons[0]).toContain('“Life On Hit”');
   });
 
   it('describes every kind of reason', () => {
     const bad = item('Axe', ['Strength', 'Strength']);
-    expect(reasonText(gameIndex, { kind: 'invalidItem', problems: checkItemState(gameIndex, bad) })).toEqual([expect.stringContaining('дважды')]);
-    expect(reasonText(gameIndex, { kind: 'notLegal', affix: 'Armor', itemType: 'Axe' })[0]).toContain('«Топор»');
+    expect(reasonText(gameIndex, { kind: 'invalidItem', problems: checkItemState(gameIndex, bad) })).toEqual([expect.stringContaining('listed twice')]);
+    expect(reasonText(gameIndex, { kind: 'notLegal', affix: 'Armor', itemType: 'Axe' })[0]).toContain('the item type “Axe”');
     expect(reasonText(gameIndex, { kind: 'tooManyAffixes', count: 5, max: 4 })[0]).toContain('5');
-    expect(reasonText(gameIndex, { kind: 'duplicateTarget', affix: 'Armor' })[0]).toContain('«Armor»');
-    expect(reasonText(gameIndex, { kind: 'unreachable' })[0]).toMatch(/[А-Яа-я]/);
+    expect(reasonText(gameIndex, { kind: 'duplicateTarget', affix: 'Armor' })[0]).toContain('“Armor”');
+    expect(reasonText(gameIndex, { kind: 'unreachable' })[0]).toBe('No sequence of actions leads to the goal, even with every prism.');
   });
 
   it('names the prisms to farm', () => {
@@ -287,7 +299,7 @@ describe('the printed list', () => {
       expect(v.list !== null, name).toBe(r.recipe !== null);
       expect(v.replan !== null, name).toBe(v.list !== null);
       if (v.replan !== null) expect(v.replan).toBe(STRINGS.recipe.replan);
-      expect(v.materialsLine, name).toBe(r.materials === null ? null : materialsLine(r.materials));
+      expect(v.materialsSummary, name).toEqual(r.materials === null ? null : materialsSummary(r.materials));
       expect(v.materials, name).toEqual(r.materials === null ? null : materialLines(gameIndex, r.materials));
       if (v.list !== null) expect(v.list.steps.length, name).toBeGreaterThan(0);
     }
@@ -295,11 +307,16 @@ describe('the printed list', () => {
     expect(new Set(ALL_CASES.filter((n) => view(n).list !== null).map((n) => result(n).verdict))).toEqual(new Set(['safe', 'safeNeedsPrisms', 'risky']));
   });
 
-  it('states the expected operations and prisms in one line, both as estimates', () => {
+  it('states the expected operations and prisms as two chips under one label, followed by the estimate label', () => {
     const m = must(result('safe').materials);
-    const line = materialsLine(m);
-    expect(line).toBe(STRINGS.materials.line(formatEstimate(m.operations), formatEstimate(m.prisms)));
-    expect(line.split(EST)).toHaveLength(3);
+    expect(materialsSummary(m)).toEqual({
+      label: STRINGS.materials.summary,
+      chips: [STRINGS.materials.operationsChip(formatApprox(m.operations)), STRINGS.materials.prismsChip(formatApprox(m.prisms))],
+      note: EST,
+    });
+    // The same figures as the estimates elsewhere on the page.
+    expect(`${formatApprox(m.operations)} ${EST}`).toBe(formatEstimate(m.operations));
+    expect(`${formatApprox(m.prisms)} ${EST}`).toBe(formatEstimate(m.prisms));
   });
 
   it('keeps the materials in detail: operations, crafts, enchants, prisms in total and by kind', () => {
@@ -326,7 +343,7 @@ describe('the printed list', () => {
     expect(v.heading).toBe(STRINGS.recipe.alternative(formatChance(alt.successChance)));
     expect(v.list.steps.length).toBeGreaterThan(0);
     expect(v.list).toEqual(recipeView(gameIndex, alt.recipe));
-    expect(v.materialsLine).toBe(materialsLine(alt.materials));
+    expect(v.materialsSummary).toEqual(materialsSummary(alt.materials));
     // The same alternative on another verdict is not shown.
     expect(resultView(gameIndex, { ...r, verdict: 'safe' }).alternative).toBeNull();
     expect(resultView(gameIndex, { ...r, alternative: null }).alternative).toBeNull();
@@ -337,12 +354,12 @@ describe('the printed list', () => {
     const v = resultView(gameIndex, r);
     expect(v.list).toBeNull();
     expect(v.replan).toBeNull();
-    expect(v.materialsLine).toBeNull();
+    expect(v.materialsSummary).toBeNull();
     expect(renderToStaticMarkup(createElement(PlanPanel, { index: gameIndex, status: { kind: 'ready', result: r }, ...idle }))).not.toContain('<ol');
   });
 
   it('holds no text for the chance, the unrestricted route, the unconfirmed rules or the estimates note', () => {
-    const REMOVED: readonly string[] = ['Шанс дойти до цели без потерь', 'Есть маршрут надёжнее', 'Есть безопасный маршрут и с призмами', 'непроверенн', 'Шансы и расход'];
+    const REMOVED: readonly string[] = ['Chance to reach the goal without loss', 'There is a more reliable route', 'There is a safe route with prisms too', 'unverified', 'Chances and costs'];
     const base = result('risky');
     expect(base.successChance).toBeLessThan(1);
     const farm = result('farm');
@@ -379,7 +396,7 @@ describe('the printed list', () => {
     expect(v.noRecipe).toBe(STRINGS.recipe.noRecipe);
     expect(v.list).toBeNull();
     expect(v.replan).toBeNull();
-    expect(v.materialsLine).toBeNull();
+    expect(v.materialsSummary).toBeNull();
     const safe = resultView(gameIndex, { ...noRecipe, verdict: 'safe', reference: { verdict: 'safe', successChance: 1 } });
     expect(safe.line.kind).toBe('safe');
     expect(safe.noRecipe).toBe(STRINGS.recipe.noRecipe);
@@ -400,7 +417,7 @@ describe('prism over-consumption warning', () => {
     expect(s?.count).toBe(1);
     expect(s?.expected).toBe(formatEstimate(expected));
     expect(s?.text).toContain(formatEstimate(expected));
-    expect(s?.text).toContain('у вас 1');
+    expect(s?.text).toContain('you have 1');
     const html = renderToStaticMarkup(createElement(VerdictPanel, { view: v }));
     expect(html).toContain(STRINGS.verdict.shortfallHeading);
     expect(html).toContain(BADGE_TEXT.safe.label);
@@ -494,12 +511,12 @@ describe('prism sets to farm', () => {
 });
 
 describe('settings', () => {
-  it('lists every assumption with a Russian description, its default and one selected choice', () => {
+  it('lists every assumption with a description, its default and one selected choice', () => {
     const views = settingsView(DEFAULT_ASSUMPTIONS);
     expect(views.map((v) => v.id)).toEqual(ASSUMPTION_IDS);
     for (const v of views) {
-      expect(v.label).toMatch(/[А-Яа-я]/);
-      expect(v.description).toMatch(/[А-Яа-я]/);
+      expect(v.label).toBe(ASSUMPTION_TEXT[v.id].label);
+      expect(v.description).toMatch(/^[A-Z].*\.$/);
       expect(v.choices.filter((c) => c.isDefault)).toHaveLength(1);
       expect(v.choices.filter((c) => c.selected)).toHaveLength(1);
       expect(v.choices.find((c) => c.selected)?.isDefault).toBe(true);
@@ -640,15 +657,15 @@ describe('the Advanced notice (criterion 7)', () => {
   });
 
   it('notes a non-default assumption', () => {
-    for (const id of ASSUMPTION_IDS) expect(advancedView(changed(id), blank).notice).toBe('изменено: 1 правило');
+    for (const id of ASSUMPTION_IDS) expect(advancedView(changed(id), blank).notice).toBe('1 rule changed');
     const two = { ...changed(first), [second]: changed(second)[second] };
-    expect(advancedView(two, blank).notice).toBe('изменено: 2 правила');
+    expect(advancedView(two, blank).notice).toBe('2 rules changed');
   });
 
   it('notes an entered prism count, zero included', () => {
-    expect(advancedView(DEFAULT_ASSUMPTIONS, { ...blank, [ADEPT]: 0 }).notice).toBe('заданы запасы 1 призмы');
-    expect(advancedView(DEFAULT_ASSUMPTIONS, { ...blank, [ADEPT]: 3, [PROTECTOR]: 1 }).notice).toBe('заданы запасы 2 призм');
-    expect(advancedView(changed(first), { ...blank, [ADEPT]: 3, [PROTECTOR]: 1 }).notice).toBe('изменено: 1 правило, заданы запасы 2 призм');
+    expect(advancedView(DEFAULT_ASSUMPTIONS, { ...blank, [ADEPT]: 0 }).notice).toBe('counts set for 1 prism');
+    expect(advancedView(DEFAULT_ASSUMPTIONS, { ...blank, [ADEPT]: 3, [PROTECTOR]: 1 }).notice).toBe('counts set for 2 prisms');
+    expect(advancedView(changed(first), { ...blank, [ADEPT]: 3, [PROTECTOR]: 1 }).notice).toBe('1 rule changed, counts set for 2 prisms');
   });
 
   it('agrees with the planner state the reducer keeps', () => {
@@ -660,16 +677,18 @@ describe('the Advanced notice (criterion 7)', () => {
     expect(advancedView(s.assumptions, s.inventory).notice).toBeNull();
   });
 
-  it('picks the Russian plural form', () => {
-    const forms = [1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map((n) => ruPlural(n, 'one', 'few', 'many'));
-    expect(forms).toEqual(['one', 'few', 'few', 'many', 'many', 'many', 'many', 'one', 'few', 'many', 'many']);
+  it('picks the English plural form: singular for exactly one', () => {
+    const forms = [0, 1, 2, 11, 21, 101, 1.5].map((n) => plural(n, 'one', 'many'));
+    expect(forms).toEqual(['many', 'one', 'many', 'many', 'many', 'many', 'many']);
+    expect(STRINGS.recipe.times(1)).toBe('1 time');
+    expect(STRINGS.recipe.times(21)).toBe('21 times');
   });
 });
 
 describe('the verdict line', () => {
-  it('gives one verdict line with glyph, label and meaning', () => {
+  it('gives one verdict line with label and meaning', () => {
     for (const kind of ['done', 'safe', 'safeNeedsPrisms', 'risky', 'impossible'] as const) {
-      expect(verdictLine(kind)).toEqual({ kind, glyph: BADGE_TEXT[kind].glyph, label: BADGE_TEXT[kind].label, text: STRINGS.verdict[kind] });
+      expect(verdictLine(kind)).toEqual({ kind, label: BADGE_TEXT[kind].label, text: STRINGS.verdict[kind] });
     }
     expect(view('safe').line).toEqual(verdictLine('safe'));
     expect(view('risky').line.kind).toBe('risky');
@@ -712,7 +731,7 @@ describe('no Greater Affix or protection field (criterion 4)', () => {
     for (const text of outputs) {
       for (const k of keys(JSON.parse(text))) expect(k).not.toMatch(/^ga$|protect|ready|greater/i);
       // Nor any text about them: no Greater Affix, no protected rows.
-      expect(text).not.toMatch(/Greater Affix|\bGA\b|защищ/i);
+      expect(text).not.toMatch(/Greater Affix|\bGA\b|\bprotected\b/i);
     }
   });
 });

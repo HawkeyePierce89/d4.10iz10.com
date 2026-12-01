@@ -21,8 +21,8 @@ import { initialState, type PlannerAction, type PlannerState } from './reducer.t
 import { saveSession } from './session.ts';
 import { FORBIDDEN_IN_LIST } from './testRecipe.ts';
 import { MemoryStorage } from './testStorage.ts';
-import { BADGE_TEXT, ITEM_TYPE_LABELS, RARITY_LABELS, STRINGS } from './strings.ru.ts';
-import { formatChance, materialsLine, resultView } from './viewModel.ts';
+import { BADGE_TEXT, RARITY_LABELS, STRINGS } from './strings.en.ts';
+import { formatChance, materialsSummary, resultView, type MaterialsSummaryView } from './viewModel.ts';
 
 const noop = (): void => {};
 /** The plan panel's controls with no request running. */
@@ -32,7 +32,7 @@ const idle = { elapsedMs: 0, onCancel: noop, onRetry: noop };
 const silentSolver = { solve: () => new Promise<SolveResult>(noop), dependence: () => new Promise<AssumptionId[]>(noop), dispose: noop };
 
 /** Text of a removed control: Greater Affix, manual protection, ready rows. */
-const REMOVED_CONTROLS: readonly RegExp[] = [/\bGA\b/, /Greater/, /велик/i, /защит/i, /manualProtect/, /готов(ая|ую|ые|ых)/];
+const REMOVED_CONTROLS: readonly RegExp[] = [/\bGA\b/, /Greater/, /\bgreat\b/i, /\bprotect(ion|ed)?\b/i, /manualProtect/, /\bready\b/i];
 
 function expectNoRemovedControls(html: string): void {
   for (const pattern of REMOVED_CONTROLS) expect(html, String(pattern)).not.toMatch(pattern);
@@ -60,8 +60,9 @@ function advancedSummary(html: string): string {
 }
 
 describe('strings', () => {
-  it('has a Russian label for every item type in the data', () => {
-    for (const t of gameIndex.itemTypes) expect(ITEM_TYPE_LABELS[t.id], t.id).toMatch(/[А-Яа-яЁё]/);
+  it('is English: no Cyrillic in any interface string', () => {
+    const all = JSON.stringify(STRINGS, (_k, v: unknown) => (typeof v === 'function' ? String((v as (...a: unknown[]) => unknown)(1, 'x', 'y')) : v));
+    expect(all).not.toMatch(/[\u0400-\u04FF]/);
   });
 });
 
@@ -164,18 +165,26 @@ describe('affix lists', () => {
   it('renders item type and rarity on one line', () => {
     const html = renderToStaticMarkup(createElement(ItemBasics, { index: gameIndex, item: item('Boots', ['Movement Speed']), dispatch: noop }));
     expect(html).toMatch(/^<div class="item-line">/);
-    expect(html).toContain(ITEM_TYPE_LABELS.Boots);
+    // Item types by their data name, as the game shows them.
+    expect(html).toContain('<option value="Boots" selected="">Boots</option>');
     expect(html).toContain(RARITY_LABELS.nonLegendary);
     expect(html.match(/<select/g)).toHaveLength(2);
+    // Native selects, each with its drawn chevron beside it.
+    expect(html.match(/<span class="select"><select [\s\S]*?<\/select><svg class="icon" data-icon="chevron-down"[^>]*aria-hidden="true"/g)).toHaveLength(2);
   });
 
   it('renders compact current rows, each with a remove button and one enchanted toggle', () => {
+    const escapedTitle = STRINGS.item.enchantedTitle.replace(/'/g, '&#x27;');
     const html = renderToStaticMarkup(createElement(ItemEditor, { index: gameIndex, item: item('Boots', ['Movement Speed', 'Strength+ench']), target: target(), dispatch: noop }));
     expect(html).toContain(STRINGS.item.heading);
     expect(html.match(/class="affix-row"/g)).toHaveLength(2);
     expect(html.match(/type="checkbox"/g)).toHaveLength(2);
     expect(html.match(/checked=""/g)).toHaveLength(1);
+    // Native checkboxes, each with its drawn check after it.
+    expect(html.match(/<span class="checkbox"><input type="checkbox"[^>]*\/><svg class="icon" data-icon="check"[^>]*aria-hidden="true"/g)).toHaveLength(2);
     expect(html).toContain(STRINGS.item.enchanted);
+    // The design's label: "Enchanted by Occultist", its lead hidden on narrow screens, the explanation in the title.
+    expect(html.match(new RegExp(`<label title="${escapedTitle}" class="toggle enchanted-toggle">[\\s\\S]*?<span><span class="toggle-lead">${STRINGS.item.enchantedLead} </span>${STRINGS.item.enchanted}</span></label>`, 'g'))).toHaveLength(2);
     expect(html).toContain(`aria-label="${STRINGS.item.removeRowLabel('Movement Speed')}"`);
     expect(html).toContain(STRINGS.item.addRow);
     expect(html).not.toContain('Weapon Damage');
@@ -191,8 +200,8 @@ describe('affix lists', () => {
     for (const html of [left, right]) {
       expect(html.match(/class="affix-row kept"/g)).toHaveLength(1);
       expect(html.match(/class="kept-mark"/g)).toHaveLength(1);
-      // The lock is decorative; the label is for screen readers.
-      expect(html).toContain('<span aria-hidden="true">🔒 </span>');
+      // The lock icon is decorative; the label is for screen readers.
+      expect(html).toMatch(/<span class="kept-mark"[^>]*><svg class="icon" data-icon="lock"[^>]*aria-hidden="true"/);
       expect(html).toContain(`<span class="visually-hidden">${STRINGS.lists.kept}: </span>`);
       expect(html).toMatch(/class="affix-row kept"><span class="affix-name"><span class="kept-mark"[^>]*>.*?<\/span><\/span>Movement Speed<\/span>/);
       // No in-place affix change, and the add field is one combobox, not a select.
@@ -351,6 +360,20 @@ function escaped(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 }
 
+/** The markup of a materials summary: its label, a chip per count, the estimate label. */
+function summaryMarkup(s: MaterialsSummaryView): string {
+  const chips = s.chips.map((c) => `<span class="chip">${escaped(c)}</span> `).join('');
+  return `<p class="materials-line"><span class="materials-label">${escaped(s.label)}</span> ${chips}<span class="materials-note">${escaped(s.note)}</span></p>`;
+}
+
+/** A text as a regular expression matching it literally. */
+function literal(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** The markup of a collapsed block's summary: the chevron icon, then the text. */
+const TOGGLE = (text: string): RegExp => new RegExp(`<summary><svg class="icon toggle-chevron" data-icon="chevron-right"[^>]*>[\\s\\S]*?</svg>${literal(escaped(text))}</summary>`);
+
 describe('the plan panel', () => {
   const solved = (c: { state: PlannerState['item']; target: PlannerState['target']; inventory: PlannerState['inventory'] }): SolveResult =>
     solve(c.state, c.target, DEFAULT_ASSUMPTIONS, c.inventory, { checkDependence: false });
@@ -386,6 +409,10 @@ describe('the plan panel', () => {
     expect(page.indexOf('class="verdict-line')).toBeLessThan(page.indexOf('id="plan-heading"'));
     expect(page.indexOf('id="plan-heading"')).toBeLessThan(page.indexOf('<ol class="recipe-list">'));
     expect(page.match(/<li class="list-item/g)).toHaveLength(resultView(gameIndex, results.safe).list?.steps.length ?? -1);
+    // Each step beside its decorative number badge, counted from 1.
+    const badges = [...page.matchAll(/<li class="list-item[^"]*"[^>]*><div class="step-row"><span class="step-number" aria-hidden="true">(\d+)<\/span><p class="list-item-line">/g)].map((m) => Number(m[1]));
+    expect(badges).toEqual(badges.map((_, i) => i + 1));
+    expect(badges.length).toBe(resultView(gameIndex, results.safe).list?.steps.length ?? -1);
     // A flat recipe: no nested list inside the plan.
     const plan = page.slice(page.indexOf('<ol class="recipe-list">'), page.indexOf('</ol>') + 5);
     expect(plan.match(/<(ol|ul)\b/g)).toHaveLength(1);
@@ -393,8 +420,7 @@ describe('the plan panel', () => {
     expect(page).not.toContain('class="warning list-risk"');
     expect(page).not.toContain('list-item-risky');
     if (results.safe.materials === null) throw new Error('no materials');
-    const line = materialsLine(results.safe.materials);
-    expect(page).toContain(`<p class="materials-line">${escaped(line)}</p>`);
+    expect(page).toContain(summaryMarkup(materialsSummary(results.safe.materials)));
     expect(page.indexOf('<ol class="recipe-list">')).toBeLessThan(page.indexOf('class="materials-line"'));
     expect(page).toContain(escaped(STRINGS.recipe.replan));
     // No alternative for a safe result, and no truncation for a short list.
@@ -403,7 +429,7 @@ describe('the plan panel', () => {
   });
 
   it('keeps the materials detail collapsed', () => {
-    expect(html.safe).toMatch(/<details class="materials-details"><summary>/);
+    expect(html.safe).toMatch(new RegExp(`<details class="materials-details">${TOGGLE(STRINGS.materials.detailHeading).source}`));
     expect(html.safe).not.toMatch(/<details[^>]*\sopen/);
   });
 
@@ -415,9 +441,9 @@ describe('the plan panel', () => {
     expect(page.match(/<details class="alternative">/g)).toHaveLength(1);
     expect(page).not.toMatch(/<details[^>]*\sopen/);
     const block = page.slice(page.indexOf('<details class="alternative">'));
-    expect(block.startsWith(`<details class="alternative"><summary>${escaped(STRINGS.recipe.alternative(formatChance(alt.successChance)))}</summary><ol class="recipe-list">`)).toBe(true);
+    expect(block).toMatch(new RegExp(`^<details class="alternative">${TOGGLE(STRINGS.recipe.alternative(formatChance(alt.successChance))).source}<ol class="recipe-list">`));
     expect(block).toContain(formatChance(alt.successChance));
-    expect(block).toContain(`<p class="materials-line">${escaped(materialsLine(alt.materials))}</p>`);
+    expect(block).toContain(summaryMarkup(materialsSummary(alt.materials)));
     // The safe list before it, the at-hand list inside it.
     expect(page.match(/<ol class="recipe-list">/g)).toHaveLength(2);
     expect(page.indexOf('<ol class="recipe-list">')).toBeLessThan(page.indexOf('<details class="alternative">'));
@@ -452,13 +478,13 @@ describe('the plan panel', () => {
     }
   });
 
-  it('asks for no outcome: no buttons, no select, no "Что получилось"', () => {
+  it('asks for no outcome: no buttons, no select, no "What happened"', () => {
     for (const [kind, page] of Object.entries(html)) {
       expect(page, kind).not.toContain('<button');
       expect(page, kind).not.toContain('<select');
       expect(page, kind).not.toContain('class="outcome');
-      expect(page, kind).not.toContain('Что получилось');
-      expect(page, kind).not.toMatch(/Применить/);
+      expect(page, kind).not.toMatch(/what happened|what did you get/i);
+      expect(page, kind).not.toMatch(/\bApply\b/);
       expectNoRemovedControls(page);
     }
   });
@@ -467,13 +493,13 @@ describe('the plan panel', () => {
     const recipe = results.safe.recipe;
     if (recipe === null) throw new Error('no recipe');
     const cut = render({ ...results.safe, recipe: { ...recipe, omittedSteps: 3 } });
-    expect(cut).toContain(`<p class="warning list-truncated" role="note">${escaped(STRINGS.recipe.truncated(3))}</p>`);
+    expect(cut).toMatch(new RegExp(`<p class="warning list-truncated" role="note"><svg class="icon" data-icon="triangle-alert"[^>]*aria-hidden="true"[^>]*>[\\s\\S]*?</svg><span>${literal(escaped(STRINGS.recipe.truncated(3)))}</span></p>`));
     expect(cut.indexOf('<ol class="recipe-list">')).toBeLessThan(cut.indexOf('list-truncated'));
     expect(html.safe).not.toContain('list-truncated');
   });
 
   it('shows no chance line, no better-route line, no unconfirmed-rule text and no estimates note', () => {
-    const REMOVED: readonly string[] = ['Шанс дойти до цели без потерь', 'Есть маршрут надёжнее', 'непроверенн', 'Шансы и расход — оценки'];
+    const REMOVED: readonly string[] = ['Chance to reach the goal without loss', 'There is a more reliable route', 'unverified', 'Chances and costs are estimates'];
     const expectNone = (page: string, name: string): void => {
       for (const text of REMOVED) expect(page, `${name}: ${text}`).not.toContain(text);
       for (const cls of ['class="reference"', 'class="badge', 'class="estimates', 'dependence']) expect(page, `${name}: ${cls}`).not.toContain(cls);
@@ -512,7 +538,7 @@ describe('the plan panel', () => {
     expect(page).toContain(BADGE_TEXT.risky.label);
     expect(page).toContain(`<p class="no-recipe">${escaped(STRINGS.recipe.noRecipe)}</p>`);
     expect(page).toContain(escaped(STRINGS.verdict.risky));
-    expect(page).not.toContain('Шанс дойти до цели без потерь');
+    expect(page).not.toContain('Chance to reach the goal without loss');
     expect(page).not.toContain('<ol');
     expect(page).not.toContain('id="plan-heading"');
     expect(page).not.toContain('class="reference"');
@@ -626,7 +652,7 @@ describe('planning progress, Cancel and retry', () => {
   it('shows the stage in the live region and the counters, elapsed time and Cancel beside it', () => {
     const html = render({ kind: 'solving', progress: exploring }, 4200);
     expect(html).toContain(STRINGS.progress.stages.allRoutes);
-    expect(html).toContain(STRINGS.progress.states(new Intl.NumberFormat('ru-RU').format(123456)));
+    expect(html).toContain(STRINGS.progress.states('123,456'));
     expect(html).toContain(STRINGS.progress.elapsed(4));
     expect(html).toContain(`<button type="button" class="progress-cancel">${STRINGS.progress.cancel}</button>`);
     const live = liveRegions(html);
@@ -634,7 +660,7 @@ describe('planning progress, Cancel and retry', () => {
     expect(live[0]).toContain(STRINGS.verdict.solving);
     expect(live[0]).toContain(STRINGS.progress.stages.allRoutes);
     // The live region holds no counters: their ticking is not read out.
-    for (const counter of ['Просмотрено', 'Прошло', 'Проход', '%', STRINGS.progress.cancel]) expect(live[0], counter).not.toContain(counter);
+    for (const counter of ['States explored', 'elapsed', 'Pass', '%', STRINGS.progress.cancel]) expect(live[0], counter).not.toContain(counter);
     expect(html.indexOf('class="progress-detail"')).toBeGreaterThan(html.indexOf('class="progress-status"'));
   });
 
@@ -673,7 +699,7 @@ describe('no outcome reporting left in the page sources', () => {
     readFileSync(path: URL, encoding: 'utf8'): string;
   }
   const FS_MODULE = 'node:fs';
-  const REMOVED: readonly string[] = ['reportOutcome', 'onOutcome', 'outcomeEvent', 'Что получилось'];
+  const REMOVED: readonly string[] = ['reportOutcome', 'onOutcome', 'outcomeEvent', 'What did you get'];
 
   /**
    * Every page source under a directory, recursively: the .ts and .tsx files
@@ -686,7 +712,7 @@ describe('no outcome reporting left in the page sources', () => {
     });
   }
 
-  it('finds no reportOutcome, onOutcome, outcomeEvent or "Что получилось" under src/ui', async () => {
+  it('finds no reportOutcome, onOutcome, outcomeEvent or "What did you get" under src/ui', async () => {
     const fs = (await import(/* @vite-ignore */ FS_MODULE)) as Fs;
     const files = sources(fs, new URL('./', import.meta.url));
     // The walk reaches the components and this directory's modules.
